@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\MoonShine\Layouts;
+
+use App\MoonShine\Resources\Division\DivisionResource;
+use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
+use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
+use App\MoonShine\Resources\ProductDivision\ProductDivisionResource;
+use App\MoonShine\Resources\ProductType\ProductTypeResource;
+use Illuminate\Support\Facades\Vite;
+use MoonShine\AssetManager\Css;
+use MoonShine\AssetManager\Js;
+use MoonShine\ColorManager\ColorManager;
+use MoonShine\Contracts\ColorManager\ColorManagerContract;
+use MoonShine\Contracts\ColorManager\PaletteContract;
+use MoonShine\Laravel\Layouts\AppLayout;
+use MoonShine\MenuManager\MenuGroup;
+use MoonShine\MenuManager\MenuItem;
+
+final class MoonShineLayout extends AppLayout
+{
+    /**
+     * @var null|class-string<PaletteContract>
+     */
+    protected function assets(): array
+    {
+        return [
+            ...parent::assets(),
+            Css::make(Vite::asset('resources/css/moonshine.css')),
+        ];
+    }
+
+    protected function menu(): array
+    {
+        return [
+            MenuGroup::make(static fn (): string|array => __('moonshine::ui.resource.system'), [
+                MenuItem::make(MoonShineUserResource::class),
+                MenuItem::make(MoonShineUserRoleResource::class),
+                MenuItem::make(DivisionResource::class, 'Подразделения')->icon('building-office'),
+            ]),
+            MenuGroup::make('Справочники', [
+                MenuItem::make(ProductDivisionResource::class, 'Подразделения продукции'),
+                MenuItem::make(ProductTypeResource::class, 'Типы продукции'),
+            ], 'document'),
+        ];
+    }
+
+    /**
+     * @param  ColorManager  $colorManager
+     */
+    protected function colors(ColorManagerContract $colorManager): void
+    {
+        parent::colors($colorManager);
+
+        // $colorManager->primary('#00000');
+    }
+
+    protected function getFooterCopyright(): string
+    {
+        return \sprintf('&copy; %d KMPO', now()->year);
+    }
+
+    protected function getFooterMenu(): array
+    {
+        return [];
+    }
+}
