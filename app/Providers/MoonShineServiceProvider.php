@@ -4,19 +4,39 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
-use Illuminate\Support\ServiceProvider;
-use MoonShine\Contracts\Core\DependencyInjection\CoreContract;
-use MoonShine\Laravel\DependencyInjection\MoonShine;
-use MoonShine\Laravel\DependencyInjection\MoonShineConfigurator;
+use App\Http\Requests\HybridLoginRequest;
+use App\Models\MoonshineUser;
+use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
-use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\ProductDivision\ProductDivisionResource;
 use App\MoonShine\Resources\ProductType\ProductTypeResource;
-
+use Illuminate\Support\ServiceProvider;
+use MoonShine\Contracts\Core\DependencyInjection\ConfiguratorContract;
+use MoonShine\Contracts\Core\DependencyInjection\CoreContract;
+use MoonShine\Contracts\Core\ResourceContract;
+use MoonShine\Laravel\DependencyInjection\MoonShineConfigurator;
+use MoonShine\Laravel\Http\Requests\LoginFormRequest;
 
 class MoonShineServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        $this->app->bind(LoginFormRequest::class, HybridLoginRequest::class);
+
+        $this->app->afterResolving(ConfiguratorContract::class, static function (MoonShineConfigurator $config): void {
+            $config->authorizationRules(
+                static function (ResourceContract $resource, mixed $user): bool {
+                    if ($resource instanceof MoonShineUserResource || $resource instanceof MoonShineUserRoleResource) {
+                        return $user instanceof MoonshineUser && $user->isSuperUser();
+                    }
+
+                    return true;
+                },
+            );
+        });
+    }
+
     /**
      * @param  CoreContract<MoonShineConfigurator>  $core
      */
@@ -32,7 +52,6 @@ class MoonShineServiceProvider extends ServiceProvider
             ])
             ->pages([
                 ...$core->getConfig()->getPages(),
-            ])
-        ;
+            ]);
     }
 }

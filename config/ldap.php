@@ -15,6 +15,8 @@ return [
 
     'default' => env('LDAP_CONNECTION', 'default'),
 
+    'default_moonshine_role_id' => env('LDAP_DEFAULT_MOONSHINE_ROLE_ID'),
+
     /*
     |--------------------------------------------------------------------------
     | LDAP Connections
@@ -29,14 +31,15 @@ return [
     'connections' => [
 
         'default' => [
-            'hosts' => [env('LDAP_HOST', '127.0.0.1')],
-            'username' => env('LDAP_USERNAME', 'cn=user,dc=local,dc=com'),
-            'password' => env('LDAP_PASSWORD', 'secret'),
+            'hosts' => [env('LDAP_HOST', 'pdc.kmpo.ru')],
+            'username' => env('LDAP_USERNAME', ''),
+            'password' => env('LDAP_PASSWORD', ''),
             'port' => env('LDAP_PORT', 389),
-            'base_dn' => env('LDAP_BASE_DN', 'dc=local,dc=com'),
+            'base_dn' => env('LDAP_BASE_DN', 'OU=Пользователи,DC=kmpo,DC=ru'),
             'timeout' => env('LDAP_TIMEOUT', 5),
-            'use_tls' => env('LDAP_TLS', false),
-            'use_starttls' => env('LDAP_STARTTLS', false),
+            // LdapRecord 4 calls LDAPS "use_tls" and StartTLS "use_starttls".
+            'use_tls' => env('LDAP_SSL', false),
+            'use_starttls' => env('LDAP_TLS', false),
             'use_sasl' => env('LDAP_SASL', false),
             'sasl_options' => [
                 // 'mech' => 'GSSAPI',
@@ -57,7 +60,7 @@ return [
     */
 
     'logging' => [
-        'enabled' => env('LDAP_LOGGING', true),
+        'enabled' => env('LDAP_LOGGING', false),
         'channel' => env('LOG_CHANNEL', 'stack'),
         'level' => env('LOG_LEVEL', 'info'),
     ],
