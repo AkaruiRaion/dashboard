@@ -26,7 +26,7 @@ class MoonShineUserResource extends ModelResource
 
     protected string $column = 'name';
 
-    protected array $with = ['moonshineUserRole'];
+    protected array $with = ['moonshineUserRole', 'division'];
 
     protected bool $simplePaginate = true;
 

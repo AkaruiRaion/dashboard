@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Resources\MoonShineUser\Pages;
 
+use App\Models\Division;
 use App\Models\MoonshineUser;
+use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
 use Illuminate\Contracts\Database\Eloquent\Builder;
@@ -73,6 +75,16 @@ final class MoonShineUserFormPage extends FormPage
                                 ->canApply(static fn (): bool => ! $isLdap),
                         ]),
 
+                        BelongsTo::make(
+                            'Подразделение',
+                            'division',
+                            formatted: static fn (Division $model): string => $model->name ?? '',
+                            resource: DivisionResource::class,
+                        )
+                            ->nullable()
+                            ->searchable()
+                            ->valuesQuery(static fn (Builder $query) => $query->select(['id', 'name'])->orderBy('name')),
+
                         Image::make(__('moonshine::ui.resource.avatar'), 'avatar')
                             ->disk(moonshineConfig()->getDisk())
                             ->dir(moonshineConfig()->getUserAvatarsDir())
@@ -113,6 +125,7 @@ final class MoonShineUserFormPage extends FormPage
             ],
             'name' => 'required',
             'moonshine_user_role_id' => 'required',
+            'division_id' => ['nullable', 'integer', Rule::exists(Division::class, 'id')],
             'email' => [
                 'sometimes',
                 'bail',

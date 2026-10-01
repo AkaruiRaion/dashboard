@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Database\Factories\MoonshineUserFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 use MoonShine\Laravel\Models\MoonshineUser as BaseMoonshineUser;
 
@@ -23,6 +24,7 @@ class MoonshineUser extends BaseMoonshineUser
         'login',
         'email',
         'moonshine_user_role_id',
+        'division_id',
         'password',
         'name',
         'avatar',
@@ -57,5 +59,10 @@ class MoonshineUser extends BaseMoonshineUser
     public function isLdap(): bool
     {
         return $this->auth_source === self::AUTH_SOURCE_LDAP;
+    }
+
+    public function division(): BelongsTo
+    {
+        return $this->belongsTo(Division::class);
     }
 }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Resources\MoonShineUser\Pages;
 
+use App\Models\Division;
+use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
 use Illuminate\Contracts\Database\Eloquent\Builder;
@@ -41,6 +43,13 @@ final class MoonShineUserIndexPage extends IndexPage
             )->badge(Color::PURPLE),
 
             Text::make(__('moonshine::ui.resource.name'), 'name'),
+
+            BelongsTo::make(
+                'Подразделение',
+                'division',
+                formatted: static fn (Division $model): string => $model->name ?? '',
+                resource: DivisionResource::class,
+            )->nullable(),
 
             Text::make('Логин', 'login')->sortable(),
 
