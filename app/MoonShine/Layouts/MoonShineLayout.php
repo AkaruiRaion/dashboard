@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Layouts;
 
+use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
@@ -11,7 +12,6 @@ use App\MoonShine\Resources\ProductDivision\ProductDivisionResource;
 use App\MoonShine\Resources\ProductType\ProductTypeResource;
 use Illuminate\Support\Facades\Vite;
 use MoonShine\AssetManager\Css;
-use MoonShine\AssetManager\Js;
 use MoonShine\ColorManager\ColorManager;
 use MoonShine\Contracts\ColorManager\ColorManagerContract;
 use MoonShine\Contracts\ColorManager\PaletteContract;
@@ -35,6 +35,7 @@ final class MoonShineLayout extends AppLayout
     protected function menu(): array
     {
         return [
+            MenuItem::make(DataEntryPage::class, 'Внесение данных')->icon('pencil-square'),
             MenuGroup::make(static fn (): string|array => __('moonshine::ui.resource.system'), [
                 MenuItem::make(MoonShineUserResource::class),
                 MenuItem::make(MoonShineUserRoleResource::class),
