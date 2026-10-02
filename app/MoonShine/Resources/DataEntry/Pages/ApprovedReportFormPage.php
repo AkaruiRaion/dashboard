@@ -19,7 +19,7 @@ use MoonShine\UI\Components\FormBuilder;
 use MoonShine\UI\Fields\Date;
 use MoonShine\UI\Fields\Select;
 
-/** @extends FormPage<ApprovedReportResource> */
+/** @extends FormPage<ApprovedReportResource, DataEntryReport> */
 class ApprovedReportFormPage extends FormPage
 {
     public function getTitle(): string
@@ -29,9 +29,12 @@ class ApprovedReportFormPage extends FormPage
 
     public function getBreadcrumbs(): array
     {
+        /** @var ApprovedReportResource $resource */
+        $resource = $this->getResource();
+
         return [
             app(DataEntryPage::class)->getUrl() => 'Внесение данных',
-            $this->getResource()->getIndexPageUrl() => $this->getTitle(),
+            $resource->getIndexPageUrl() => $this->getTitle(),
             '#' => 'Заполнение',
         ];
     }
@@ -54,7 +57,11 @@ class ApprovedReportFormPage extends FormPage
     protected function mainLayer(): array
     {
         $user = MoonShineAuth::getGuard()->user();
-        abort_unless($user instanceof MoonshineUser, 403);
+        if (! $user instanceof MoonshineUser) {
+            abort(403);
+        }
+
+        /** @var ApprovedReportResource $resource */
         $resource = $this->getResource();
         $input = request()->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'division_id' => ['nullable', 'integer', 'min:1']]);
         $report = $this->getItem();

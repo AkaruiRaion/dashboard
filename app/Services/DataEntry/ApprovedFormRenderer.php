@@ -109,7 +109,7 @@ class ApprovedFormRenderer
             ->fields($fields)->fill(['entries' => [$assignment->id => $values]])
             ->submit('Сохранить черновик', ['name' => 'entries['.$assignment->id.'][intent]', 'value' => 'draft', 'formnovalidate' => true])
             ->buttons([
-                ActionButton::make('Завершить заполнение')->success()->customAttributes([
+                ActionButton::make('Завершить заполнение')->primary()->customAttributes([
                     'type' => 'submit', 'name' => 'entries['.$assignment->id.'][intent]', 'value' => 'completed',
                 ]),
             ]);
