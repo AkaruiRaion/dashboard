@@ -20,6 +20,8 @@ class DataEntryValidator
             'version' => ['required', 'integer', 'min:0', 'max:4294967294'],
             'intent' => ['required', Rule::in(['draft', 'completed'])],
             'payload_complete' => ['required', 'accepted'],
+            'modal_rows' => ['nullable', 'boolean'],
+            'row_editors' => ['nullable', ...$this->arrayRules(array_keys($tables))],
             'values' => ['nullable', ...$this->arrayRules(array_keys($fields))],
             'rows' => ['nullable', ...$this->arrayRules(array_keys($tables))],
             'no_events' => ['nullable', ...$this->arrayRules(array_keys($tables))],
@@ -38,8 +40,14 @@ class DataEntryValidator
         }
 
         foreach ($tables as $key => $table) {
+            if (in_array($input['modal_rows'] ?? null, [true, 1, '1'], true)) {
+                $rules["row_editors.$key"] = ['required', 'accepted'];
+            }
             $rules["rows.$key"] = ['nullable', 'array', 'max:200'];
-            $rules["rows.$key.*"] = $this->arrayRules(array_keys($table['fields']));
+            $rules["rows.$key.*"] = $this->arrayRules([...array_keys($table['fields']), ...(isset($table['model']) ? ['_row_id'] : [])]);
+            if (isset($table['model'])) {
+                $rules["rows.$key.*._row_id"] = ['nullable', 'integer', 'min:1', 'distinct'];
+            }
             $rules["no_events.$key"] = ['nullable', 'boolean'];
             $attributes["rows.$key"] = $table['title'];
             foreach ($table['fields'] as $fieldKey => $field) {
@@ -51,11 +59,13 @@ class DataEntryValidator
         $validator = Validator::make($input, $rules, [
             'payload_complete.required' => 'Форма передана не полностью. Уменьшите количество строк или файлов и повторите сохранение.',
             'payload_complete.accepted' => 'Форма передана не полностью. Повторите сохранение.',
+            'row_editors.*.required' => 'Редактор строк не загружен. Обновите страницу перед сохранением.',
+            'row_editors.*.accepted' => 'Редактор строк не загружен. Обновите страницу перед сохранением.',
             'required' => 'Заполните поле «:attribute».',
             'array' => 'Поле «:attribute» содержит недопустимые данные.',
             'integer' => 'Поле «:attribute» должно содержать целое число.',
             'numeric' => 'Поле «:attribute» должно содержать число.',
-            'decimal' => 'Для поля «:attribute» допустимо не более двух знаков после запятой.',
+            'decimal' => 'В поле «:attribute» указано слишком много знаков после запятой.',
             'min.numeric' => 'Поле «:attribute» не может быть меньше :min.',
             'max.numeric' => 'Поле «:attribute» не может быть больше :max.',
             'date_format' => 'Укажите корректную дату в поле «:attribute».',
@@ -66,7 +76,7 @@ class DataEntryValidator
             'max.file' => 'Размер файла не должен превышать 10 МБ.',
         ], $attributes);
 
-        $validator->after(function (LaravelValidator $validator) use ($input, $tables, $completed, $formKey): void {
+        $validator->after(function (LaravelValidator $validator) use ($input, $tables, $completed, $formKey, $definition): void {
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
@@ -87,7 +97,7 @@ class DataEntryValidator
                         continue;
                     }
 
-                    if ($completed && isset($row['plan'], $row['fact']) && $row['fact'] < $row['plan']) {
+                    if (! isset($definition['resource']) && $completed && isset($row['plan'], $row['fact']) && $row['fact'] < $row['plan']) {
                         foreach (['reason', 'deadline'] as $requiredKey) {
                             if (isset($table['fields'][$requiredKey]) && blank($row[$requiredKey] ?? null)) {
                                 $validator->errors()->add("rows.$key.$index.$requiredKey", 'При отставании от плана укажите причину и срок устранения.');
@@ -101,7 +111,7 @@ class DataEntryValidator
                 }
             }
 
-            if ($formKey === 'attendance') {
+            if (in_array($formKey, ['attendance', 'attendance_daily'], true)) {
                 $values = $input['values'] ?? [];
                 if (isset($values['plan'], $values['actual']) && $values['actual'] > $values['plan']) {
                     $validator->errors()->add('values.actual', 'Явочная численность не может превышать плановую.');
@@ -131,10 +141,13 @@ class DataEntryValidator
         return array_merge($rules, match ($field['type']) {
             'number' => ['integer', 'min:0', 'max:1000000000'],
             'decimal' => ['numeric', 'decimal:0,2', 'min:0', 'max:1000000000'],
+            'hours' => ['numeric', 'decimal:0,3', 'min:0', 'max:1000000000'],
             'percent' => ['integer', 'min:0', 'max:100'],
             'date' => ['date_format:Y-m-d'],
             'select' => ['string', Rule::in($field['options'])],
             'division' => ['integer', Rule::exists('divisions', 'id')],
+            'product_division' => ['integer', Rule::exists('product_divisions', 'id')],
+            'product_type' => ['integer', Rule::exists('product_types', 'id')],
             'textarea' => ['string', 'max:5000'],
             default => ['string', 'max:255'],
         });

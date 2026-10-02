@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\MoonShine\Resources\DataEntry;
+
+use App\Models\DataEntryReport;
+use App\Models\MoonshineUser;
+use App\MoonShine\Resources\DataEntry\Pages\ApprovedReportFormPage;
+use App\MoonShine\Resources\DataEntry\Pages\ApprovedReportIndexPage;
+use App\Services\DataEntry\DataEntryService;
+use Illuminate\Contracts\Database\Eloquent\Builder;
+use MoonShine\Laravel\MoonShineAuth;
+use MoonShine\Laravel\Resources\ModelResource;
+use MoonShine\Support\Enums\Ability;
+use MoonShine\Support\Enums\Action;
+use MoonShine\Support\ListOf;
+
+/** @extends ModelResource<DataEntryReport, ApprovedReportIndexPage, ApprovedReportFormPage> */
+abstract class ApprovedReportResource extends ModelResource
+{
+    public const string FORM_KEY = '';
+
+    protected string $model = DataEntryReport::class;
+
+    protected string $column = 'report_date';
+
+    protected array $with = ['assignment.division', 'updater'];
+
+    public function getTitle(): string
+    {
+        return config('data_entry_approved.'.static::FORM_KEY.'.title');
+    }
+
+    protected function pages(): array
+    {
+        return [ApprovedReportIndexPage::class, ApprovedReportFormPage::class];
+    }
+
+    protected function activeActions(): ListOf
+    {
+        return new ListOf(Action::class, [Action::CREATE, Action::UPDATE]);
+    }
+
+    protected function isCan(Ability $ability): bool
+    {
+        $user = MoonShineAuth::getGuard()->user();
+        if (! $user instanceof MoonshineUser || ! request()->isMethod('GET')
+            || ! in_array($ability, [Ability::VIEW_ANY, Ability::CREATE, Ability::UPDATE], true)) {
+            return false;
+        }
+
+        return parent::isCan($ability)
+            && app(DataEntryService::class)->scopeAssignments($user)->where('form_key', static::FORM_KEY)->exists();
+    }
+
+    protected function modifyQueryBuilder(Builder $builder): Builder
+    {
+        $user = MoonShineAuth::getGuard()->user();
+        abort_unless($user instanceof MoonshineUser, 403);
+
+        return $builder->whereHas('assignment', fn (Builder $assignment) => $assignment
+            ->where('form_key', static::FORM_KEY)->where('is_active', true)
+            ->when(! $user->isSuperUser(), fn (Builder $query) => $query->where('division_id', $user->division_id ?? 0)));
+    }
+
+    protected function modifyItemQueryBuilder(Builder $builder): Builder
+    {
+        return $this->modifyQueryBuilder($builder);
+    }
+
+    protected function search(): array
+    {
+        return [];
+    }
+}

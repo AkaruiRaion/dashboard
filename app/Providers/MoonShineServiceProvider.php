@@ -50,6 +50,7 @@ class MoonShineServiceProvider extends ServiceProvider
                 DivisionResource::class,
                 ProductDivisionResource::class,
                 ProductTypeResource::class,
+                ...array_column(config('data_entry_approved', []), 'resource'),
             ])
             ->pages([
                 ...$core->getConfig()->getPages(),

@@ -9,6 +9,7 @@ use App\Models\DataEntryAttachment;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use App\Services\DataEntry\DataEntryService;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,7 +21,9 @@ class DataEntryController extends Controller
 {
     public function store(Request $request, DataEntryAssignment $assignment, DataEntryService $service): JsonResponse|RedirectResponse
     {
-        $report = $service->save($this->user(), $assignment, $request->all());
+        $input = $request->input('entries.'.$assignment->id, $request->all());
+        abort_unless(is_array($input), 422);
+        $report = $service->save($this->user(), $assignment, $input);
         $message = $report->status === 'completed' ? 'Форма заполнена.' : 'Черновик сохранён.';
 
         if ($request->expectsJson()) {
@@ -28,8 +31,8 @@ class DataEntryController extends Controller
         }
 
         return redirect()->to(app(DataEntryPage::class)->entryUrl([
-            'date' => $report->report_date->toDateString(), 'division_id' => $assignment->division_id, 'form' => $assignment->id,
-        ]))->with('data_entry_success', $message);
+            'date' => $input['report_date'], 'division_id' => $assignment->division_id,
+        ]).'#entry-'.$assignment->id)->with('data_entry_success', $message);
     }
 
     public function assignments(Request $request, DataEntryService $service): JsonResponse|RedirectResponse
@@ -52,6 +55,7 @@ class DataEntryController extends Controller
         $disk = Storage::disk($attachment->disk);
         abort_unless($disk->exists($attachment->path), 404);
 
+        /** @var FilesystemAdapter $disk */
         return $disk->download($attachment->path, $attachment->original_name, ['X-Content-Type-Options' => 'nosniff']);
     }
 

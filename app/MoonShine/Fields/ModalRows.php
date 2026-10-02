@@ -1,0 +1,128 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\MoonShine\Fields;
+
+use Illuminate\Support\Arr;
+use MoonShine\AssetManager\Js;
+use MoonShine\Contracts\UI\Collection\TableRowsContract;
+use MoonShine\Contracts\UI\FieldContract;
+use MoonShine\Contracts\UI\TableRowContract;
+use MoonShine\UI\Components\ActionButton;
+use MoonShine\UI\Components\Alert;
+use MoonShine\UI\Components\FieldsGroup;
+use MoonShine\UI\Components\Layout\Div;
+use MoonShine\UI\Components\Layout\Flex;
+use MoonShine\UI\Components\Modal;
+use MoonShine\UI\Components\Table\TableBuilder;
+use MoonShine\UI\Fields\Hidden;
+use MoonShine\UI\Fields\Json;
+use MoonShine\UI\Fields\Preview;
+use MoonShine\UI\Fields\Select;
+
+class ModalRows extends Json
+{
+    protected string $view = 'moonshine.fields.modal-rows';
+
+    protected bool $withWrapper = false;
+
+    protected function assets(): array
+    {
+        return [
+            Js::make(asset('assets/js/data-entry-rows.js'))
+                ->version((string) filemtime(public_path('assets/js/data-entry-rows.js'))),
+        ];
+    }
+
+    protected function viewData(): array
+    {
+        $id = 'entry-rows-'.str_replace(['.', '[', ']'], '-', $this->getColumn());
+        $editorId = $id.'-editor';
+        $columns = [];
+        $labels = [];
+        $editorFields = [];
+        $previewFields = [];
+
+        /** @var FieldContract $field */
+        foreach ($this->getFields()->onlyFields() as $field) {
+            $column = $field->getColumn();
+            $columns[] = $column;
+            if ($field instanceof Hidden) {
+                continue;
+            }
+            if ($field instanceof Select) {
+                $labels[$column] = collect($field->getValues()->toArray())
+                    ->mapWithKeys(static fn (array $option): array => [$option['value'] => $option['label']])->all();
+            }
+            $editor = clone $field;
+            $editor->setColumn('row_editor.'.$id.'.'.$column)
+                ->withoutWrapper(false)
+                ->removeAttribute('x-id')
+                ->setValue(null)->customAttributes([
+                    'data-entry-column' => $column,
+                    'form' => $editorId.'-detached',
+                ]);
+            $editorFields[] = $editor;
+            $expression = 'entryDisplay(entryRow, '.json_encode($column, JSON_THROW_ON_ERROR).')';
+            $previewFields[] = Preview::make($field->getLabel(), $column,
+                static fn (): string => '<span x-text="'.e($expression).'"></span>');
+        }
+
+        $table = TableBuilder::make($previewFields, [['__template' => true]])->name($id)->withoutKey()->simple()->skeleton(false)
+            ->rows(static fn (TableRowsContract $rows): TableRowsContract => $rows->map(
+                static fn (TableRowContract $row): TableRowContract => $row->customView('moonshine.fields.modal-row'),
+            ))
+            ->buttons([
+                ActionButton::make('Изменить')->icon('pencil-square')->customAttributes([
+                    'type' => 'button', '@click.prevent' => 'beginEntryRow(entryIndex)',
+                ]),
+                ActionButton::make('Удалить')->error()->icon('trash')->customAttributes([
+                    'type' => 'button', '@click.prevent' => 'removeEntryRow(entryIndex)',
+                ]),
+                ActionButton::make()->icon('arrow-up')->customAttributes([
+                    'type' => 'button', '@click.prevent' => 'moveEntryRow(entryIndex, -1)', 'x-bind:disabled' => 'entryIndex === 0',
+                ]),
+                ActionButton::make()->icon('arrow-down')->customAttributes([
+                    'type' => 'button', '@click.prevent' => 'moveEntryRow(entryIndex, 1)', 'x-bind:disabled' => 'entryIndex === entryRows.length - 1',
+                ]),
+            ]);
+
+        $modal = Modal::make($this->getLabel(), components: [
+            Div::make([
+                FieldsGroup::make($editorFields),
+                Alert::make(type: 'error')->content('<span x-text="entryError"></span>')
+                    ->customAttributes(['x-show' => 'entryError', 'x-cloak' => true]),
+                Flex::make([
+                    ActionButton::make('Подтвердить')->success()->customAttributes([
+                        'type' => 'button', '@click.prevent' => 'confirmEntryRow() && closeModal()',
+                    ]),
+                    ActionButton::make('Отмена')->customAttributes([
+                        'type' => 'button', '@click.prevent' => 'closeModal()',
+                    ]),
+                ]),
+            ])->class('space-elements')->customAttributes(['id' => $editorId]),
+        ])->name($id)->wide()->closeOutside(false);
+
+        $rows = $this->getValue() ?? [];
+        $rows = is_array($rows) ? array_values($rows) : [];
+        $rows = array_map(static fn (array $row): array => Arr::only($row, $columns), $rows);
+        $inputName = preg_replace('/\\[\\]$/', '', $this->getNameAttribute());
+
+        return [
+            'groupLabel' => $this->getLabel(),
+            'hint' => $this->getHint(),
+            'rowConfig' => [
+                'rows' => $rows, 'columns' => $columns, 'labels' => $labels,
+                'limit' => $this->getCreateLimit() ?? 200, 'modalName' => $id,
+                'editorId' => $editorId, 'inputName' => $inputName,
+            ],
+            'table' => $table, 'modal' => $modal, 'columns' => $columns,
+            'readyName' => str_replace('[rows]', '[row_editors]', $inputName),
+            'addButton' => ActionButton::make('Добавить строку')->icon('plus')->customAttributes([
+                'type' => 'button', '@click.prevent' => 'beginEntryRow()',
+                'x-bind:disabled' => 'entryRows.length >= entryLimit',
+            ]),
+        ];
+    }
+}

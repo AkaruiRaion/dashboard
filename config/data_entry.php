@@ -19,7 +19,18 @@ $planFields = [
 ];
 
 return [
+    'replacements' => [
+        'attendance' => ['attendance_daily'],
+        'production' => ['production_plan', 'daily_output', 'shift_output'],
+        'availability' => ['shift_output'],
+        'trials' => ['engine_tests', 'packaging'],
+        'quality' => ['quality_daily'],
+        'nomenclature' => ['labor_monthly', 'labor_daily'],
+        'equipment' => ['equipment_daily'],
+        'emergency' => ['emergency_daily'],
+    ],
     'forms' => [
+        ...require __DIR__.'/data_entry_approved.php',
         'attendance' => [
             'number' => '01',
             'title' => 'Явочная численность',

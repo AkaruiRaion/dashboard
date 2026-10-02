@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use App\Models\MoonshineUser;
 use App\MoonShine\Layouts\MoonShineLayout;
-use App\MoonShine\Pages\Dashboard;
+use App\MoonShine\Pages\DataEntryPage;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
@@ -99,10 +99,10 @@ return [
     ],
 
     'pages' => [
-        'dashboard' => Dashboard::class,
         'profile' => ProfilePage::class,
         'login' => LoginPage::class,
         'error' => ErrorPage::class,
+        'data-entry' => DataEntryPage::class,
     ],
 
     // Localizations

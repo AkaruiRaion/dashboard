@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\MoonShine\Layouts;
 
 use App\MoonShine\Pages\DataEntryPage;
+use App\MoonShine\Resources\DataEntry\QualityReportResource;
+use App\MoonShine\Resources\DataEntry\ShiftOutputResource;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
@@ -41,10 +43,15 @@ final class MoonShineLayout extends AppLayout
                 MenuItem::make(MoonShineUserRoleResource::class),
                 MenuItem::make(DivisionResource::class, 'Подразделения')->icon('building-office'),
             ]),
+            MenuGroup::make('Основные показатели', [
+                MenuItem::make(QualityReportResource::class, 'Отчеты по качеству'),
+                MenuItem::make(ShiftOutputResource::class, 'Отчеты по суточным заданиям'),
+            ], 'chart-pie'),
             MenuGroup::make('Справочники', [
                 MenuItem::make(ProductDivisionResource::class, 'Подразделения продукции'),
                 MenuItem::make(ProductTypeResource::class, 'Типы продукции'),
             ], 'document'),
+
         ];
     }
 

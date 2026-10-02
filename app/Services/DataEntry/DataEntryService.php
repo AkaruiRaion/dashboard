@@ -8,6 +8,7 @@ use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\Division;
 use App\Models\MoonshineUser;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -28,10 +29,22 @@ class DataEntryService
 
     public function scopeAssignments(MoonshineUser $user): Builder
     {
-        return DataEntryAssignment::query()
+        $query = DataEntryAssignment::query()
             ->where('is_active', true)
             ->whereIn('form_key', array_keys(config('data_entry.forms')))
             ->when(! $user->isSuperUser(), fn (Builder $query) => $query->where('division_id', $user->division_id ?? 0));
+
+        foreach (config('data_entry.replacements', []) as $legacy => $replacements) {
+            $query->where(function (Builder $builder) use ($legacy, $replacements): void {
+                $builder->where('form_key', '!=', $legacy)->orWhereNotExists(function ($replacement) use ($replacements): void {
+                    $replacement->selectRaw('1')->from('data_entry_assignments as replacement')
+                        ->whereColumn('replacement.division_id', 'data_entry_assignments.division_id')
+                        ->where('replacement.is_active', true)->whereIn('replacement.form_key', $replacements);
+                });
+            });
+        }
+
+        return $query;
     }
 
     public function context(MoonshineUser $user, array $query): array
@@ -56,13 +69,14 @@ class DataEntryService
         $catalogueOrder = array_flip(array_keys(config('data_entry.forms')));
         $assignments = $allAssignments->where('division_id', $division?->id)
             ->sortBy(fn (DataEntryAssignment $assignment) => $catalogueOrder[$assignment->form_key])->values();
+        $approved = app(ApprovedDataEntryService::class);
+        $month = CarbonImmutable::parse($date)->startOfMonth()->toDateString();
         $allReports = DataEntryReport::query()->whereIn('assignment_id', $allAssignments->modelKeys())
-            ->whereDate('report_date', $date)->get()->toBase()->keyBy('assignment_id');
+            ->where(fn (Builder $builder) => $builder->whereDate('report_date', $date)->orWhereDate('report_date', $month))
+            ->with(['assignment', 'rows', 'attachments'])->get()->filter(
+                fn (DataEntryReport $report): bool => $report->report_date->toDateString() === $approved->periodDate($report->assignment->form_key, $date),
+            )->toBase()->keyBy('assignment_id');
         $reports = $allReports->only($assignments->modelKeys());
-        $selected = isset($filters['form']) ? $assignments->firstWhere('id', $filters['form']) : $assignments->first();
-        abort_if(isset($filters['form']) && ! $selected, 404);
-        $report = $selected ? $reports->get($selected->id) : null;
-        $report?->load(['rows', 'revisions.user', 'attachments']);
         $journal = DataEntryReport::query()
             ->whereHas('assignment', fn (Builder $builder) => $builder->where('division_id', $division?->id ?? 0))
             ->with(['assignment.division', 'updater'])->orderByDesc('report_date')->orderByDesc('updated_at')->limit(100)->get();
@@ -71,13 +85,16 @@ class DataEntryService
             ...$this->counts($allAssignments->where('division_id', $item->id), $allReports),
         ])->all();
 
-        return compact('date', 'division', 'divisions', 'assignments', 'reports', 'selected', 'report', 'journal', 'control') + [
+        return compact('date', 'division', 'divisions', 'assignments', 'reports', 'journal', 'control') + [
             'stats' => $this->counts($assignments, $reports),
         ];
     }
 
     public function save(MoonshineUser $user, DataEntryAssignment $assignment, array $input): DataEntryReport
     {
+        if (app(ApprovedDataEntryService::class)->supports($assignment->form_key)) {
+            return app(ApprovedDataEntryService::class)->save($user, $assignment, $input);
+        }
         abort_unless($this->canAccessDivision($user, (int) $assignment->division_id) && $assignment->is_active, 403);
         $definition = config("data_entry.forms.{$assignment->form_key}");
         abort_unless(is_array($definition), 404);
@@ -109,7 +126,7 @@ class DataEntryService
                     'status' => $data['intent'],
                     'values' => $data['values'] ?? [],
                     'no_events' => $noEvents,
-                    'note' => $data['note'] ?? null,
+                    'note' => array_key_exists('note', $data) ? $data['note'] : $report->note,
                     'version' => (int) $data['version'] + 1,
                     'updated_by' => $user->id,
                     'completed_at' => $data['intent'] === DataEntryReport::STATUS_COMPLETED ? now() : null,

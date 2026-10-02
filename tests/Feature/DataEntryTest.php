@@ -493,10 +493,11 @@ class DataEntryTest extends TestCase
         $response = $this->actingAs($user, 'moonshine')->get($this->pageUrl(['form' => $assignment->id]));
 
         $response->assertSee('Петров')->assertSee('НК-86')->assertSee('report.pdf')
-            ->assertSee('История сохранений')->assertSee('Черновик')
-            ->assertSee('name="rows[plan][${index0}][item]"', false)
+            ->assertDontSee('История сохранений')->assertSee('Черновик')
+            ->assertSee('data-entry-column="item"', false)
             ->assertSee('value="draft"', false)->assertSee('value="completed"', false)
-            ->assertSee('&lt;script&gt;', false)->assertDontSee('<script>alert("note")</script>', false);
+            ->assertDontSee('name="note"', false)->assertDontSee('name="attachments[]"', false)
+            ->assertDontSee('<script>alert("note")</script>', false);
         $this->assertNotSame($assignment->id, $report->id);
     }
 
@@ -510,8 +511,16 @@ class DataEntryTest extends TestCase
             $report->rows()->create(['table_key' => $key, 'position' => 0, 'data' => []]);
         }
 
-        $this->actingAs($user, 'moonshine')->get($this->pageUrl(['form' => $assignment->id]))
-            ->assertSee('name="'.$inputName.'"', false)->assertSee('Сохранить черновик');
+        $response = $this->actingAs($user, 'moonshine')->get($this->pageUrl(['form' => $assignment->id]));
+        if (str_starts_with($inputName, 'rows[')) {
+            preg_match('/\\[([^\\]]+)\\]$/', $inputName, $matches);
+            $response->assertSee('data-entry-column="'.$matches[1].'"', false)
+                ->assertSee('Подтвердить')->assertSee('Добавить строку');
+        } else {
+            $inputName = preg_replace('/^([^\\[]+)/', 'entries['.$assignment->id.'][$1]', $inputName);
+            $response->assertSee('name="'.$inputName.'"', false);
+        }
+        $response->assertSee('Сохранить черновик');
     }
 
     /**
@@ -588,7 +597,7 @@ class DataEntryTest extends TestCase
         $dom = new \DOMDocument;
         @$dom->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
         $xpath = new \DOMXPath($dom);
-        $this->assertSame(1, $xpath->query('//input[@name="payload_complete" and @value="1"]')->length);
+        $this->assertSame(1, $xpath->query('//input[@name="entries['.$assignment->id.'][payload_complete]" and @value="1"]')->length);
     }
 
     private function ordinaryUser(?Division $division = null): MoonshineUser
