@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Http\Requests\HybridLoginRequest;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
+use App\MoonShine\Pages\QualityStatisticsPage;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
@@ -55,6 +56,7 @@ class MoonShineServiceProvider extends ServiceProvider
             ->pages([
                 ...$core->getConfig()->getPages(),
                 DataEntryPage::class,
+                QualityStatisticsPage::class,
             ]);
     }
 }

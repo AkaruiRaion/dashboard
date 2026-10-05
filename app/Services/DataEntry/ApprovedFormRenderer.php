@@ -88,7 +88,7 @@ class ApprovedFormRenderer
             : 'Дата: '.CarbonImmutable::parse($date)->format('d.m.Y');
         $components = [
             Flex::make([
-                Badge::make(e($assignment->division->name), 'gray'),
+                // Badge::make(e($assignment->division->name), 'gray'),
                 Badge::make($period, 'gray'),
                 $this->statusBadge($report?->status),
             ])->justifyAlign('start'),
@@ -96,14 +96,14 @@ class ApprovedFormRenderer
         if (filled($definition['description'] ?? null)) {
             $components[] = Alert::make()->content(e($definition['description']));
         }
-        if ($report && $this->service->supports($assignment->form_key)) {
-            $metrics = $this->service->metrics($report, $values);
-            if ($metrics !== []) {
-                $components[] = Box::make('Показатели сохранённой версии', [
-                    Grid::make(collect($metrics)->map(fn ($value, string $label) => ValueMetric::make($label)->value($value)->columnSpan(4, 12))->values()->all()),
-                ]);
-            }
-        }
+        // if ($report && $this->service->supports($assignment->form_key)) {
+        //     $metrics = $this->service->metrics($report, $values);
+        //     if ($metrics !== []) {
+        //         $components[] = Box::make('Показатели сохранённой версии', [
+        //             Grid::make(collect($metrics)->map(fn ($value, string $label) => ValueMetric::make($label)->value($value)->columnSpan(4, 12))->values()->all()),
+        //         ]);
+        //     }
+        // }
         $components[] = FormBuilder::make(route('moonshine.data-entry.save', ['assignment' => $assignment->id]))
             ->name('data-entry-'.$assignment->id)->errorsAbove(false)
             ->fields($fields)->fill(['entries' => [$assignment->id => $values]])

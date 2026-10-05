@@ -39,6 +39,42 @@ class ModalRows extends Json
     {
         $id = 'entry-rows-'.str_replace(['.', '[', ']'], '-', $this->getColumn());
         $editorId = $id.'-editor';
+        $fields = $this->buildRowFields($id, $editorId);
+        $columns = $fields['columns'];
+        $rows = $this->getValue() ?? [];
+        $rows = is_array($rows) ? array_values($rows) : [];
+        $rows = array_map(static fn (array $row): array => Arr::only($row, $columns), $rows);
+        $inputName = preg_replace('/\\[\\]$/', '', $this->getNameAttribute());
+
+        return [
+            'groupLabel' => $this->getLabel(),
+            'hint' => $this->getHint(),
+            'rowConfig' => [
+                'rows' => $rows, 'columns' => $columns, 'labels' => $fields['labels'],
+                'limit' => $this->getCreateLimit() ?? 200, 'modalName' => $id,
+                'editorId' => $editorId, 'inputName' => $inputName,
+            ],
+            'table' => $this->buildPreviewTable($id, $fields['preview']),
+            'modal' => $this->buildEditorModal($id, $editorId, $fields['editor']),
+            'columns' => $columns,
+            'readyName' => str_replace('[rows]', '[row_editors]', $inputName),
+            'addButton' => ActionButton::make('Добавить строку')->icon('plus')->customAttributes([
+                'type' => 'button', '@click.prevent' => 'beginEntryRow()',
+                'x-bind:disabled' => 'entryRows.length >= entryLimit',
+            ]),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     columns: list<string>,
+     *     labels: array<string, array<array-key, mixed>>,
+     *     editor: list<FieldContract>,
+     *     preview: list<Preview>
+     * }
+     */
+    private function buildRowFields(string $id, string $editorId): array
+    {
         $columns = [];
         $labels = [];
         $editorFields = [];
@@ -69,7 +105,18 @@ class ModalRows extends Json
                 static fn (): string => '<span x-text="'.e($expression).'"></span>');
         }
 
-        $table = TableBuilder::make($previewFields, [['__template' => true]])->name($id)->withoutKey()->simple()->skeleton(false)
+        return [
+            'columns' => $columns,
+            'labels' => $labels,
+            'editor' => $editorFields,
+            'preview' => $previewFields,
+        ];
+    }
+
+    /** @param list<Preview> $previewFields */
+    private function buildPreviewTable(string $id, array $previewFields): TableBuilder
+    {
+        return TableBuilder::make($previewFields, [['__template' => true]])->name($id)->withoutKey()->simple()->skeleton(false)
             ->rows(static fn (TableRowsContract $rows): TableRowsContract => $rows->map(
                 static fn (TableRowContract $row): TableRowContract => $row->customView('moonshine.fields.modal-row'),
             ))
@@ -87,8 +134,12 @@ class ModalRows extends Json
                     'type' => 'button', '@click.prevent' => 'moveEntryRow(entryIndex, 1)', 'x-bind:disabled' => 'entryIndex === entryRows.length - 1',
                 ]),
             ]);
+    }
 
-        $modal = Modal::make($this->getLabel(), components: [
+    /** @param list<FieldContract> $editorFields */
+    private function buildEditorModal(string $id, string $editorId, array $editorFields): Modal
+    {
+        return Modal::make($this->getLabel(), components: [
             Div::make([
                 FieldsGroup::make($editorFields),
                 Alert::make(type: 'error')->content('<span x-text="entryError"></span>')
@@ -103,26 +154,5 @@ class ModalRows extends Json
                 ]),
             ])->class('space-elements')->customAttributes(['id' => $editorId]),
         ])->name($id)->wide()->closeOutside(false);
-
-        $rows = $this->getValue() ?? [];
-        $rows = is_array($rows) ? array_values($rows) : [];
-        $rows = array_map(static fn (array $row): array => Arr::only($row, $columns), $rows);
-        $inputName = preg_replace('/\\[\\]$/', '', $this->getNameAttribute());
-
-        return [
-            'groupLabel' => $this->getLabel(),
-            'hint' => $this->getHint(),
-            'rowConfig' => [
-                'rows' => $rows, 'columns' => $columns, 'labels' => $labels,
-                'limit' => $this->getCreateLimit() ?? 200, 'modalName' => $id,
-                'editorId' => $editorId, 'inputName' => $inputName,
-            ],
-            'table' => $table, 'modal' => $modal, 'columns' => $columns,
-            'readyName' => str_replace('[rows]', '[row_editors]', $inputName),
-            'addButton' => ActionButton::make('Добавить строку')->icon('plus')->customAttributes([
-                'type' => 'button', '@click.prevent' => 'beginEntryRow()',
-                'x-bind:disabled' => 'entryRows.length >= entryLimit',
-            ]),
-        ];
     }
 }
