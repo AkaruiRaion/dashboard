@@ -11,6 +11,7 @@ use App\MoonShine\Pages\QualityStatisticsPage;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
+use App\MoonShine\Resources\NomenDivision\NomenDivisionResource;
 use App\MoonShine\Resources\ProductDivision\ProductDivisionResource;
 use App\MoonShine\Resources\ProductType\ProductTypeResource;
 use Illuminate\Support\ServiceProvider;
@@ -46,12 +47,13 @@ class MoonShineServiceProvider extends ServiceProvider
     {
         $core
             ->resources([
+                ...array_column(config('data_entry_approved', []), 'resource'),
                 MoonShineUserResource::class,
                 MoonShineUserRoleResource::class,
                 DivisionResource::class,
                 ProductDivisionResource::class,
                 ProductTypeResource::class,
-                ...array_column(config('data_entry_approved', []), 'resource'),
+                NomenDivisionResource::class,
             ])
             ->pages([
                 ...$core->getConfig()->getPages(),

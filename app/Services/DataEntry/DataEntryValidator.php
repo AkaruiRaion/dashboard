@@ -12,6 +12,9 @@ class DataEntryValidator
 {
     public function validate(array $input, array $definition, string $formKey): array
     {
+        if (in_array($formKey, ['labor_monthly', 'labor_daily'], true) && is_array($input['rows']['divisions'] ?? null)) {
+            $input['rows']['divisions'] = $this->mergeLaborPlaceholders($input['rows']['divisions']);
+        }
         $completed = ($input['intent'] ?? null) === 'completed';
         $fields = $definition['fields'];
         $tables = $definition['tables'];
@@ -61,6 +64,7 @@ class DataEntryValidator
             'payload_complete.accepted' => 'Форма передана не полностью. Повторите сохранение.',
             'row_editors.*.required' => 'Редактор строк не загружен. Обновите страницу перед сохранением.',
             'row_editors.*.accepted' => 'Редактор строк не загружен. Обновите страницу перед сохранением.',
+            'rows.divisions.*.nomen_division_id.distinct' => 'Это подразделение уже добавлено в форму.',
             'required' => 'Заполните поле «:attribute».',
             'array' => 'Поле «:attribute» содержит недопустимые данные.',
             'integer' => 'Поле «:attribute» должно содержать целое число.',
@@ -129,6 +133,30 @@ class DataEntryValidator
         return $validated;
     }
 
+    private function mergeLaborPlaceholders(array $rows): array
+    {
+        $assigned = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && filled($row['_row_id'] ?? null) && filled($row['nomen_division_id'] ?? null)) {
+                $assigned[] = (string) $row['nomen_division_id'];
+            }
+        }
+
+        // A historical row can be assigned to a division already displayed as an empty input row.
+        return array_filter($rows, static function ($row) use ($assigned): bool {
+            if (! is_array($row) || ! in_array((string) ($row['nomen_division_id'] ?? ''), $assigned, true)) {
+                return true;
+            }
+            foreach ($row as $key => $value) {
+                if ($key !== 'nomen_division_id' && (filled($value) || ! in_array($key, ['_row_id', 'planned_hours', 'actual_hours', 'reason'], true))) {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+    }
+
     private function arrayRules(array $keys): array
     {
         return $keys === [] ? ['array', 'max:0'] : ['array:'.implode(',', $keys)];
@@ -148,6 +176,7 @@ class DataEntryValidator
             'division' => ['integer', Rule::exists('divisions', 'id')],
             'product_division' => ['integer', Rule::exists('product_divisions', 'id')],
             'product_type' => ['integer', Rule::exists('product_types', 'id')],
+            'nomen_division' => ['integer', Rule::exists('nomen_divisions', 'id'), 'distinct'],
             'textarea' => ['string', 'max:5000'],
             default => ['string', 'max:255'],
         });

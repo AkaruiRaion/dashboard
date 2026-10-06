@@ -6,11 +6,10 @@ namespace App\MoonShine\Layouts;
 
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\QualityStatisticsPage;
-use App\MoonShine\Resources\DataEntry\QualityReportResource;
-use App\MoonShine\Resources\DataEntry\ShiftOutputResource;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
+use App\MoonShine\Resources\NomenDivision\NomenDivisionResource;
 use App\MoonShine\Resources\ProductDivision\ProductDivisionResource;
 use App\MoonShine\Resources\ProductType\ProductTypeResource;
 use Illuminate\Support\Facades\Vite;
@@ -40,18 +39,18 @@ final class MoonShineLayout extends AppLayout
         return [
             MenuItem::make(DataEntryPage::class, 'Внесение данных')->icon('pencil-square'),
             MenuGroup::make(static fn (): string|array => __('moonshine::ui.resource.system'), [
+                MenuGroup::make('Справочники', [
+                    MenuItem::make(ProductDivisionResource::class, 'Подразделения продукции'),
+                    MenuItem::make(ProductTypeResource::class, 'Типы продукции'),
+                    MenuItem::make(NomenDivisionResource::class, 'Номенклатурные подразделения'),
+                ], 'document'),
                 MenuItem::make(MoonShineUserResource::class),
                 MenuItem::make(MoonShineUserRoleResource::class),
                 MenuItem::make(DivisionResource::class, 'Подразделения')->icon('building-office'),
-            ]),
+            ])->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             MenuGroup::make('Основные показатели', [
                 MenuItem::make(QualityStatisticsPage::class, 'Статистика качества')->icon('calendar-days'),
             ], 'chart-pie'),
-            MenuGroup::make('Справочники', [
-                MenuItem::make(ProductDivisionResource::class, 'Подразделения продукции'),
-                MenuItem::make(ProductTypeResource::class, 'Типы продукции'),
-            ], 'document'),
-
         ];
     }
 

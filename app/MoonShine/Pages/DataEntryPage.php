@@ -119,7 +119,7 @@ class DataEntryPage extends Page
             FormBuilder::make($this->getUrl(), FormMethod::GET)->name('data-entry-filter')
                 ->fields([Grid::make($fields)])
                 ->fill(['date' => $context['date'], 'division_id' => $context['division']->id])
-                ->submit('Показать'),
+                ->submit('Показать', ['class' => 'btn-primary']),
         ]);
     }
 

@@ -115,15 +115,6 @@ class ApprovedDataEntryService
             && $values['total'] < $values['planned_repair'] + $values['unplanned_repair']) {
             $errors['values.total'] = 'Количество оборудования в ремонте превышает общее количество.';
         }
-        if ($key === 'labor_monthly' && isset($values['working_days'])
-            && ($values['working_days'] < 1 || $values['working_days'] > CarbonImmutable::parse($data['report_date'])->daysInMonth)) {
-            $errors['values.working_days'] = 'Укажите число рабочих дней от 1 до числа дней месяца.';
-        }
-        if ($key === 'labor_daily' && isset($values['elapsed_working_days'])
-            && $values['elapsed_working_days'] > CarbonImmutable::parse($data['report_date'])->day) {
-            $errors['values.elapsed_working_days'] = 'Число прошедших рабочих дней превышает число календарных дней.';
-        }
-
         foreach ($data['rows'] ?? [] as $tableKey => $rows) {
             $identifiers = [];
             foreach ($rows as $index => $row) {
@@ -207,35 +198,39 @@ class ApprovedDataEntryService
                 'Выполнение по позициям, %' => $ratio($values['positions_fact'], $values['positions_plan']),
                 'Выполнение по нормо-часам, %' => $ratio((float) $values['hours_fact'], (float) $values['hours_plan']),
             ] : [],
-            'labor_daily' => $this->laborMetrics($report, $values),
+            'labor_daily' => $this->laborMetrics($report),
             default => [],
         };
     }
 
-    private function laborMetrics(DataEntryReport $report, array $values): array
+    private function laborMetrics(DataEntryReport $report): array
     {
         $month = $report->report_date->copy()->startOfMonth();
-        $plan = LaborMonthlyPlan::query()->whereHas('report', function ($query) use ($report, $month): void {
-            $query->where('status', DataEntryReport::STATUS_COMPLETED)->whereDate('report_date', $month)
-                ->whereHas('assignment', fn ($assignment) => $assignment->where('division_id', $report->assignment->division_id)->where('form_key', 'labor_monthly'));
-        })->first();
-        if (! $plan || ! $plan->working_days || ! isset($values['elapsed_working_days'])) {
-            return ['Равномерный план' => 'Заполните месячный план'];
-        }
-        $totals = LaborDailyEntry::query()->whereHas('report', function ($query) use ($report, $month): void {
-            $query->where('status', DataEntryReport::STATUS_COMPLETED)
-                ->whereDate('report_date', '>=', $month)->whereDate('report_date', '<=', $report->report_date)
-                ->whereHas('assignment', fn ($assignment) => $assignment->where('division_id', $report->assignment->division_id)->where('form_key', 'labor_daily'));
-        })->selectRaw('SUM(planned_hours) as planned, SUM(actual_hours) as actual')->first();
-        $evenPlan = (float) $plan->planned_hours * $values['elapsed_working_days'] / $plan->working_days;
+        $plans = LaborMonthlyPlan::query()->with('nomenDivision')->whereNotNull('nomen_division_id')
+            ->whereHas('report', function ($query) use ($report, $month): void {
+                $query->where('status', DataEntryReport::STATUS_COMPLETED)->whereDate('report_date', $month)
+                    ->whereHas('assignment', fn ($assignment) => $assignment->where('division_id', $report->assignment->division_id)->where('form_key', 'labor_monthly'));
+            })->get()->keyBy('nomen_division_id');
+        $totals = LaborDailyEntry::query()->with('nomenDivision')->whereNotNull('nomen_division_id')
+            ->whereHas('report', function ($query) use ($report, $month): void {
+                $query->where('status', DataEntryReport::STATUS_COMPLETED)
+                    ->whereDate('report_date', '>=', $month)->whereDate('report_date', '<=', $report->report_date)
+                    ->whereHas('assignment', fn ($assignment) => $assignment->where('division_id', $report->assignment->division_id)->where('form_key', 'labor_daily'));
+            })->selectRaw('nomen_division_id, SUM(planned_hours) as planned, SUM(actual_hours) as actual')
+            ->groupBy('nomen_division_id')->get()->keyBy('nomen_division_id');
 
-        return [
-            'План месяца, н-ч' => $plan->planned_hours,
-            'План с начала месяца, н-ч (заполненные отчёты)' => $totals->planned ?? '0.000',
-            'Факт с начала месяца, н-ч (заполненные отчёты)' => $totals->actual ?? '0.000',
-            'Выполнение плана с начала месяца, %' => (float) $totals->planned > 0 ? round((float) $totals->actual / (float) $totals->planned * 100, 1) : '—',
-            'Равномерный план, н-ч' => round($evenPlan, 3),
-            'Выполнение равномерного плана, %' => $evenPlan > 0 ? round((float) $totals->actual / $evenPlan * 100, 1) : '—',
-        ];
+        $metrics = [];
+        foreach ($plans->keys()->merge($totals->keys())->unique() as $id) {
+            $plan = $plans->get($id);
+            $total = $totals->get($id);
+            $name = ($plan ?? $total)->nomenDivision->name.' (#'.$id.')';
+            $metrics[$name.' · План месяца, н-ч'] = $plan?->planned_hours ?? 'Месячный план не заполнен';
+            $metrics[$name.' · План с начала месяца, н-ч (заполненные отчёты)'] = $total?->planned ?? '0.000';
+            $metrics[$name.' · Факт с начала месяца, н-ч (заполненные отчёты)'] = $total?->actual ?? '0.000';
+            $metrics[$name.' · Выполнение плана с начала месяца, %'] = (float) $total?->planned > 0
+                ? round((float) $total->actual / (float) $total->planned * 100, 1) : '—';
+        }
+
+        return $metrics;
     }
 }

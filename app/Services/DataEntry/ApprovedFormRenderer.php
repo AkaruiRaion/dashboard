@@ -7,6 +7,7 @@ namespace App\Services\DataEntry;
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\Division;
+use App\Models\NomenDivision;
 use App\Models\ProductDivision;
 use App\Models\ProductType;
 use App\MoonShine\Fields\ModalRows;
@@ -14,7 +15,9 @@ use Carbon\CarbonImmutable;
 use MoonShine\UI\Components\ActionButton;
 use MoonShine\UI\Components\Alert;
 use MoonShine\UI\Components\Badge;
+use MoonShine\UI\Components\Collapse;
 use MoonShine\UI\Components\FormBuilder;
+use MoonShine\UI\Components\Heading;
 use MoonShine\UI\Components\Layout\Box;
 use MoonShine\UI\Components\Layout\Column;
 use MoonShine\UI\Components\Layout\Flex;
@@ -54,6 +57,12 @@ class ApprovedFormRenderer
             'assignment_id' => $assignment->id, 'report_date' => $date,
             'version' => old($prefix.'.version', $report?->version ?? 0),
         ];
+        $isLaborForm = in_array($assignment->form_key, ['labor_monthly', 'labor_daily'], true);
+        if ($isLaborForm) {
+            $values['rows']['divisions'] = $this->laborRows(
+                old($prefix.'.rows.divisions', $values['rows']['divisions'] ?? []),
+            );
+        }
         $fields = [
             Hidden::make($prefix.'.assignment_id'),
             Hidden::make($prefix.'.report_date'),
@@ -66,6 +75,11 @@ class ApprovedFormRenderer
             )->values()->all());
         }
         foreach ($definition['tables'] as $key => $table) {
+            if ($isLaborForm && $key === 'divisions') {
+                array_push($fields, ...$this->laborFields($prefix, $table, $values['rows']['divisions']));
+
+                continue;
+            }
             $rowFields = collect($table['fields'])->map(fn (array $field, string $column): Field => $this->field($field, $column))->values()->all();
             if (isset($table['model'])) {
                 array_unshift($rowFields, Hidden::make('_row_id'));
@@ -78,7 +92,7 @@ class ApprovedFormRenderer
                     ->hint('Подтверждённые строки сохраняются в базу вместе с формой.'),
             ]);
         }
-        if ($definition['tables'] !== []) {
+        if ($definition['tables'] !== [] && ! $isLaborForm) {
             $fields[] = Hidden::make($prefix.'.modal_rows')->setValue(1);
         }
         $fields[] = Hidden::make($prefix.'.payload_complete')->setValue(1);
@@ -113,14 +127,79 @@ class ApprovedFormRenderer
                     'type' => 'submit', 'name' => 'entries['.$assignment->id.'][intent]', 'value' => 'completed',
                 ]),
             ]);
-        if (isset($definition['resource'])) {
+        if (isset($definition['resource']) && request()->user()?->isSuperUser()) {
             $components[] = ActionButton::make('Журнал этой формы', app($definition['resource'])->getIndexPageUrl());
         }
         if ($report?->attachments->isNotEmpty()) {
             $components[] = $this->attachments($report);
         }
 
+        if ($isLaborForm) {
+            $components = [
+                $components[0],
+                Collapse::make('Показатели по подразделениям', array_slice($components, 1))->persist(false),
+            ];
+        }
+
         return Box::make(e($definition['title']), $components)->customAttributes(['id' => 'entry-'.$assignment->id]);
+    }
+
+    private function laborRows(array $rows): array
+    {
+        $present = array_column($rows, 'nomen_division_id');
+        foreach ($this->options('nomen_division') as $id => $name) {
+            if (! in_array($id, $present)) {
+                $rows[] = ['nomen_division_id' => $id];
+            }
+        }
+
+        return $rows;
+    }
+
+    private function laborFields(string $prefix, array $table, array $rows): array
+    {
+        if ($rows === []) {
+            return [Alert::make()->content('В справочнике пока нет подразделений номенклатурного плана. Добавьте их, чтобы заполнить форму.')];
+        }
+
+        $fields = [];
+        $reasons = [];
+        $names = $this->options('nomen_division');
+        foreach ($rows as $index => $row) {
+            $path = $prefix.'.rows.divisions.'.$index;
+            $name = $names[$row['nomen_division_id'] ?? null] ?? null;
+            $fields[] = Hidden::make($path.'._row_id');
+            if ($name !== null) {
+                $fields[] = Hidden::make($path.'.nomen_division_id');
+                $label = Heading::make($name, 6);
+            } else {
+                $label = $this->field($table['fields']['nomen_division_id'], $path.'.nomen_division_id')
+                    ->hint('Выберите подразделение для ранее сохранённых показателей.');
+            }
+            $columns = [Column::make([$label], 4)];
+            foreach (['planned_hours', 'actual_hours'] as $column) {
+                if (isset($table['fields'][$column])) {
+                    $columns[] = Column::make([$this->field($table['fields'][$column], $path.'.'.$column)], 4);
+                }
+            }
+            $fields[] = Grid::make($columns, 2)->customAttributes([
+                'class' => 'items-center',
+                'data-labor-division' => $row['nomen_division_id'] ?? 'unassigned',
+            ]);
+
+            if (isset($table['fields']['reason'])) {
+                $reasons[] = $this->field([
+                    ...$table['fields']['reason'],
+                    'label' => $name ?? 'Ранее сохранённая строка',
+                ], $path.'.reason');
+            }
+        }
+        if ($reasons !== []) {
+            $fields[] = Collapse::make('Причины отклонений (при необходимости)', $reasons)
+                ->open(old($prefix.'.rows') !== null)->persist(false);
+        }
+
+        return $fields;
     }
 
     public function archive(DataEntryReport $report): Box
@@ -163,7 +242,7 @@ class ApprovedFormRenderer
         if ($value === null || $value === '') {
             return '—';
         }
-        if (in_array($field['type'], ['division', 'product_division', 'product_type'], true)) {
+        if (in_array($field['type'], ['division', 'product_division', 'product_type', 'nomen_division'], true)) {
             return $this->options($field['type'])[$value] ?? $value;
         }
 
@@ -181,7 +260,7 @@ class ApprovedFormRenderer
             'date' => Date::make($label, $column),
             'textarea' => Textarea::make($label, $column)->customAttributes(['rows' => 2, 'maxlength' => 5000]),
             'select' => Select::make($label, $column)->options(array_combine($definition['options'], $definition['options']))->nullable(),
-            'division', 'product_division', 'product_type' => Select::make($label, $column)->options($this->options($definition['type']))->nullable()->searchable(),
+            'division', 'product_division', 'product_type', 'nomen_division' => Select::make($label, $column)->options($this->options($definition['type']))->nullable()->searchable(),
             default => Text::make($label, $column)->customAttributes(['maxlength' => 255]),
         };
 
@@ -192,6 +271,7 @@ class ApprovedFormRenderer
     {
         $model = match ($type) {
             'division' => Division::class,
+            'nomen_division' => NomenDivision::class,
             'product_division' => ProductDivision::class,
             'product_type' => ProductType::class,
         };

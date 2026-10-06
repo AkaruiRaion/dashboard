@@ -11,7 +11,6 @@ class PackagingEntry extends ReportEntry
     protected $fillable = [
         'report_id',
         'position',
-        'project',
         'station',
         'plan',
         'fact',

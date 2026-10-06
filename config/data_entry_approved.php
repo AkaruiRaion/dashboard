@@ -258,7 +258,7 @@ return [
                 'title' => 'Испытания двигателей',
                 'fields' => [
                     'engine_number' => [
-                        'label' => 'Индивидуальный номер двигателя',
+                        'label' => '№ двигателя',
                         'type' => 'text',
                         'required' => true,
                     ],
@@ -321,11 +321,6 @@ return [
                 'table' => 'entry_packaging',
                 'title' => 'Упаковка по заказам',
                 'fields' => [
-                    'project' => [
-                        'label' => 'Заказ / проект',
-                        'type' => 'text',
-                        'required' => true,
-                    ],
                     'station' => [
                         'label' => 'Компрессорная станция',
                         'type' => 'text',
@@ -418,6 +413,11 @@ return [
                 'table' => 'entry_acceptance_stoppages',
                 'title' => 'Остановка приёмки',
                 'fields' => [
+                    'ceh' => [
+                        'label' => 'Цех',
+                        'type' => 'text',
+                        'required' => true,
+                    ],
                     'reason' => [
                         'label' => 'Причина',
                         'type' => 'textarea',
@@ -467,6 +467,16 @@ return [
                 'table' => 'entry_quality_measures',
                 'title' => 'Мероприятия на контроле УТК',
                 'fields' => [
+                    'division' => [
+                        'label' => 'Подразделение',
+                        'type' => 'select',
+                        'required' => true,
+                        'options' => [
+                            'Цех №2',
+                            'Цех №11',
+                            'Цех №9',
+                        ],
+                    ],
                     'unfulfilled' => [
                         'label' => 'Количество невыполненных пунктов',
                         'type' => 'number',
@@ -480,57 +490,67 @@ return [
         'number' => '08',
         'title' => 'Месячный план производства в нормо-часах',
         'group' => 'Номенклатурный план',
-        'description' => 'План и число рабочих дней относятся ко всему месяцу.',
+        'description' => 'Укажите месячный план в нормо-часах напротив каждого подразделения. При отсутствии плана укажите 0.',
         'period' => 'month',
         'resource' => 'App\\MoonShine\\Resources\\DataEntry\\LaborPlanResource',
-        'fields' => [
-            'planned_hours' => [
-                'label' => 'План месяца, нормо-часов',
-                'type' => 'hours',
-                'required' => true,
-            ],
-            'working_days' => [
-                'label' => 'Рабочих дней в месяце',
-                'type' => 'number',
-                'required' => true,
+        'fields' => [],
+        'tables' => [
+            'divisions' => [
+                'model' => 'App\\Models\\DataEntry\\LaborMonthlyPlan',
+                'table' => 'entry_labor_monthly_plans',
+                'title' => 'Подразделения номенклатурного плана',
+                'fields' => [
+                    'nomen_division_id' => [
+                        'label' => 'Подразделение номенклатурного плана',
+                        'type' => 'nomen_division',
+                        'required' => true,
+                    ],
+                    'planned_hours' => [
+                        'label' => 'План месяца, нормо-часов',
+                        'type' => 'hours',
+                        'required' => true,
+                    ],
+                ],
             ],
         ],
-        'tables' => [],
-        'model' => 'App\\Models\\DataEntry\\LaborMonthlyPlan',
-        'table' => 'entry_labor_monthly_plans',
     ],
     'labor_daily' => [
         'number' => '09',
         'title' => 'Выполнение объёма производства в нормо-часах',
         'group' => 'Номенклатурный план',
-        'description' => 'Дневные нормо-часы и число прошедших рабочих дней по календарю подразделения. Накопительные показатели учитывают заполненные отчёты.',
+        'description' => 'Укажите план и факт за выбранные сутки в нормо-часах напротив каждого подразделения. При отсутствии объёма укажите 0.',
         'period' => 'day',
         'resource' => 'App\\MoonShine\\Resources\\DataEntry\\LaborOutputResource',
-        'fields' => [
-            'planned_hours' => [
-                'label' => 'План за сутки, нормо-часов',
-                'type' => 'hours',
-                'required' => true,
-            ],
-            'actual_hours' => [
-                'label' => 'Факт за сутки, нормо-часов',
-                'type' => 'hours',
-                'required' => true,
-            ],
-            'elapsed_working_days' => [
-                'label' => 'Рабочих дней с начала месяца',
-                'type' => 'number',
-                'required' => true,
-            ],
-            'reason' => [
-                'label' => 'Причина отклонения',
-                'type' => 'textarea',
-                'required' => false,
+        'fields' => [],
+        'tables' => [
+            'divisions' => [
+                'model' => 'App\\Models\\DataEntry\\LaborDailyEntry',
+                'table' => 'entry_labor_daily',
+                'title' => 'Подразделения номенклатурного плана',
+                'fields' => [
+                    'nomen_division_id' => [
+                        'label' => 'Подразделение номенклатурного плана',
+                        'type' => 'nomen_division',
+                        'required' => true,
+                    ],
+                    'planned_hours' => [
+                        'label' => 'План за сутки, нормо-часов',
+                        'type' => 'hours',
+                        'required' => true,
+                    ],
+                    'actual_hours' => [
+                        'label' => 'Факт за сутки, нормо-часов',
+                        'type' => 'hours',
+                        'required' => true,
+                    ],
+                    'reason' => [
+                        'label' => 'Причина отклонения',
+                        'type' => 'textarea',
+                        'required' => false,
+                    ],
+                ],
             ],
         ],
-        'tables' => [],
-        'model' => 'App\\Models\\DataEntry\\LaborDailyEntry',
-        'table' => 'entry_labor_daily',
     ],
     'equipment_daily' => [
         'number' => '10',

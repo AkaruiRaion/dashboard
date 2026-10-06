@@ -19,7 +19,6 @@ use MoonShine\UI\Components\FlexibleRender;
 use MoonShine\UI\Components\FormBuilder;
 use MoonShine\UI\Components\Layout\Box;
 use MoonShine\UI\Components\Layout\Grid;
-use MoonShine\UI\Components\Metrics\Wrapped\ValueMetric;
 use MoonShine\UI\Components\Table\TableBuilder;
 use MoonShine\UI\Fields\Date;
 use MoonShine\UI\Fields\Select;
@@ -39,7 +38,7 @@ class QualityStatisticsPage extends Page
 
     public function statisticsUrl(array $query = []): string
     {
-        return $this->getUrl() . ($query === [] ? '' : '?' . http_build_query($query));
+        return $this->getUrl().($query === [] ? '' : '?'.http_build_query($query));
     }
 
     protected function components(): iterable
@@ -63,11 +62,11 @@ class QualityStatisticsPage extends Page
         if ($filters['display'] === 'calendar') {
             $query = $service->queryParameters($filters);
             unset($query['day']);
-            $components[] = Box::make('Календарь качества · ' . $this->periodLabel($filters), [
+            $components[] = Box::make('Календарь качества · '.$this->periodLabel($filters), [
                 FlexibleRender::make(view('moonshine.quality.calendar', [
                     'months' => $service->calendarMonths($summary['days']),
                     'selectedDay' => $filters['day'] ?? null,
-                    'dayUrl' => fn(string $date): string => $this->statisticsUrl([...$query, 'day' => $date]) . '#quality-details',
+                    'dayUrl' => fn (string $date): string => $this->statisticsUrl([...$query, 'day' => $date]).'#quality-details',
                 ])),
             ]);
             if (! empty($filters['day'])) {
@@ -100,8 +99,8 @@ class QualityStatisticsPage extends Page
 
         return Box::make('Фильтры', [
             FormBuilder::make($this->getUrl(), FormMethod::GET)->name('quality-statistics-filter')
-                ->fields([Grid::make(array_map(static fn(FieldContract $field): FieldContract => $field->wrapperClass('col-span-12 xl:col-span-4'), $fields))])
-                ->fill($filters)->submit('Показать')
+                ->fields([Grid::make(array_map(static fn (FieldContract $field): FieldContract => $field->wrapperClass('col-span-12 xl:col-span-4'), $fields))])
+                ->fill($filters)->submit('Показать', ['class' => 'btn-primary'])
                 ->buttons([ActionButton::make('Текущий месяц', $this->getUrl())]),
         ]);
     }
@@ -128,8 +127,6 @@ class QualityStatisticsPage extends Page
             $paginator = (new PaginatorCaster($rows->toArray(), $rows->items(), $rows->getPageName()))->cast();
             $fields = [
                 Date::make('Отчётная дата', 'report_date')->format('d.m.Y'),
-                Text::make('Подразделение', 'division_name'),
-                Text::make('Статус отчёта', 'report_status', static fn($row): string => $row['report_status'] === 'completed' ? 'Заполнено' : 'Черновик')->badge(),
             ];
             foreach ($definition['fields'] as $column => $field) {
                 if ($column === 'ceh') {
@@ -139,12 +136,12 @@ class QualityStatisticsPage extends Page
                     ? Date::make($field['label'], $column)->format('d.m.Y')
                     : Text::make($field['label'], $column)->withoutTextWrap();
             }
-            $components[] = Box::make($definition['title'] . ' · ' . $summary['categories'][$key], [
-                TableBuilder::make($fields, $paginator)->name('quality-' . $key)->skeleton(false),
+            $components[] = Box::make($definition['title'].' · '.$summary['categories'][$key], [
+                TableBuilder::make($fields, $paginator)->name('quality-'.$key)->skeleton(false),
             ])->customAttributes(['data-quality-table' => $key]);
         }
 
-        return Box::make('Записи · ' . $this->periodLabel($filters), $components)
+        return Box::make('Записи · '.$this->periodLabel($filters), $components)
             ->customAttributes(['id' => 'quality-details']);
     }
 
@@ -152,6 +149,6 @@ class QualityStatisticsPage extends Page
     {
         $from = CarbonImmutable::parse($filters['from'])->format('d.m.Y');
 
-        return $filters['from'] === $filters['to'] ? $from : $from . ' — ' . CarbonImmutable::parse($filters['to'])->format('d.m.Y');
+        return $filters['from'] === $filters['to'] ? $from : $from.' — '.CarbonImmutable::parse($filters['to'])->format('d.m.Y');
     }
 }
