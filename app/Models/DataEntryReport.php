@@ -27,9 +27,7 @@ class DataEntryReport extends Model
         'assignment_id',
         'report_date',
         'status',
-        'values',
         'no_events',
-        'note',
         'version',
         'created_by',
         'updated_by',
@@ -41,7 +39,6 @@ class DataEntryReport extends Model
         return [
             'assignment_id' => 'integer',
             'report_date' => 'date',
-            'values' => 'array',
             'no_events' => 'array',
             'version' => 'integer',
             'created_by' => 'integer',
@@ -55,19 +52,9 @@ class DataEntryReport extends Model
         return $this->belongsTo(DataEntryAssignment::class);
     }
 
-    public function rows(): HasMany
-    {
-        return $this->hasMany(DataEntryRow::class, 'report_id')->orderBy('table_key')->orderBy('position');
-    }
-
     public function revisions(): HasMany
     {
         return $this->hasMany(DataEntryRevision::class, 'report_id')->orderByDesc('version');
-    }
-
-    public function attachments(): HasMany
-    {
-        return $this->hasMany(DataEntryAttachment::class, 'report_id');
     }
 
     public function creator(): BelongsTo

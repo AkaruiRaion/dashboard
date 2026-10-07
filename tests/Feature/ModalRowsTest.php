@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
-use App\Services\DataEntry\ApprovedDataEntryService;
+use App\Services\DataEntry\DataEntryService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use Tests\TestCase;
@@ -53,7 +53,7 @@ class ModalRowsTest extends TestCase
     {
         [$assignment, $user, $report] = $this->savedContext();
         DataEntryAssignment::factory()->create(['division_id' => $assignment->division_id, 'form_key' => 'quality_daily']);
-        $rows = app(ApprovedDataEntryService::class)->payload($report)['rows']['packages'];
+        $rows = app(DataEntryService::class)->payload($report)['rows']['packages'];
         $rows[0]['total'] = -1;
         $this->actingAs($user, 'moonshine')->from($this->pageUrl())
             ->post(route('moonshine.data-entry.save', $assignment), ['entries' => [$assignment->id => $this->input([
@@ -80,7 +80,7 @@ class ModalRowsTest extends TestCase
     public function test_labels_reference_a_single_input_in_their_alpine_id_scope(): void
     {
         [$assignment, $user] = $this->context();
-        foreach (array_diff(array_keys(config('data_entry_approved')), ['packaging']) as $formKey) {
+        foreach (array_diff(array_keys(config('data_entry.forms')), ['packaging']) as $formKey) {
             DataEntryAssignment::factory()->create(['division_id' => $assignment->division_id, 'form_key' => $formKey]);
         }
 
@@ -133,13 +133,13 @@ class ModalRowsTest extends TestCase
     {
         [$assignment, $user] = $this->context();
         $attack = '"><script>alert("row")</script>';
-        app(ApprovedDataEntryService::class)->save($user, $assignment, $this->input(['rows' => ['packages' => [['project' => $attack]]]]));
+        app(DataEntryService::class)->save($user, $assignment, $this->input(['rows' => ['packages' => [['station' => $attack]]]]));
         $response = $this->actingAs($user, 'moonshine')->get($this->pageUrl())->assertOk()
             ->assertDontSee($attack, false)
             ->assertSee('x-text="entryDisplay(entryRow,', false);
         $editor = $this->xpath($response->getContent())->query('//*[@data-entry-rows]')->item(0);
         $config = json_decode($editor->getAttribute('data-entry-rows'), true, flags: JSON_THROW_ON_ERROR);
-        $this->assertSame($attack, $config['rows'][0]['project']);
+        $this->assertSame($attack, $config['rows'][0]['station']);
     }
 
     private function context(): array
@@ -154,8 +154,8 @@ class ModalRowsTest extends TestCase
     private function savedContext(): array
     {
         [$assignment, $user] = $this->context();
-        $report = app(ApprovedDataEntryService::class)->save($user, $assignment, $this->input([
-            'rows' => ['packages' => [['project' => 'КС-1', 'total' => 10]]],
+        $report = app(DataEntryService::class)->save($user, $assignment, $this->input([
+            'rows' => ['packages' => [['station' => 'КС-1', 'total' => 10]]],
         ]));
 
         return [$assignment, $user, $report];

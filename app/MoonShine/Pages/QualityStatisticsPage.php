@@ -129,7 +129,9 @@ class QualityStatisticsPage extends Page
                 Date::make('Отчётная дата', 'report_date')->format('d.m.Y'),
             ];
             foreach ($definition['fields'] as $column => $field) {
-                if ($column === 'ceh') {
+                if ($field['type'] === 'nomen_division') {
+                    $fields[] = Text::make($field['label'], 'nomen_division_name');
+
                     continue;
                 }
                 $fields[] = $field['type'] === 'date'

@@ -16,7 +16,7 @@ class QualityStatisticsService
 {
     public function tables(): array
     {
-        return config('data_entry_approved.quality_daily.tables');
+        return config('data_entry.forms.quality_daily.tables');
     }
 
     public function filters(array $query): array
@@ -97,9 +97,14 @@ class QualityStatisticsService
         $query = $this->query($key, $filters);
         $table = $query->getModel()->getTable();
         $pageName = $key.'_page';
+        $columns = [$table.'.*', 'reports.report_date', 'reports.status as report_status', 'divisions.name as division_name'];
+        if (isset($this->tables()[$key]['fields']['nomen_division_id'])) {
+            $query->leftJoin('nomen_divisions', 'nomen_divisions.id', '=', $table.'.nomen_division_id');
+            $columns[] = 'nomen_divisions.name as nomen_division_name';
+        }
 
         return $query->leftJoin('divisions', 'divisions.id', '=', 'assignments.division_id')
-            ->select($table.'.*', 'reports.report_date', 'reports.status as report_status', 'divisions.name as division_name')
+            ->select($columns)
             ->orderBy('reports.report_date')->orderBy('reports.id')->orderBy($table.'.position')->orderBy($table.'.id')
             ->paginate(20, ['*'], $pageName, (int) ($filters[$pageName] ?? 1))
             ->appends($this->queryParameters($filters))->fragment('quality-details');

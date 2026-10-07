@@ -4,17 +4,16 @@ namespace Tests\Feature;
 
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
-use App\Models\Division;
 use App\Models\MoonshineUser;
 use App\Models\NomenDivision;
 use App\Models\ProductDivision;
 use App\Models\ProductType;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Resources\DataEntry\AttendanceResource;
-use App\Services\DataEntry\ApprovedDataEntryService;
 use App\Services\DataEntry\DataEntryService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -26,6 +25,10 @@ class ApprovedDataEntryTest extends TestCase
     public static function forms(): array
     {
         return [
+            'output plan' => ['daily_output_plan', 'entry_daily_output_plans', ['positions_plan' => 12, 'hours_plan' => '10.125'], []],
+            'shift pdo' => ['shift_output_pdo', 'entry_shift_outputs_pdo', [], ['shifts' => [['shift' => '1', 'plan' => 10, 'fact' => 8, 'deviation' => 2, 'correction' => 1, 'reason' => 'Материал', 'correction_deadline' => '2026-10-03', 'problematic_questions' => 'Поставка', 'work_date' => '2026-10-01', 'with_whom_discussed' => 'Закупки']]]],
+            'division equipment' => ['equipment_daily_division', 'entry_equipment_divisions', ['total' => 10, 'repair' => 2, 'idle' => 1], []],
+            'materials' => ['material_resource', 'entry_material_resources', [], ['materials' => [['designation' => 'Деталь-1', 'quantity' => 10, 'material' => 'Сталь', 'deficit' => 2]]]],
             'attendance' => ['attendance_daily', 'entry_attendance', ['plan' => 10, 'actual' => 8, 'unexcused' => 1], []],
             'monthly production' => ['production_plan', 'entry_production_plan_items', [], ['items' => [[
                 'identifier' => 'Д-100', 'kind' => 'Новое', 'plan' => 1, 'fact' => 1,
@@ -33,18 +36,17 @@ class ApprovedDataEntryTest extends TestCase
                 'testing_start' => '2026-10-05', 'testing_end' => '2026-10-06', 'shipment_date' => '2026-10-08',
             ]]]],
             'daily output' => ['daily_output', 'entry_daily_outputs', [
-                'positions_plan' => 10, 'positions_fact' => 10, 'hours_plan' => '12.345', 'hours_fact' => '12.346',
+                'positions_fact' => 10, 'hours_fact' => '12.346',
             ], []],
             'shift output' => ['shift_output', 'entry_shift_outputs', [], ['shifts' => [[
                 'shift' => '1', 'new_plan' => 2, 'new_fact' => 2, 'repair_plan' => 1, 'repair_fact' => 1,
-                'transport_plan' => 1, 'transport_fact' => 1, 'deviations' => 0,
-                'equipment_total' => 5, 'equipment_repair' => 1, 'equipment_idle' => 0, 'defects' => 0,
+                'deviations' => 0,
             ]]]],
             'engines' => ['engine_tests', 'entry_engine_tests', [], ['engines' => [[
                 'engine_number' => 'Д-100', 'plan' => 1, 'fact' => 1, 'state' => 'Прошел испытания',
             ]]]],
             'packaging' => ['packaging', 'entry_packaging', [], ['packages' => [[
-                'project' => 'КС-123', 'station' => 'КС Северная', 'plan' => 3, 'fact' => 2, 'total' => 50, 'remaining' => 28,
+                'station' => 'КС Северная', 'plan' => 3, 'fact' => 2, 'total' => 50, 'remaining' => 28,
             ]]]],
             'quality' => ['quality_daily', 'entry_quality_defects', [], [
                 'defects' => [['designation' => 'А-10', 'name' => 'Корпус', 'quantity' => 1]],
@@ -75,6 +77,18 @@ class ApprovedDataEntryTest extends TestCase
         if (in_array($key, ['labor_monthly', 'labor_daily'], true)) {
             $rows['divisions'][0]['nomen_division_id'] = NomenDivision::query()->create(['name' => 'Литьё'])->id;
         }
+        if (in_array($key, ['quality_daily', 'equipment_daily', 'material_resource'], true)) {
+            $nomen = NomenDivision::query()->create(['name' => 'Цех 18']);
+            if ($key === 'quality_daily') {
+                foreach (['defects', 'stoppages', 'measures'] as $section) {
+                    $rows[$section][0]['nomen_division_id'] = $nomen->id;
+                }
+            } elseif ($key === 'equipment_daily') {
+                $values['nomen_division_id'] = $nomen->id;
+            } else {
+                $rows['materials'][0]['nomen_division_id'] = $nomen->id;
+            }
+        }
         if ($key === 'emergency_daily') {
             $rows['tasks'][0]['issuer_division_id'] = $assignment->division_id;
         }
@@ -82,13 +96,20 @@ class ApprovedDataEntryTest extends TestCase
             'entries' => [$assignment->id => $this->payload(['intent' => 'completed', 'values' => $values, 'rows' => $rows])],
         ])->assertOk()->assertJsonPath('version', 1);
         $report = DataEntryReport::query()->sole();
-        $this->assertNull($report->values);
         $this->assertDatabaseHas($table, ['report_id' => $report->id]);
-        $this->assertDatabaseCount('data_entry_rows', 0);
+        if ($values !== []) {
+            $this->assertDatabaseHas($table, ['report_id' => $report->id, ...$values]);
+        }
+        foreach ($rows as $tableKey => $items) {
+            foreach ($items as $item) {
+                $this->assertDatabaseHas(config("data_entry.forms.$key.tables.$tableKey.table"), ['report_id' => $report->id, ...$item]);
+            }
+        }
+        $this->assertFalse(Schema::hasTable('data_entry_rows'));
         $this->assertCount(1, $report->revisions);
         $this->assertSame('completed', $report->status);
 
-        $resource = app(config("data_entry_approved.$key.resource"));
+        $resource = app(config("data_entry.forms.$key.resource"));
         $this->get($resource->getIndexPageUrl())->assertOk();
         $response = $this->get($resource->getFormPageUrl($report->id));
         $response->assertOk();
@@ -111,6 +132,9 @@ class ApprovedDataEntryTest extends TestCase
             }
         }
         foreach ($values as $column => $value) {
+            if ($column === 'nomen_division_id') {
+                continue;
+            }
             $inputs = $xpath->query('//input[@name="entries['.$assignment->id.'][values]['.$column.']"]');
             $this->assertSame(1, $inputs->length, $column);
             $this->assertEquals($value, $inputs->item(0)->getAttribute('value'));
@@ -142,9 +166,9 @@ class ApprovedDataEntryTest extends TestCase
         [$assignment, $user] = $this->assignment('packaging');
         $this->actingAs($user, 'moonshine');
         $url = route('moonshine.data-entry.save', $assignment);
-        $this->postJson($url, $this->payload(['rows' => ['packages' => [['project' => 'А'], ['project' => 'Б']]]]))->assertOk();
+        $this->postJson($url, $this->payload(['rows' => ['packages' => [['station' => 'А'], ['station' => 'Б']]]]))->assertOk();
         $report = DataEntryReport::query()->sole();
-        $rows = app(ApprovedDataEntryService::class)->payload($report)['rows']['packages'];
+        $rows = app(DataEntryService::class)->payload($report)['rows']['packages'];
         $this->postJson($url, $this->payload(['version' => 1, 'rows' => ['packages' => [3 => $rows[1], 5 => $rows[0]]]]))->assertOk();
         $this->assertSame([$rows[1]['_row_id'], $rows[0]['_row_id']], DB::table('entry_packaging')->orderBy('position')->pluck('id')->all());
 
@@ -172,7 +196,7 @@ class ApprovedDataEntryTest extends TestCase
         $context = app(DataEntryService::class)->context($user, ['date' => '2026-10-29']);
         $this->assertTrue($context['reports']->has($assignment->id));
         $this->assertFalse($context['reports']->has($daily->id));
-        $this->assertSame('1234.567', app(ApprovedDataEntryService::class)->payload($monthly)['rows']['divisions'][0]['planned_hours']);
+        $this->assertSame('1234.567', app(DataEntryService::class)->payload($monthly)['rows']['divisions'][0]['planned_hours']);
         $this->postJson(route('moonshine.data-entry.save', $assignment), $this->payload(['report_date' => '2026-10-30']))
             ->assertUnprocessable()->assertJsonValidationErrors('version');
     }
@@ -193,17 +217,6 @@ class ApprovedDataEntryTest extends TestCase
         $this->put($resource->getRoute('crud.update', $report->id), ['status' => 'completed'])->assertForbidden();
         $this->get(app(DataEntryPage::class)->entryUrl(['archive' => $report->id]))->assertForbidden();
         $this->assertDatabaseCount('data_entry_reports', 2);
-    }
-
-    public function test_legacy_report_remains_in_archive_when_replacement_is_assigned(): void
-    {
-        [$assignment, $user] = $this->assignment('attendance_daily');
-        $legacy = DataEntryAssignment::factory()->create(['division_id' => $assignment->division_id, 'form_key' => 'attendance']);
-        $report = DataEntryReport::factory()->create(['assignment_id' => $legacy->id, 'values' => ['plan' => 14, 'actual' => 10, 'unexcused' => 1]]);
-        $this->assertSame([$assignment->id], app(DataEntryService::class)->scopeAssignments($user)->pluck('id')->all());
-        $response = $this->actingAs($user, 'moonshine')->get(app(DataEntryPage::class)->entryUrl(['archive' => $report->id]));
-        $response->assertOk()->assertSee('Сохранённый отчёт');
-        $this->assertSame(14, $report->fresh()->values['plan']);
     }
 
     public function test_invalid_business_counts_and_removed_engine_without_reasons_are_rejected(): void
@@ -229,7 +242,7 @@ class ApprovedDataEntryTest extends TestCase
         }
         $this->actingAs($user, 'moonshine');
         $response = $this->get(app(DataEntryPage::class)->entryUrl(['date' => '2026-10-01']))->assertOk()->assertDontSee('Перечень форм');
-        $this->assertSame(11, $this->xpath($response->getContent())->query('//input[contains(@name, "[payload_complete]")]')->length);
+        $this->assertSame(15, $this->xpath($response->getContent())->query('//input[contains(@name, "[payload_complete]")]')->length);
         $this->get(app(AttendanceResource::class)->getFormPageUrl())->assertOk();
     }
 
@@ -240,7 +253,7 @@ class ApprovedDataEntryTest extends TestCase
             'duplicate engines' => ['engine_tests', ['rows' => ['engines' => [['engine_number' => 'Д-1'], ['engine_number' => 'д-1']]]], 'rows.engines.1'],
             'invalid remainder' => ['packaging', ['rows' => ['packages' => [['total' => 10, 'remaining' => 11]]]], 'rows.packages.0.remaining'],
             'stage ends before start' => ['production_plan', ['rows' => ['items' => [['assembly_start' => '2026-10-05', 'assembly_end' => '2026-10-04']]]], 'rows.items.0.assembly_end'],
-            'duplicate quality balance' => ['quality_daily', ['rows' => ['measures' => [['unfulfilled' => 1], ['unfulfilled' => 2]]]], 'rows.measures'],
+            'duplicate quality balance' => ['quality_daily', ['rows' => ['measures' => [['nomen_division_id' => 1, 'unfulfilled' => 1], ['nomen_division_id' => 1, 'unfulfilled' => 2]]]], 'rows.measures.1.nomen_division_id'],
             'excessive precision' => ['labor_daily', ['rows' => ['divisions' => [['actual_hours' => '1.0001']]]], 'rows.divisions.0.actual_hours'],
         ];
     }
@@ -249,6 +262,9 @@ class ApprovedDataEntryTest extends TestCase
     public function test_invalid_approved_values_are_rejected_without_creating_reports(string $key, array $input, string $error): void
     {
         [$assignment, $user] = $this->assignment($key);
+        if ($key === 'quality_daily') {
+            NomenDivision::query()->create(['id' => 1, 'name' => 'Цех 18']);
+        }
         $this->actingAs($user, 'moonshine')->postJson(route('moonshine.data-entry.save', $assignment), $this->payload($input))
             ->assertUnprocessable()->assertJsonValidationErrors($error);
         $this->assertDatabaseCount('data_entry_reports', 0);
@@ -270,7 +286,7 @@ class ApprovedDataEntryTest extends TestCase
         $daily = DataEntryAssignment::factory()->create(['division_id' => $monthly->division_id, 'form_key' => 'labor_daily']);
         $first = NomenDivision::query()->create(['name' => 'Литьё']);
         $second = NomenDivision::query()->create(['name' => 'Ковка']);
-        $service = app(ApprovedDataEntryService::class);
+        $service = app(DataEntryService::class);
         $row = fn ($division, $plan, $actual): array => ['nomen_division_id' => $division->id, 'planned_hours' => $plan, 'actual_hours' => $actual];
         $service->save($user, $monthly, $this->payload(['intent' => 'completed', 'rows' => ['divisions' => [
             ['nomen_division_id' => $first->id, 'planned_hours' => 220],
@@ -294,7 +310,7 @@ class ApprovedDataEntryTest extends TestCase
     public function test_zero_denominators_and_incomplete_drafts_do_not_make_invalid_metrics(): void
     {
         [$assignment, $user] = $this->assignment('attendance_daily');
-        $service = app(ApprovedDataEntryService::class);
+        $service = app(DataEntryService::class);
         $report = $service->save($user, $assignment, $this->payload(['intent' => 'completed', 'values' => ['plan' => 0, 'actual' => 0, 'unexcused' => 0]]));
         $this->assertSame('—', $service->metrics($report)['Явка, %']);
         $report = $service->save($user, $assignment, $this->payload(['version' => 1, 'values' => ['plan' => 10]]));
@@ -323,13 +339,13 @@ class ApprovedDataEntryTest extends TestCase
             $row, ['nomen_division_id' => $second->id, 'planned_hours' => 5, 'actual_hours' => 7],
         ]]]))->assertOk();
         $report = DataEntryReport::query()->sole();
-        $rows = app(ApprovedDataEntryService::class)->payload($report)['rows']['divisions'];
+        $rows = app(DataEntryService::class)->payload($report)['rows']['divisions'];
         $rows[0]['actual_hours'] = '9.125';
         $this->postJson($url, $this->payload(['intent' => 'completed', 'version' => 1, 'rows' => ['divisions' => [$rows[1], $rows[0]]]]))->assertOk();
         $this->assertDatabaseCount('entry_labor_daily', 2);
         $this->assertDatabaseHas('entry_labor_daily', ['id' => $rows[0]['_row_id'], 'position' => 1, 'actual_hours' => '9.125']);
         $this->assertDatabaseHas('entry_labor_daily', ['id' => $rows[1]['_row_id'], 'position' => 0, 'actual_hours' => 7]);
-        $this->get(app(config('data_entry_approved.labor_daily.resource'))->getFormPageUrl($report->id))
+        $this->get(app(config('data_entry.forms.labor_daily.resource'))->getFormPageUrl($report->id))
             ->assertOk()->assertSee('Литьё')->assertSee('Ковка')->assertDontSee('Рабочих дней');
     }
 
@@ -371,13 +387,13 @@ class ApprovedDataEntryTest extends TestCase
     {
         [$assignment, $user] = $this->assignment('labor_daily');
         $existing = NomenDivision::query()->create(['name' => 'Ковка']);
-        $report = app(ApprovedDataEntryService::class)->save($user, $assignment, $this->payload([
+        $report = app(DataEntryService::class)->save($user, $assignment, $this->payload([
             'rows' => ['divisions' => [['nomen_division_id' => $existing->id, 'planned_hours' => '15.125', 'actual_hours' => 5]]],
         ]));
-        $row = app(ApprovedDataEntryService::class)->payload($report)['rows']['divisions'][0];
+        $row = app(DataEntryService::class)->payload($report)['rows']['divisions'][0];
         $added = NomenDivision::query()->create(['name' => 'А — новое подразделение']);
         $this->actingAs($user, 'moonshine');
-        $url = app(config('data_entry_approved.labor_daily.resource'))->getFormPageUrl($report->id);
+        $url = app(config('data_entry.forms.labor_daily.resource'))->getFormPageUrl($report->id);
         $this->from($url)->post(route('moonshine.data-entry.save', $assignment), ['entries' => [$assignment->id => $this->payload([
             'version' => 1, 'intent' => 'completed', 'rows' => ['divisions' => [
                 [...$row, 'planned_hours' => '25.375', 'actual_hours' => '-1', 'reason' => 'Новая причина'],
@@ -397,6 +413,8 @@ class ApprovedDataEntryTest extends TestCase
 
     public function test_labor_migration_preserves_old_hours_and_allows_manual_assignment_to_nomen_division(): void
     {
+        $daysMigration = require database_path('migrations/2026_10_06_113305_fix_tables.php');
+        $daysMigration->down();
         $migration = require database_path('migrations/2026_10_05_134122_add_nomen_divisions_to_labor_entries.php');
         $migration->down();
         [$assignment, $user] = $this->assignment('labor_monthly');
@@ -405,7 +423,7 @@ class ApprovedDataEntryTest extends TestCase
 
         $migration->up();
 
-        $service = app(ApprovedDataEntryService::class);
+        $service = app(DataEntryService::class);
         $rows = $service->payload($report)['rows']['divisions'];
         $this->assertSame('123.456', $rows[0]['planned_hours']);
         $this->assertNull($rows[0]['nomen_division_id']);
@@ -420,27 +438,10 @@ class ApprovedDataEntryTest extends TestCase
         $this->assertDatabaseHas('entry_labor_monthly_plans', ['id' => $id, 'nomen_division_id' => $rows[0]['nomen_division_id'], 'planned_hours' => '123.456']);
     }
 
-    public function test_new_migration_preserves_legacy_data_and_assigns_forms_to_workshops(): void
-    {
-        $migration = require database_path('migrations/2026_10_02_053255_create_approved_data_entry_tables.php');
-        $migration->down();
-        $division = Division::query()->create(['name' => 'Цех 18']);
-        $assignment = DataEntryAssignment::factory()->create(['division_id' => $division->id, 'form_key' => 'production']);
-        $report = DataEntryReport::factory()->create(['assignment_id' => $assignment->id, 'values' => ['responsible' => 'Петров']]);
-        $report->rows()->create(['table_key' => 'plan', 'position' => 0, 'data' => ['item' => 'Старое изделие', 'plan' => 10]]);
-        $migration->up();
-        $this->assertDatabaseHas('data_entry_assignments', ['division_id' => $division->id, 'form_key' => 'quality_daily', 'is_active' => true]);
-        $this->assertDatabaseHas('data_entry_assignments', ['division_id' => $division->id, 'form_key' => 'equipment_daily', 'is_active' => true]);
-        $this->assertDatabaseHas('data_entry_assignments', ['division_id' => $division->id, 'form_key' => 'labor_daily', 'is_active' => true]);
-        $this->assertSame('Петров', $report->fresh()->values['responsible']);
-        $this->assertSame('Старое изделие', $report->fresh()->rows->sole()->data['item']);
-        $this->assertDatabaseCount('data_entry_reports', 1);
-    }
-
     public function test_migration_rollback_does_not_delete_filled_reports(): void
     {
         [$assignment, $user] = $this->assignment('attendance_daily');
-        app(ApprovedDataEntryService::class)->save($user, $assignment, $this->payload(['values' => ['plan' => 5]]));
+        app(DataEntryService::class)->save($user, $assignment, $this->payload(['values' => ['plan' => 5]]));
         $migration = require database_path('migrations/2026_10_02_053255_create_approved_data_entry_tables.php');
         try {
             $migration->down();
@@ -459,10 +460,10 @@ class ApprovedDataEntryTest extends TestCase
         $url = route('moonshine.data-entry.save', $assignment);
         $this->postJson($url, $this->payload(['intent' => 'completed', 'no_events' => ['packages' => true]]))->assertOk();
         $this->assertDatabaseCount('entry_packaging', 0);
-        $this->postJson($url, $this->payload(['version' => 1, 'no_events' => ['packages' => true], 'rows' => ['packages' => [['project' => 'А']]]]))
+        $this->postJson($url, $this->payload(['version' => 1, 'no_events' => ['packages' => true], 'rows' => ['packages' => [['station' => 'А']]]]))
             ->assertUnprocessable()->assertJsonValidationErrors('rows.packages');
         $attack = '<script>alert("test")</script>';
-        $this->postJson($url, $this->payload(['version' => 1, 'rows' => ['packages' => [['project' => $attack]]]]))->assertOk();
+        $this->postJson($url, $this->payload(['version' => 1, 'rows' => ['packages' => [['station' => $attack]]]]))->assertOk();
         $report = DataEntryReport::query()->sole();
         $this->get(app(DataEntryPage::class)->entryUrl(['archive' => $report->id]))
             ->assertOk()->assertDontSee($attack, false);

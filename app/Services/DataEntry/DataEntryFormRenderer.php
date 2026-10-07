@@ -22,7 +22,6 @@ use MoonShine\UI\Components\Layout\Box;
 use MoonShine\UI\Components\Layout\Column;
 use MoonShine\UI\Components\Layout\Flex;
 use MoonShine\UI\Components\Layout\Grid;
-use MoonShine\UI\Components\Metrics\Wrapped\ValueMetric;
 use MoonShine\UI\Components\Table\TableBuilder;
 use MoonShine\UI\Fields\Date;
 use MoonShine\UI\Fields\Field;
@@ -33,26 +32,20 @@ use MoonShine\UI\Fields\Switcher;
 use MoonShine\UI\Fields\Text;
 use MoonShine\UI\Fields\Textarea;
 
-class ApprovedFormRenderer
+class DataEntryFormRenderer
 {
     private array $options = [];
 
-    public function __construct(private readonly ApprovedDataEntryService $service) {}
+    public function __construct(private readonly DataEntryService $service) {}
 
     public function render(DataEntryAssignment $assignment, ?DataEntryReport $report, string $date): Box
     {
-        $definition = config('data_entry.forms.'.$assignment->form_key);
+        $definition = $this->service->definition($assignment);
         $prefix = 'entries.'.$assignment->id;
         if (old($prefix.'.report_date') !== null && old($prefix.'.report_date') !== $date) {
             request()->session()->forget('_old_input.'.$prefix);
         }
-        $values = $report === null ? ['values' => [], 'rows' => [], 'no_events' => []] : (
-            $this->service->supports($assignment->form_key) ? $this->service->payload($report) : [
-                'values' => $report->values ?? [],
-                'rows' => $report->rows->groupBy('table_key')->map->pluck('data')->toArray(),
-                'no_events' => $report->no_events ?? [],
-            ]
-        );
+        $values = $report === null ? ['values' => [], 'rows' => [], 'no_events' => []] : $this->service->payload($report);
         $values += [
             'assignment_id' => $assignment->id, 'report_date' => $date,
             'version' => old($prefix.'.version', $report?->version ?? 0),
@@ -81,14 +74,12 @@ class ApprovedFormRenderer
                 continue;
             }
             $rowFields = collect($table['fields'])->map(fn (array $field, string $column): Field => $this->field($field, $column))->values()->all();
-            if (isset($table['model'])) {
-                array_unshift($rowFields, Hidden::make('_row_id'));
-            }
+            array_unshift($rowFields, Hidden::make('_row_id'));
             $fields[] = Box::make(e($table['title']), [
                 Switcher::make('Нет данных', $prefix.'.no_events.'.$key)
                     ->hint('Отметьте отсутствие событий, если строк нет.'),
                 ModalRows::make($table['title'], $prefix.'.rows.'.$key)->fields($rowFields)
-                    ->creatable(limit: $key === 'measures' ? 1 : 200)
+                    ->creatable(limit: 200)
                     ->hint('Подтверждённые строки сохраняются в базу вместе с формой.'),
             ]);
         }
@@ -110,14 +101,6 @@ class ApprovedFormRenderer
         if (filled($definition['description'] ?? null)) {
             $components[] = Alert::make()->content(e($definition['description']));
         }
-        // if ($report && $this->service->supports($assignment->form_key)) {
-        //     $metrics = $this->service->metrics($report, $values);
-        //     if ($metrics !== []) {
-        //         $components[] = Box::make('Показатели сохранённой версии', [
-        //             Grid::make(collect($metrics)->map(fn ($value, string $label) => ValueMetric::make($label)->value($value)->columnSpan(4, 12))->values()->all()),
-        //         ]);
-        //     }
-        // }
         $components[] = FormBuilder::make(route('moonshine.data-entry.save', ['assignment' => $assignment->id]))
             ->name('data-entry-'.$assignment->id)->errorsAbove(false)
             ->fields($fields)->fill(['entries' => [$assignment->id => $values]])
@@ -129,9 +112,6 @@ class ApprovedFormRenderer
             ]);
         if (isset($definition['resource']) && request()->user()?->isSuperUser()) {
             $components[] = ActionButton::make('Журнал этой формы', app($definition['resource'])->getIndexPageUrl());
-        }
-        if ($report?->attachments->isNotEmpty()) {
-            $components[] = $this->attachments($report);
         }
 
         if ($isLaborForm) {
@@ -204,11 +184,8 @@ class ApprovedFormRenderer
 
     public function archive(DataEntryReport $report): Box
     {
-        $definition = config('data_entry.forms.'.$report->assignment->form_key);
-        $payload = $this->service->supports($report->assignment->form_key) ? $this->service->payload($report) : [
-            'values' => $report->values ?? [],
-            'rows' => $report->rows->groupBy('table_key')->map->pluck('data')->toArray(),
-        ];
+        $definition = $this->service->definition($report->assignment);
+        $payload = $this->service->payload($report);
         $components = [
             Alert::make()->content('Сохранённый отчёт · '.$report->report_date->format('d.m.Y').' · '.e($report->assignment->division->name)),
             $this->statusBadge($report->status),
@@ -229,9 +206,6 @@ class ApprovedFormRenderer
                     ? Alert::make()->content('Отмечено отсутствие данных / событий за период.')
                     : TableBuilder::make(collect($table['fields'])->map(fn (array $field, string $column): Text => Text::make($field['label'], $column))->values()->all(), $rows),
             ]);
-        }
-        if ($report->attachments->isNotEmpty()) {
-            $components[] = $this->attachments($report);
         }
 
         return Box::make(e($definition['title'] ?? $report->assignment->form_key), $components);
@@ -293,14 +267,5 @@ class ApprovedFormRenderer
         return Badge::make($this->statusLabel($status), match ($status) {
             'draft' => 'yellow', 'completed' => 'green', default => 'gray',
         });
-    }
-
-    private function attachments(DataEntryReport $report): Box
-    {
-        return Box::make('Ранее прикреплённые файлы', [
-            TableBuilder::make([Text::make('Файл', 'original_name')], $report->attachments->toArray())->buttons([
-                ActionButton::make('Скачать', static fn (array $item): string => route('moonshine.data-entry.attachment', ['attachment' => $item['id']])),
-            ]),
-        ]);
     }
 }

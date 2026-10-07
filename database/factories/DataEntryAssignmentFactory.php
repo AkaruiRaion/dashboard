@@ -20,7 +20,7 @@ class DataEntryAssignmentFactory extends Factory
     {
         return [
             'division_id' => static fn (): int => Division::query()->create(['name' => fake()->unique()->company()])->id,
-            'form_key' => 'attendance',
+            'form_key' => 'attendance_daily',
             'is_active' => true,
         ];
     }

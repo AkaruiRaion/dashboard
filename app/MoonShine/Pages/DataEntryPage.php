@@ -7,7 +7,7 @@ namespace App\MoonShine\Pages;
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\MoonshineUser;
-use App\Services\DataEntry\ApprovedFormRenderer;
+use App\Services\DataEntry\DataEntryFormRenderer;
 use App\Services\DataEntry\DataEntryService;
 use MoonShine\Contracts\UI\ComponentContract;
 use MoonShine\Laravel\Pages\Page;
@@ -78,9 +78,9 @@ class DataEntryPage extends Page
         $messages = [];
         if (request()->filled('archive')) {
             $validated = request()->validate(['archive' => ['required', 'integer', 'min:1']]);
-            $archived = DataEntryReport::query()->with(['assignment.division', 'rows', 'attachments'])->findOrFail($validated['archive']);
+            $archived = DataEntryReport::query()->with(['assignment.division'])->whereHas('assignment', fn ($query) => $query->whereIn('form_key', array_keys(config('data_entry.forms'))))->findOrFail($validated['archive']);
             abort_unless(app(DataEntryService::class)->canAccessDivision($user, (int) $archived->assignment->division_id), 403);
-            $messages[] = app(ApprovedFormRenderer::class)->archive($archived);
+            $messages[] = app(DataEntryFormRenderer::class)->archive($archived);
         }
         if ($message = session('data_entry_success')) {
             $messages[] = Alert::make(type: 'success')->content(e($message));
@@ -135,7 +135,7 @@ class DataEntryPage extends Page
             )];
         }
 
-        $renderer = app(ApprovedFormRenderer::class);
+        $renderer = app(DataEntryFormRenderer::class);
 
         return $context['assignments']->map(
             fn (DataEntryAssignment $assignment): Box => $renderer->render($assignment, $context['reports']->get($assignment->id), $context['date']),
@@ -192,7 +192,7 @@ class DataEntryPage extends Page
     /** @param array<string, mixed> $context */
     private function assignments(array $context): Box
     {
-        $options = collect(config('data_entry.forms'))->except(array_keys(config('data_entry.replacements', [])))->mapWithKeys(
+        $options = collect(config('data_entry.forms'))->mapWithKeys(
             static fn (array $form, string $key): array => [$key => $form['number'].' · '.$form['title']],
         )->all();
 

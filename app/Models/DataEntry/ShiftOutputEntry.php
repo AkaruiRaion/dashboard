@@ -16,16 +16,9 @@ class ShiftOutputEntry extends ReportEntry
         'new_fact',
         'repair_plan',
         'repair_fact',
-        'transport_plan',
-        'transport_fact',
         'deviations',
         'reason',
         'responsible',
-        'equipment_total',
-        'equipment_repair',
-        'equipment_idle',
-        'measures',
-        'defects',
     ];
 
     protected function casts(): array
@@ -35,13 +28,7 @@ class ShiftOutputEntry extends ReportEntry
             'new_fact' => 'integer',
             'repair_plan' => 'integer',
             'repair_fact' => 'integer',
-            'transport_plan' => 'integer',
-            'transport_fact' => 'integer',
             'deviations' => 'integer',
-            'equipment_total' => 'integer',
-            'equipment_repair' => 'integer',
-            'equipment_idle' => 'integer',
-            'defects' => 'integer',
         ];
     }
 }

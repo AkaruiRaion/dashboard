@@ -2,332 +2,755 @@
 
 declare(strict_types=1);
 
-$field = static fn (string $label, string $type = 'text', bool $required = true, array $options = []): array => [
-    'label' => $label,
-    'type' => $type,
-    'required' => $required,
-    'options' => $options,
-];
-$workshops = ['ц.18', 'ц.10', 'ц.5', 'ц.17', 'ц.11', 'ц.6', 'ц.2', 'ц.9', 'ц.1', 'уч.4', 'ИЦ'];
-$technicalOwner = 'Главный инженер — Главный конструктор';
-$planFields = [
-    'item' => $field('Изделие / работа'),
-    'plan' => $field('План, шт.', 'number'),
-    'fact' => $field('Факт, шт.', 'number'),
-    'reason' => $field('Причина отклонения', 'textarea', false),
-    'deadline' => $field('Срок устранения', 'date', false),
-];
-
 return [
-    'replacements' => [
-        'attendance' => ['attendance_daily'],
-        'production' => ['production_plan', 'daily_output', 'shift_output'],
-        'availability' => ['shift_output'],
-        'trials' => ['engine_tests', 'packaging'],
-        'quality' => ['quality_daily'],
-        'nomenclature' => ['labor_monthly', 'labor_daily'],
-        'equipment' => ['equipment_daily'],
-        'emergency' => ['emergency_daily'],
-    ],
     'forms' => [
-        ...require __DIR__.'/data_entry_approved.php',
-        'attendance' => [
+        'attendance_daily' => [
             'number' => '01',
             'title' => 'Явочная численность',
             'group' => 'Персонал',
-            'description' => 'Контроль явки персонала за отчётные сутки',
-            'owners' => [...$workshops, 'УТК', 'ОПиМ', 'ФЭО', 'ГПА', 'ПДО', 'Главный технолог', 'Главный металлург', 'Главный механик', $technicalOwner, 'Директор по закупкам', 'ц.137'],
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\AttendanceResource',
             'fields' => [
-                'plan' => $field('Плановая численность, чел.', 'number'),
-                'actual' => $field('Фактическая численность, чел.', 'number'),
-                'unexcused' => $field('Неявка без уважительной причины, чел.', 'number'),
+                'plan' => [
+                    'label' => 'Плановая численность',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+                'actual' => [
+                    'label' => 'Фактическая численность',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+                'unexcused' => [
+                    'label' => 'Отсутствуют без уважительной причины',
+                    'type' => 'number',
+                    'required' => true,
+                ],
             ],
             'tables' => [],
+            'model' => 'App\\Models\\DataEntry\\AttendanceEntry',
+            'table' => 'entry_attendance',
         ],
-        'quality' => [
+        'production_plan' => [
             'number' => '02',
-            'title' => 'Отчёт по качеству',
-            'group' => 'Качество',
-            'description' => 'Брак, съёмы и рекламации · одна запись на дату',
-            'owners' => ['УТК'],
-            'fields' => [
-                'responsible' => $field('Ответственный'),
-                'shift' => $field('Смена', 'select', true, ['За сутки', '1-я смена', '2-я смена', '3-я смена']),
-            ],
-            'tables' => [
-                'defects' => [
-                    'title' => 'Детали брака',
-                    'fields' => [
-                        'product' => $field('Продукт / деталь'),
-                        'defect' => $field('Дефект'),
-                        'department' => $field('Подразделение', 'division'),
-                        'culprit' => $field('Виновник'),
-                        'qty' => $field('Количество, шт.', 'number'),
-                    ],
-                ],
-                'removals' => [
-                    'title' => 'Съёмы',
-                    'fields' => [
-                        'product' => $field('Изделие / заводской №'),
-                        'defect' => $field('Причина съёма'),
-                        'department' => $field('Подразделение', 'division'),
-                        'qty' => $field('Количество, шт.', 'number'),
-                    ],
-                ],
-                'claims' => [
-                    'title' => 'Рекламации',
-                    'fields' => [
-                        'number' => $field('Номер рекламации'),
-                        'product' => $field('Продукт / деталь'),
-                        'department' => $field('Подразделение', 'division'),
-                        'status' => $field('Статус', 'select', true, ['Новая', 'На рассмотрении', 'Закрыта']),
-                        'qty' => $field('Количество, шт.', 'number'),
-                    ],
-                ],
-            ],
-        ],
-        'production' => [
-            'number' => '03.1',
-            'title' => 'Производство · план и факт',
+            'title' => 'План-график производства',
             'group' => 'Производство',
-            'description' => 'Выполнение графика производства и суточных заданий',
-            'owners' => ['ПДО', 'ГПА', ...$workshops],
-            'fields' => [
-                'responsible' => $field('Ответственный'),
-                'shift' => $field('Смена', 'select', true, ['За сутки', '1-я смена', '2-я смена']),
-            ],
-            'tables' => ['plan' => ['title' => 'Производственные задания', 'fields' => $planFields]],
-        ],
-        'availability' => [
-            'number' => '03.2',
-            'title' => 'Доступность оборудования, СТО, ТМЦ',
-            'group' => 'Производство',
-            'description' => 'Оборудование в ремонте и простое, дефицит ТМЦ',
-            'owners' => [...$workshops, 'ц.415', 'ц.420'],
+            'description' => 'План-график на месяц. Укажите даты применимых к изделию этапов: сборка, ПСИ, отгрузка.',
+            'period' => 'month',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\ProductionPlanResource',
             'fields' => [],
             'tables' => [
-                'resources' => [
-                    'title' => 'Ограничения производства',
+                'items' => [
+                    'model' => 'App\\Models\\DataEntry\\ProductionPlanItem',
+                    'table' => 'entry_production_plan_items',
+                    'title' => 'Изделия и этапы',
                     'fields' => [
-                        'item' => $field('Оборудование / ресурс'),
-                        'type' => $field('Тип', 'select', true, ['Оборудование', 'СТО', 'ТМЦ']),
-                        'plan' => $field('План доступности, ед.', 'number'),
-                        'fact' => $field('Факт доступности, ед.', 'number'),
-                        'status' => $field('Состояние', 'select', true, ['В работе', 'Ремонт', 'Простой', 'Дефицит']),
-                        'reason' => $field('Причина отклонения', 'textarea', false),
-                        'deadline' => $field('Срок восстановления', 'date', false),
+                        'product_division_id' => [
+                            'label' => 'Направление изделий',
+                            'type' => 'product_division',
+                            'required' => true,
+                        ],
+                        'product_type_id' => [
+                            'label' => 'Продукция',
+                            'type' => 'product_type',
+                            'required' => true,
+                        ],
+                        'identifier' => [
+                            'label' => 'Изделие / индивидуальный номер / партия',
+                            'type' => 'text',
+                            'required' => true,
+                        ],
+                        'kind' => [
+                            'label' => 'Тип производства',
+                            'type' => 'select',
+                            'required' => true,
+                            'options' => [
+                                'Новое',
+                                'Ремонт',
+                            ],
+                        ],
+                        'plan' => [
+                            'label' => 'План',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'fact' => [
+                            'label' => 'Факт',
+                            'type' => 'number',
+                            'required' => false,
+                        ],
+                        'assembly_start' => [
+                            'label' => 'Начало сборки',
+                            'type' => 'date',
+                            'required' => false,
+                        ],
+                        'assembly_end' => [
+                            'label' => 'Окончание сборки',
+                            'type' => 'date',
+                            'required' => false,
+                        ],
+                        'testing_start' => [
+                            'label' => 'Начало ПСИ',
+                            'type' => 'date',
+                            'required' => false,
+                        ],
+                        'testing_end' => [
+                            'label' => 'Окончание ПСИ',
+                            'type' => 'date',
+                            'required' => false,
+                        ],
+                        'shipment_date' => [
+                            'label' => 'Начало отгрузки',
+                            'type' => 'date',
+                            'required' => false,
+                        ],
+                        'actual_shipment_date' => [
+                            'label' => 'Окончание отгрузки',
+                            'type' => 'date',
+                            'required' => false,
+                        ],
                     ],
                 ],
             ],
         ],
-        'trials' => [
-            'number' => '04',
-            'title' => 'Испытания двигателей',
-            'group' => 'Испытания',
-            'description' => 'Состояние двигателей на испытании и результаты',
-            'owners' => ['ГПА', 'ц.420'],
+        'daily_output_plan' => [
+            'number' => '03.1',
+            'title' => 'Сдача товарной продукции',
+            'group' => 'Производство',
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\DailyOutputPlanResource',
+            'fields' => [
+                'positions_plan' => [
+                    'label' => 'План, позиций',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+                'hours_plan' => [
+                    'label' => 'План, нормо-часов',
+                    'type' => 'hours',
+                    'required' => true,
+                ],
+            ],
+            'tables' => [],
+            'model' => 'App\\Models\\DataEntry\\DailyOutputPlan',
+            'table' => 'entry_daily_output_plans',
+        ],
+        'daily_output' => [
+            'number' => '03.2',
+            'title' => 'Сдача товарной продукции',
+            'group' => 'Производство',
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\DailyOutputResource',
+            'fields' => [
+                'positions_fact' => [
+                    'label' => 'Факт, позиций',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+                'hours_fact' => [
+                    'label' => 'Факт, нормо-часов',
+                    'type' => 'hours',
+                    'required' => true,
+                ],
+            ],
+            'tables' => [],
+            'model' => 'App\\Models\\DataEntry\\DailyOutputEntry',
+            'table' => 'entry_daily_outputs',
+        ],
+        'shift_output' => [
+            'number' => '04.1',
+            'title' => 'Выполнение суточного задания по сменам',
+            'group' => 'Производство',
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\ShiftOutputResource',
+            'fields' => [],
+            'tables' => [
+                'shifts' => [
+                    'model' => 'App\\Models\\DataEntry\\ShiftOutputEntry',
+                    'table' => 'entry_shift_outputs',
+                    'title' => 'Смены',
+                    'fields' => [
+                        'shift' => [
+                            'label' => 'Смена',
+                            'type' => 'select',
+                            'required' => true,
+                            'options' => [
+                                '1',
+                                '2',
+                            ],
+                        ],
+                        'new_plan' => [
+                            'label' => 'Новые: план, позиций',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'new_fact' => [
+                            'label' => 'Новые: факт, позиций',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'repair_plan' => [
+                            'label' => 'Ремонт: план, позиций',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'repair_fact' => [
+                            'label' => 'Ремонт: факт, позиций',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'deviations' => [
+                            'label' => 'Количество отклонений',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'reason' => [
+                            'label' => 'Причины невыполнения',
+                            'type' => 'textarea',
+                            'required' => false,
+                        ],
+                        'responsible' => [
+                            'label' => 'Виновные',
+                            'type' => 'text',
+                            'required' => false,
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'shift_output_pdo' => [
+            'number' => '04.2',
+            'title' => 'Выполнение суточного задания по сменам',
+            'group' => 'Производство',
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\ShiftOutputPdoResource',
+            'fields' => [],
+            'tables' => [
+                'shifts' => [
+                    'model' => 'App\\Models\\DataEntry\\ShiftOutputPdoEntry',
+                    'table' => 'entry_shift_outputs_pdo',
+                    'title' => 'Смены',
+                    'fields' => [
+                        'shift' => [
+                            'label' => 'Смена',
+                            'type' => 'select',
+                            'required' => true,
+                            'options' => [
+                                '1',
+                                '2',
+                            ],
+                        ],
+                        'plan' => [
+                            'label' => 'План, позиций',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'fact' => [
+                            'label' => 'Факт, позиций',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'deviation' => [
+                            'label' => 'Отклонение, позиций',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'correction' => [
+                            'label' => 'Корректировка, позиций',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'reason' => [
+                            'label' => 'Причины корректировок',
+                            'type' => 'textarea',
+                            'required' => false,
+                        ],
+                        'correction_deadline' => [
+                            'label' => 'Сроки по скорректированным позициям',
+                            'type' => 'date',
+                            'required' => false,
+                        ],
+                        'problematic_questions' => [
+                            'label' => 'Проблемные вопросы',
+                            'type' => 'textarea',
+                            'required' => false,
+                        ],
+                        'work_date' => [
+                            'label' => 'Дата проработки',
+                            'type' => 'date',
+                            'required' => false,
+                        ],
+                        'with_whom_discussed' => [
+                            'label' => 'С кем прорабатывался вопрос',
+                            'type' => 'textarea',
+                            'required' => false,
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'engine_tests' => [
+            'number' => '05',
+            'title' => 'Двигатели на испытании',
+            'group' => 'Производство',
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\EngineTestResource',
             'fields' => [],
             'tables' => [
                 'engines' => [
-                    'title' => 'Двигатели на испытаниях',
+                    'model' => 'App\\Models\\DataEntry\\EngineTestEntry',
+                    'table' => 'entry_engine_tests',
+                    'title' => 'Испытания двигателей',
                     'fields' => [
-                        'engine' => $field('Двигатель / заводской №'),
-                        'date' => $field('Дата испытания', 'date'),
-                        'state' => $field('Состояние', 'select', true, ['Запланировано', 'На испытании', 'Завершено', 'Приостановлено']),
-                        'duration' => $field('Длительность, ч', 'decimal'),
-                        'result' => $field('Результат'),
-                        'reason' => $field('Причина невыполнения', 'textarea', false),
+                        'engine_number' => [
+                            'label' => '№ двигателя',
+                            'type' => 'text',
+                            'required' => true,
+                        ],
+                        'plan' => [
+                            'label' => 'План',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'fact' => [
+                            'label' => 'Факт',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'state' => [
+                            'label' => 'Состояние',
+                            'type' => 'select',
+                            'required' => true,
+                            'options' => [
+                                'На испытании',
+                                'Снят с испытания',
+                                'Прошел испытания',
+                                'Направлен на испытание',
+                            ],
+                        ],
+                        'removal_reason' => [
+                            'label' => 'Причины снятия',
+                            'type' => 'textarea',
+                            'required' => false,
+                        ],
+                        'responsible' => [
+                            'label' => 'Виновные',
+                            'type' => 'text',
+                            'required' => false,
+                        ],
+                        'measures' => [
+                            'label' => 'Принятые меры',
+                            'type' => 'textarea',
+                            'required' => false,
+                        ],
+                        'deadline' => [
+                            'label' => 'Срок выполнения',
+                            'type' => 'date',
+                            'required' => false,
+                        ],
                     ],
                 ],
             ],
         ],
-        'emergency' => [
-            'number' => '05',
-            'title' => 'Аварийные задания',
+        'packaging' => [
+            'number' => '06',
+            'title' => 'Упаковка транспортных мест',
+            'group' => 'Производство',
+            'description' => 'План и факт — за выбранный день. Всего и осталось — состояние заказа на конец дня.',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\PackagingResource',
+            'fields' => [],
+            'tables' => [
+                'packages' => [
+                    'model' => 'App\\Models\\DataEntry\\PackagingEntry',
+                    'table' => 'entry_packaging',
+                    'title' => 'Упаковка по заказам',
+                    'fields' => [
+                        'station' => [
+                            'label' => 'Компрессорная станция',
+                            'type' => 'text',
+                            'required' => true,
+                        ],
+                        'plan' => [
+                            'label' => 'План за день, ТМ',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'fact' => [
+                            'label' => 'Факт за день, ТМ',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'total' => [
+                            'label' => 'Всего ТМ по заказу',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'remaining' => [
+                            'label' => 'Осталось транспортных мест по заказу',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'quality_daily' => [
+            'number' => '07',
+            'title' => 'Отчёт по качеству',
+            'group' => 'Качество',
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\QualityReportResource',
+            'fields' => [],
+            'tables' => [
+                'defects' => [
+                    'model' => 'App\\Models\\DataEntry\\QualityDefect',
+                    'table' => 'entry_quality_defects',
+                    'title' => 'Брак',
+                    'fields' => [
+                        'nomen_division_id' => [
+                            'label' => 'Подразделение',
+                            'type' => 'nomen_division',
+                            'required' => true,
+                        ],
+                        'designation' => [
+                            'label' => 'Обозначение',
+                            'type' => 'text',
+                            'required' => true,
+                        ],
+                        'name' => [
+                            'label' => 'Наименование',
+                            'type' => 'text',
+                            'required' => true,
+                        ],
+                        'quantity' => [
+                            'label' => 'Количество',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                    ],
+                ],
+                'removals' => [
+                    'model' => 'App\\Models\\DataEntry\\QualityRemoval',
+                    'table' => 'entry_quality_removals',
+                    'title' => 'Съём с ПСИ',
+                    'fields' => [
+                        'engine_number' => [
+                            'label' => 'Индивидуальный номер изделия',
+                            'type' => 'text',
+                            'required' => true,
+                        ],
+                        'removed_at' => [
+                            'label' => 'Дата снятия',
+                            'type' => 'date',
+                            'required' => true,
+                        ],
+                        'reason' => [
+                            'label' => 'Причина съёма',
+                            'type' => 'textarea',
+                            'required' => true,
+                        ],
+                    ],
+                ],
+                'stoppages' => [
+                    'model' => 'App\\Models\\DataEntry\\AcceptanceStoppage',
+                    'table' => 'entry_acceptance_stoppages',
+                    'title' => 'Остановка приёмки',
+                    'fields' => [
+                        'nomen_division_id' => [
+                            'label' => 'Подразделение',
+                            'type' => 'nomen_division',
+                            'required' => true,
+                        ],
+                        'reason' => [
+                            'label' => 'Причина',
+                            'type' => 'textarea',
+                            'required' => true,
+                        ],
+                        'initiator' => [
+                            'label' => 'Инициатор',
+                            'type' => 'select',
+                            'required' => true,
+                            'options' => [
+                                'Военный заказчик',
+                                'УТК',
+                                'Газнадзор',
+                            ],
+                        ],
+                    ],
+                ],
+                'withdrawals' => [
+                    'model' => 'App\\Models\\DataEntry\\EngineWithdrawal',
+                    'table' => 'entry_engine_withdrawals',
+                    'title' => 'Двигатели, снятые с эксплуатации',
+                    'fields' => [
+                        'engine_number' => [
+                            'label' => 'Номер изделия',
+                            'type' => 'text',
+                            'required' => true,
+                        ],
+                        'stopped_at' => [
+                            'label' => 'Дата остановки',
+                            'type' => 'date',
+                            'required' => true,
+                        ],
+                        'operating_hours' => [
+                            'label' => 'Наработка, часов',
+                            'type' => 'hours',
+                            'required' => true,
+                        ],
+                        'reason' => [
+                            'label' => 'Причина',
+                            'type' => 'textarea',
+                            'required' => true,
+                        ],
+                    ],
+                ],
+                'measures' => [
+                    'model' => 'App\\Models\\DataEntry\\QualityMeasureBalance',
+                    'table' => 'entry_quality_measures',
+                    'title' => 'Мероприятия на контроле УТК',
+                    'fields' => [
+                        'nomen_division_id' => [
+                            'label' => 'Подразделение',
+                            'type' => 'nomen_division',
+                            'required' => true,
+                        ],
+                        'unfulfilled' => [
+                            'label' => 'Количество невыполненных пунктов',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'labor_monthly' => [
+            'number' => '08',
+            'title' => 'Месячный план производства в нормо-часах',
+            'group' => 'Номенклатурный план',
+            'description' => 'Укажите месячный план в нормо-часах напротив каждого подразделения. При отсутствии плана укажите 0.',
+            'period' => 'month',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\LaborPlanResource',
+            'fields' => [],
+            'tables' => [
+                'divisions' => [
+                    'model' => 'App\\Models\\DataEntry\\LaborMonthlyPlan',
+                    'table' => 'entry_labor_monthly_plans',
+                    'title' => 'Подразделения номенклатурного плана',
+                    'fields' => [
+                        'nomen_division_id' => [
+                            'label' => 'Подразделение номенклатурного плана',
+                            'type' => 'nomen_division',
+                            'required' => true,
+                        ],
+                        'planned_hours' => [
+                            'label' => 'План месяца, нормо-часов',
+                            'type' => 'hours',
+                            'required' => true,
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'labor_daily' => [
+            'number' => '09',
+            'title' => 'Выполнение объёма производства в нормо-часах',
+            'group' => 'Номенклатурный план',
+            'description' => 'Укажите план и факт за выбранные сутки в нормо-часах напротив каждого подразделения. При отсутствии объёма укажите 0.',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\LaborOutputResource',
+            'fields' => [],
+            'tables' => [
+                'divisions' => [
+                    'model' => 'App\\Models\\DataEntry\\LaborDailyEntry',
+                    'table' => 'entry_labor_daily',
+                    'title' => 'Подразделения номенклатурного плана',
+                    'fields' => [
+                        'nomen_division_id' => [
+                            'label' => 'Подразделение номенклатурного плана',
+                            'type' => 'nomen_division',
+                            'required' => true,
+                        ],
+                        'planned_hours' => [
+                            'label' => 'План за сутки, нормо-часов',
+                            'type' => 'hours',
+                            'required' => true,
+                        ],
+                        'actual_hours' => [
+                            'label' => 'Факт за сутки, нормо-часов',
+                            'type' => 'hours',
+                            'required' => true,
+                        ],
+                        'reason' => [
+                            'label' => 'Причина отклонения',
+                            'type' => 'textarea',
+                            'required' => false,
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'equipment_daily' => [
+            'number' => '10.1',
+            'title' => 'Состояние оборудования',
+            'group' => 'Оборудование',
+            'description' => '',
+            'period' => 'month',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\EquipmentReportResource',
+            'fields' => [
+                'nomen_division_id' => [
+                    'label' => 'Подразделение',
+                    'type' => 'nomen_division',
+                    'required' => true,
+                ],
+                'total' => [
+                    'label' => 'Всего оборудования в цехе',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+                'planned_repair' => [
+                    'label' => 'В плановом ремонте',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+                'unplanned_repair' => [
+                    'label' => 'Во внеплановом ремонте',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+            ],
+            'tables' => [],
+            'model' => 'App\\Models\\DataEntry\\EquipmentDailyState',
+            'table' => 'entry_equipment_daily',
+        ],
+        'equipment_daily_division' => [
+            'number' => '10.2',
+            'title' => 'Состояние оборудования',
+            'group' => 'Оборудование',
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\EquipmentDivisionResource',
+            'fields' => [
+                'total' => [
+                    'label' => 'Всего оборудования в цехе',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+                'repair' => [
+                    'label' => 'В ремонте',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+                'idle' => [
+                    'label' => 'В простое',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+            ],
+            'tables' => [],
+            'model' => 'App\\Models\\DataEntry\\EquipmentDivisionState',
+            'table' => 'entry_equipment_divisions',
+        ],
+        'emergency_daily' => [
+            'number' => '11',
+            'title' => 'Исполнение аварийных заданий',
             'group' => 'Задания',
-            'description' => 'Выполнение аварийных работ, исполнители и сроки',
-            'owners' => ['ПДО'],
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\EmergencyReportResource',
             'fields' => [],
             'tables' => [
                 'tasks' => [
-                    'title' => 'Аварийные задания',
+                    'model' => 'App\\Models\\DataEntry\\EmergencySummary',
+                    'table' => 'entry_emergency_summaries',
+                    'title' => 'Аварийные задания, выданные подразделению',
                     'fields' => [
-                        'number' => $field('Номер задания'),
-                        'department' => $field('Подразделение', 'division'),
-                        'date' => $field('Дата задания', 'date'),
-                        'executor' => $field('Исполнитель'),
-                        'deadline' => $field('Срок выполнения', 'date'),
-                        'status' => $field('Статус', 'select', true, ['Новое', 'В работе', 'Выполнено', 'Просрочено']),
+                        'issuer_division_id' => [
+                            'label' => 'Кем выданы АЗ',
+                            'type' => 'division',
+                            'required' => true,
+                        ],
+                        'quantity' => [
+                            'label' => 'Количество АЗ',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'state' => [
+                            'label' => 'Состояние',
+                            'type' => 'select',
+                            'required' => true,
+                            'options' => [
+                                'Новое',
+                                'В работе',
+                                'Выполнено',
+                                'Просрочено',
+                            ],
+                        ],
+                        'deadline' => [
+                            'label' => 'Срок выполнения',
+                            'type' => 'date',
+                            'required' => true,
+                        ],
+                        'manager' => [
+                            'label' => 'Руководитель, не выполнивший АЗ',
+                            'type' => 'text',
+                            'required' => false,
+                        ],
                     ],
                 ],
             ],
         ],
-        'technical' => [
-            'number' => '06',
-            'title' => 'Технические вопросы',
-            'group' => 'Технические отчёты',
-            'description' => 'Решение технических вопросов по НК-86 и другим изделиям',
-            'owners' => [$technicalOwner],
-            'fields' => [],
-            'tables' => [
-                'issues' => [
-                    'title' => 'Технические вопросы',
-                    'fields' => [
-                        'number' => $field('Номер'),
-                        'topic' => $field('Тема'),
-                        'date' => $field('Дата регистрации', 'date'),
-                        'status' => $field('Статус', 'select', true, ['Открыт', 'В работе', 'Решён']),
-                        'deadline' => $field('Срок решения', 'date'),
-                        'reason' => $field('Причина отклонения', 'textarea', false),
-                    ],
-                ],
-            ],
-        ],
-        'schedules' => [
-            'number' => '07',
-            'title' => 'Графики АО «Самара-Металлист»',
-            'group' => 'Технические отчёты',
-            'description' => 'Выполнение графиков работ, сроки и отклонения',
-            'owners' => [$technicalOwner],
-            'fields' => [],
-            'tables' => [
-                'schedule' => [
-                    'title' => 'Этапы графика',
-                    'fields' => [
-                        'item' => $field('Этап / работа'),
-                        'plan' => $field('План, %', 'percent'),
-                        'fact' => $field('Факт, %', 'percent'),
-                        'deadline' => $field('Срок', 'date'),
-                        'reason' => $field('Причина отклонения', 'textarea', false),
-                    ],
-                ],
-            ],
-        ],
-        'research' => [
-            'number' => '08',
-            'title' => 'Двигатели на исследовании ЛНиК',
-            'group' => 'Технические отчёты',
-            'description' => 'Состояние исследования, результаты и сроки окончания',
-            'owners' => [$technicalOwner],
-            'fields' => [],
-            'tables' => [
-                'research' => [
-                    'title' => 'Изделия на исследовании',
-                    'fields' => [
-                        'engine' => $field('Двигатель'),
-                        'serial' => $field('Заводской номер'),
-                        'state' => $field('Состояние', 'select', true, ['Поступил', 'Исследование', 'Завершено']),
-                        'start' => $field('Дата начала', 'date'),
-                        'deadline' => $field('Срок окончания испытаний', 'date'),
-                        'result' => $field('Результаты', 'textarea', false),
-                        'returns' => $field('Количество возвратов, шт.', 'number'),
-                    ],
-                ],
-            ],
-        ],
-        'equipment' => [
-            'number' => '09',
-            'title' => 'Отчёт по оборудованию',
-            'group' => 'Обеспечение',
-            'description' => 'План и факт оборудования в ремонте по подразделениям',
-            'owners' => ['Главный механик'],
-            'fields' => [],
-            'tables' => [
-                'repairs' => [
-                    'title' => 'Оборудование в ремонте',
-                    'fields' => [
-                        'department' => $field('Подразделение', 'division'),
-                        'item' => $field('Группа оборудования'),
-                        'plan' => $field('План ремонта, ед.', 'number'),
-                        'fact' => $field('Факт ремонта, ед.', 'number'),
-                        'reason' => $field('Причина отклонения', 'textarea', false),
-                        'deadline' => $field('Срок', 'date', false),
-                    ],
-                ],
-            ],
-        ],
-        'purchases' => [
-            'number' => '10',
-            'title' => 'Закупки ТМЦ',
-            'group' => 'Обеспечение',
-            'description' => 'Обеспеченность ТМЦ на план производства',
-            'owners' => ['Директор по закупкам'],
-            'fields' => [],
-            'tables' => [
-                'supplies' => [
-                    'title' => 'Обеспечение материалами',
-                    'fields' => [
-                        'item' => $field('ТМЦ / номенклатура'),
-                        'unit' => $field('Единица измерения', 'select', true, ['шт.', 'кг', 'компл.', 'м']),
-                        'plan' => $field('План', 'decimal'),
-                        'fact' => $field('Факт', 'decimal'),
-                        'reason' => $field('Причина отклонения', 'textarea', false),
-                        'deadline' => $field('Срок поставки', 'date', false),
-                    ],
-                ],
-            ],
-        ],
-        'nomenclature' => [
-            'number' => '11',
-            'title' => 'Номенклатурный план',
-            'group' => 'Экономика',
-            'description' => 'Выполнение номенклатурного плана и просрочки',
-            'owners' => ['ФЭО'],
-            'fields' => [],
-            'tables' => [
-                'nomenclature' => [
-                    'title' => 'Позиции плана',
-                    'fields' => [
-                        'item' => $field('Номенклатура / изделие'),
-                        'plan' => $field('План, шт.', 'number'),
-                        'fact' => $field('Факт, шт.', 'number'),
-                        'deadline' => $field('Плановый срок', 'date'),
-                        'reason' => $field('Причина отклонения', 'textarea', false),
-                    ],
-                ],
-            ],
-        ],
-        'sales' => [
+        'material_resource' => [
             'number' => '12',
-            'title' => 'Реализация продукции',
-            'group' => 'Экономика',
-            'description' => 'План реализации, отгрузка, остаток и сроки',
-            'owners' => ['ОПиМ'],
+            'title' => 'Дефицит материальных ресурсов',
+            'group' => 'Производство',
+            'description' => '',
+            'period' => 'day',
+            'resource' => 'App\\MoonShine\\Resources\\DataEntry\\MaterialResourceResource',
             'fields' => [],
             'tables' => [
-                'sales' => [
-                    'title' => 'Реализация и отгрузка',
+                'materials' => [
+                    'model' => 'App\\Models\\DataEntry\\MaterialResourceEntry',
+                    'table' => 'entry_material_resources',
+                    'title' => 'Материальные ресурсы',
                     'fields' => [
-                        'item' => $field('Продукт'),
-                        'plan' => $field('План, шт.', 'number'),
-                        'fact' => $field('Факт реализации, шт.', 'number'),
-                        'shipment' => $field('Отгружено, шт.', 'number'),
-                        'balance' => $field('Остаток к отгрузке, шт.', 'number'),
-                        'deadline' => $field('Срок отгрузки', 'date'),
-                        'reason' => $field('Причина отклонения', 'textarea', false),
+                        'nomen_division_id' => [
+                            'label' => 'Подразделение',
+                            'type' => 'nomen_division',
+                            'required' => true,
+                        ],
+                        'designation' => [
+                            'label' => 'Обозначение детали',
+                            'type' => 'text',
+                            'required' => true,
+                        ],
+                        'quantity' => [
+                            'label' => 'Кол-во деталей по плану',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
+                        'material' => [
+                            'label' => 'Материал',
+                            'type' => 'text',
+                            'required' => true,
+                        ],
+                        'deficit' => [
+                            'label' => 'Дефицит материала, ед.',
+                            'type' => 'number',
+                            'required' => true,
+                        ],
                     ],
                 ],
             ],
         ],
-        'service' => [
-            'number' => '13',
-            'title' => 'Изделия в эксплуатации',
-            'group' => 'Эксплуатация',
-            'description' => 'График работ по обслуживанию изделий',
-            'owners' => ['ОСО'],
-            'fields' => [],
-            'tables' => [
-                'service' => [
-                    'title' => 'Работы по обслуживанию',
-                    'fields' => [
-                        'item' => $field('Изделие / работа'),
-                        'plan' => $field('План, ед.', 'number'),
-                        'fact' => $field('Факт, ед.', 'number'),
-                        'deadline' => $field('Срок выполнения', 'date'),
-                        'reason' => $field('Причина отклонения', 'textarea', false),
-                    ],
-                ],
-            ],
-        ],
+
     ],
 ];

@@ -19,7 +19,6 @@ return new class extends Migration
             $table->dropColumn('working_days');
         });
 
-        
     }
 
     /**
@@ -28,10 +27,10 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('entry_labor_daily', function (Blueprint $table) {
-            $table->string('elapsed_working_days')->nullable();
+            $table->unsignedInteger('elapsed_working_days')->nullable();
         });
         Schema::table('entry_labor_monthly_plans', function (Blueprint $table) {
-            $table->string('working_days')->nullable();
+            $table->unsignedInteger('working_days')->nullable();
         });
     }
 };

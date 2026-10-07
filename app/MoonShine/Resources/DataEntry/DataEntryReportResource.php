@@ -6,8 +6,8 @@ namespace App\MoonShine\Resources\DataEntry;
 
 use App\Models\DataEntryReport;
 use App\Models\MoonshineUser;
-use App\MoonShine\Resources\DataEntry\Pages\ApprovedReportFormPage;
-use App\MoonShine\Resources\DataEntry\Pages\ApprovedReportIndexPage;
+use App\MoonShine\Resources\DataEntry\Pages\DataEntryReportFormPage;
+use App\MoonShine\Resources\DataEntry\Pages\DataEntryReportIndexPage;
 use App\Services\DataEntry\DataEntryService;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use MoonShine\Laravel\MoonShineAuth;
@@ -16,8 +16,8 @@ use MoonShine\Support\Enums\Ability;
 use MoonShine\Support\Enums\Action;
 use MoonShine\Support\ListOf;
 
-/** @extends ModelResource<DataEntryReport, ApprovedReportIndexPage, ApprovedReportFormPage> */
-abstract class ApprovedReportResource extends ModelResource
+/** @extends ModelResource<DataEntryReport, DataEntryReportIndexPage, DataEntryReportFormPage> */
+abstract class DataEntryReportResource extends ModelResource
 {
     public const string FORM_KEY = '';
 
@@ -29,12 +29,12 @@ abstract class ApprovedReportResource extends ModelResource
 
     public function getTitle(): string
     {
-        return config('data_entry_approved.'.static::FORM_KEY.'.title');
+        return config('data_entry.forms.'.static::FORM_KEY.'.title');
     }
 
     protected function pages(): array
     {
-        return [ApprovedReportIndexPage::class, ApprovedReportFormPage::class];
+        return [DataEntryReportIndexPage::class, DataEntryReportFormPage::class];
     }
 
     protected function activeActions(): ListOf

@@ -6,14 +6,14 @@ namespace App\MoonShine\Resources\DataEntry\Pages;
 
 use App\Models\DataEntryReport;
 use App\MoonShine\Pages\DataEntryPage;
-use App\MoonShine\Resources\DataEntry\ApprovedReportResource;
-use App\Services\DataEntry\ApprovedFormRenderer;
+use App\MoonShine\Resources\DataEntry\DataEntryReportResource;
+use App\Services\DataEntry\DataEntryFormRenderer;
 use MoonShine\Laravel\Pages\Crud\IndexPage;
 use MoonShine\UI\Fields\Date;
 use MoonShine\UI\Fields\Text;
 
-/** @extends IndexPage<ApprovedReportResource> */
-class ApprovedReportIndexPage extends IndexPage
+/** @extends IndexPage<DataEntryReportResource> */
+class DataEntryReportIndexPage extends IndexPage
 {
     public function getBreadcrumbs(): array
     {
@@ -25,7 +25,7 @@ class ApprovedReportIndexPage extends IndexPage
         return [
             Date::make('Период', 'report_date')->format('d.m.Y')->sortable(),
             Text::make('Подразделение', 'assignment.division.name'),
-            Text::make('Статус', 'status', fn (DataEntryReport $report): string => app(ApprovedFormRenderer::class)->statusLabel($report->status))->badge(),
+            Text::make('Статус', 'status', fn (DataEntryReport $report): string => app(DataEntryFormRenderer::class)->statusLabel($report->status))->badge(),
             Text::make('Сохранил', 'updater.name'),
             Text::make('Версия', 'version'),
         ];

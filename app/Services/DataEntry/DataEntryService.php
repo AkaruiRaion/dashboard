@@ -4,19 +4,22 @@ declare(strict_types=1);
 
 namespace App\Services\DataEntry;
 
+use App\Models\DataEntry\DailyOutputPlan;
+use App\Models\DataEntry\LaborDailyEntry;
+use App\Models\DataEntry\LaborMonthlyPlan;
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\Division;
 use App\Models\MoonshineUser;
+use App\Models\ProductType;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 class DataEntryService
 {
@@ -33,16 +36,6 @@ class DataEntryService
             ->where('is_active', true)
             ->whereIn('form_key', array_keys(config('data_entry.forms')))
             ->when(! $user->isSuperUser(), fn (Builder $query) => $query->where('division_id', $user->division_id ?? 0));
-
-        foreach (config('data_entry.replacements', []) as $legacy => $replacements) {
-            $query->where(function (Builder $builder) use ($legacy, $replacements): void {
-                $builder->where('form_key', '!=', $legacy)->orWhereNotExists(function ($replacement) use ($replacements): void {
-                    $replacement->selectRaw('1')->from('data_entry_assignments as replacement')
-                        ->whereColumn('replacement.division_id', 'data_entry_assignments.division_id')
-                        ->where('replacement.is_active', true)->whereIn('replacement.form_key', $replacements);
-                });
-            });
-        }
 
         return $query;
     }
@@ -69,16 +62,15 @@ class DataEntryService
         $catalogueOrder = array_flip(array_keys(config('data_entry.forms')));
         $assignments = $allAssignments->where('division_id', $division?->id)
             ->sortBy(fn (DataEntryAssignment $assignment) => $catalogueOrder[$assignment->form_key])->values();
-        $approved = app(ApprovedDataEntryService::class);
         $month = CarbonImmutable::parse($date)->startOfMonth()->toDateString();
         $allReports = DataEntryReport::query()->whereIn('assignment_id', $allAssignments->modelKeys())
             ->where(fn (Builder $builder) => $builder->whereDate('report_date', $date)->orWhereDate('report_date', $month))
-            ->with(['assignment', 'rows', 'attachments'])->get()->filter(
-                fn (DataEntryReport $report): bool => $report->report_date->toDateString() === $approved->periodDate($report->assignment->form_key, $date),
+            ->with('assignment')->get()->filter(
+                fn (DataEntryReport $report): bool => $report->report_date->toDateString() === $this->periodDate($report->assignment->form_key, $date),
             )->toBase()->keyBy('assignment_id');
         $reports = $allReports->only($assignments->modelKeys());
         $journal = DataEntryReport::query()
-            ->whereHas('assignment', fn (Builder $builder) => $builder->where('division_id', $division?->id ?? 0))
+            ->whereHas('assignment', fn (Builder $builder) => $builder->where('division_id', $division?->id ?? 0)->whereIn('form_key', array_keys(config('data_entry.forms'))))
             ->with(['assignment.division', 'updater'])->orderByDesc('report_date')->orderByDesc('updated_at')->limit(100)->get();
         $control = $divisions->map(fn (Division $item) => [
             'division' => $item->name,
@@ -88,96 +80,6 @@ class DataEntryService
         return compact('date', 'division', 'divisions', 'assignments', 'reports', 'journal', 'control') + [
             'stats' => $this->counts($assignments, $reports),
         ];
-    }
-
-    public function save(MoonshineUser $user, DataEntryAssignment $assignment, array $input): DataEntryReport
-    {
-        if (app(ApprovedDataEntryService::class)->supports($assignment->form_key)) {
-            return app(ApprovedDataEntryService::class)->save($user, $assignment, $input);
-        }
-        abort_unless($this->canAccessDivision($user, (int) $assignment->division_id) && $assignment->is_active, 403);
-        $definition = config("data_entry.forms.{$assignment->form_key}");
-        abort_unless(is_array($definition), 404);
-        $data = $this->validator->validate($input, $definition, $assignment->form_key);
-        $storedPaths = [];
-
-        try {
-            return DB::transaction(function () use ($user, $assignment, $data, $definition, &$storedPaths): DataEntryReport {
-                $lockedAssignment = DataEntryAssignment::query()->lockForUpdate()->findOrFail($assignment->id);
-                abort_unless($lockedAssignment->is_active && $this->canAccessDivision($user, (int) $lockedAssignment->division_id), 403);
-                $report = DataEntryReport::query()->where('assignment_id', $assignment->id)
-                    ->whereDate('report_date', $data['report_date'])->lockForUpdate()->first();
-                if (($report?->version ?? 0) !== (int) $data['version']) {
-                    throw ValidationException::withMessages([
-                        'version' => 'Отчёт уже изменён другим пользователем. Обновите страницу перед сохранением.',
-                    ]);
-                }
-                if (($report?->attachments()->count() ?? 0) + count($data['attachments'] ?? []) > 10) {
-                    throw ValidationException::withMessages(['attachments' => 'В одном отчёте может быть не более 10 файлов.']);
-                }
-
-                $report ??= new DataEntryReport(['assignment_id' => $assignment->id, 'created_by' => $user->id]);
-                $noEvents = [];
-                foreach ($definition['tables'] as $key => $table) {
-                    $noEvents[$key] = (bool) ($data['no_events'][$key] ?? false);
-                }
-                $report->fill([
-                    'report_date' => $data['report_date'],
-                    'status' => $data['intent'],
-                    'values' => $data['values'] ?? [],
-                    'no_events' => $noEvents,
-                    'note' => array_key_exists('note', $data) ? $data['note'] : $report->note,
-                    'version' => (int) $data['version'] + 1,
-                    'updated_by' => $user->id,
-                    'completed_at' => $data['intent'] === DataEntryReport::STATUS_COMPLETED ? now() : null,
-                ])->save();
-
-                $report->rows()->delete();
-                $rows = [];
-                foreach ($definition['tables'] as $key => $table) {
-                    foreach ($data['rows'][$key] ?? [] as $position => $row) {
-                        $rows[] = ['table_key' => $key, 'position' => $position, 'data' => $row];
-                    }
-                }
-                $report->rows()->createMany($rows);
-
-                foreach ($data['attachments'] ?? [] as $file) {
-                    $path = $file->store("data-entry/{$report->id}", 'local');
-                    if ($path === false) {
-                        throw ValidationException::withMessages(['attachments' => 'Не удалось сохранить файл. Повторите попытку.']);
-                    }
-                    $storedPaths[] = $path;
-                    $report->attachments()->create([
-                        'uploaded_by' => $user->id,
-                        'disk' => 'local',
-                        'path' => $path,
-                        'original_name' => mb_substr(basename(str_replace('\\', '/', $file->getClientOriginalName())), 0, 255),
-                        'mime_type' => $file->getMimeType(),
-                        'size' => $file->getSize(),
-                    ]);
-                }
-
-                $report->revisions()->create([
-                    'version' => $report->version,
-                    'status' => $report->status,
-                    'user_id' => $user->id,
-                    'snapshot' => [
-                        'values' => $report->values,
-                        'no_events' => $report->no_events,
-                        'rows' => $data['rows'] ?? [],
-                        'note' => $report->note,
-                        'attachments' => $report->attachments()->get(['id', 'original_name', 'size'])->toArray(),
-                    ],
-                ]);
-
-                return $report;
-            });
-        } catch (Throwable $exception) {
-            if ($storedPaths !== []) {
-                Storage::disk('local')->delete($storedPaths);
-            }
-            throw $exception;
-        }
     }
 
     public function updateAssignments(MoonshineUser $user, array $input): int
@@ -214,5 +116,249 @@ class DataEntryService
             'draft' => $selectedReports->where('status', DataEntryReport::STATUS_DRAFT)->count(),
             'completed' => $selectedReports->where('status', DataEntryReport::STATUS_COMPLETED)->count(),
         ];
+    }
+
+    public function definition(DataEntryAssignment $assignment): array
+    {
+        $definition = config('data_entry.forms.'.$assignment->form_key);
+        abort_unless(is_array($definition), 404);
+        if ($assignment->form_key === 'shift_output' && ! $assignment->division->shift_has_repair) {
+            unset($definition['tables']['shifts']['fields']['repair_plan'], $definition['tables']['shifts']['fields']['repair_fact']);
+        }
+
+        return $definition;
+    }
+
+    public function periodDate(string $key, string $date): string
+    {
+        return config("data_entry.forms.$key.period") === 'month'
+            ? CarbonImmutable::parse($date)->startOfMonth()->toDateString()
+            : $date;
+    }
+
+    public function payload(DataEntryReport $report): array
+    {
+        $definition = $this->definition($report->assignment);
+        $values = [];
+        if (isset($definition['model'])) {
+            $entry = $definition['model']::query()->where('report_id', $report->id)->first();
+            $values = $entry === null ? [] : Arr::only($entry->attributesToArray(), array_keys($definition['fields']));
+        }
+        $rows = [];
+        foreach ($definition['tables'] as $key => $table) {
+            $rows[$key] = $table['model']::query()->where('report_id', $report->id)->orderBy('position')->get()
+                ->map(fn ($entry): array => ['_row_id' => $entry->id, ...Arr::only($entry->attributesToArray(), array_keys($table['fields']))])
+                ->all();
+        }
+
+        return ['values' => $values, 'rows' => $rows, 'no_events' => $report->no_events ?? []];
+    }
+
+    public function save(MoonshineUser $user, DataEntryAssignment $assignment, array $input): DataEntryReport
+    {
+        abort_unless($this->canAccessDivision($user, (int) $assignment->division_id) && $assignment->is_active, 403);
+        $definition = $this->definition($assignment);
+        $data = $this->validator->validate($input, $definition, $assignment->form_key);
+        $data['report_date'] = $this->periodDate($assignment->form_key, $data['report_date']);
+        $this->validateBusinessRules($assignment, $data);
+
+        return DB::transaction(function () use ($user, $assignment, $definition, $data): DataEntryReport {
+            $locked = DataEntryAssignment::query()->lockForUpdate()->findOrFail($assignment->id);
+            abort_unless($locked->is_active && $this->canAccessDivision($user, (int) $locked->division_id), 403);
+            $report = DataEntryReport::query()->where('assignment_id', $locked->id)
+                ->whereDate('report_date', $data['report_date'])->lockForUpdate()->first();
+            if (($report?->version ?? 0) !== (int) $data['version']) {
+                throw ValidationException::withMessages(['version' => 'Отчёт уже изменён. Обновите страницу перед сохранением.']);
+            }
+            $report ??= new DataEntryReport(['assignment_id' => $locked->id, 'created_by' => $user->id]);
+            $report->fill([
+                'report_date' => $data['report_date'], 'status' => $data['intent'],
+                'no_events' => collect($definition['tables'])->map(fn (array $table, string $key): bool => (bool) ($data['no_events'][$key] ?? false))->all(),
+                'version' => (int) $data['version'] + 1, 'updated_by' => $user->id,
+                'completed_at' => $data['intent'] === DataEntryReport::STATUS_COMPLETED ? now() : null,
+            ])->save();
+
+            if (isset($definition['model'])) {
+                $definition['model']::query()->updateOrCreate(['report_id' => $report->id],
+                    array_replace(array_fill_keys(array_keys($definition['fields']), null), $data['values'] ?? []));
+            }
+            foreach ($definition['tables'] as $key => $table) {
+                $existing = $table['model']::query()->where('report_id', $report->id)->get()->keyBy('id');
+                $retained = [];
+                foreach ($data['rows'][$key] ?? [] as $position => $row) {
+                    $id = $row['_row_id'] ?? null;
+                    if ($id !== null && ! $existing->has($id)) {
+                        throw ValidationException::withMessages(["rows.$key" => 'Строка не принадлежит этому отчёту. Обновите страницу.']);
+                    }
+                    $entry = $id === null ? new $table['model'](['report_id' => $report->id]) : $existing->get($id);
+                    $entry->fill([
+                        ...array_fill_keys(array_keys($table['fields']), null),
+                        ...Arr::except($row, ['_row_id']), 'position' => $position,
+                    ])->save();
+                    $retained[] = $entry->id;
+                }
+                $table['model']::query()->where('report_id', $report->id)->whereNotIn('id', $retained)->delete();
+            }
+            $report->revisions()->create([
+                'version' => $report->version, 'status' => $report->status, 'user_id' => $user->id,
+                'snapshot' => $this->payload($report),
+            ]);
+
+            return $report;
+        });
+    }
+
+    private function validateBusinessRules(DataEntryAssignment $assignment, array $data): void
+    {
+        $errors = [];
+        $values = $data['values'] ?? [];
+        $completed = $data['intent'] === 'completed';
+        $key = $assignment->form_key;
+        if ($key === 'equipment_daily' && isset($values['total'], $values['planned_repair'], $values['unplanned_repair'])
+            && $values['total'] < $values['planned_repair'] + $values['unplanned_repair']) {
+            $errors['values.total'] = 'Количество оборудования в ремонте превышает общее количество.';
+        }
+        if ($key === 'equipment_daily_division' && isset($values['total'], $values['repair'], $values['idle'])
+            && $values['total'] < $values['repair'] + $values['idle']) {
+            $errors['values.total'] = 'Ремонт и простой не могут превышать общее количество оборудования.';
+        }
+        $productDivisions = $key === 'production_plan'
+            ? ProductType::query()->whereIn('id', array_column($data['rows']['items'] ?? [], 'product_type_id'))->pluck('product_division_id', 'id')
+            : collect();
+        foreach ($data['rows'] ?? [] as $tableKey => $rows) {
+            $identifiers = [];
+            foreach ($rows as $index => $row) {
+                $path = "rows.$tableKey.$index";
+                $identifier = match ($key) {
+                    'shift_output', 'shift_output_pdo' => $row['shift'] ?? null,
+                    'production_plan' => isset($row['identifier'], $row['product_type_id'], $row['kind'])
+                        ? $row['product_type_id'].'|'.$row['kind'].'|'.mb_strtolower(trim($row['identifier'])) : null,
+                    'engine_tests' => isset($row['engine_number']) ? mb_strtolower(trim($row['engine_number'])) : null,
+                    'packaging' => isset($row['station']) ? mb_strtolower(trim($row['station'])) : null,
+                    default => null,
+                };
+                if ($identifier !== null && in_array($identifier, $identifiers, true)) {
+                    $errors[$path] = 'Эта запись уже присутствует в форме.';
+                }
+                $identifiers[] = $identifier;
+                if ($key === 'shift_output') {
+                    $behind = collect(['new', 'repair'])->contains(
+                        fn (string $prefix): bool => isset($row[$prefix.'_plan'], $row[$prefix.'_fact']) && $row[$prefix.'_fact'] < $row[$prefix.'_plan']
+                    );
+                    if ($completed && ($behind || ($row['deviations'] ?? 0) > 0)) {
+                        foreach (['reason', 'responsible'] as $field) {
+                            if (blank($row[$field] ?? null)) {
+                                $errors["$path.$field"] = 'При отклонении укажите причину и виновника.';
+                            }
+                        }
+                    }
+                }
+                if ($key === 'engine_tests' && $completed && ($row['state'] ?? null) === 'Снят с испытания') {
+                    foreach (['removal_reason', 'responsible', 'measures', 'deadline'] as $field) {
+                        if (blank($row[$field] ?? null)) {
+                            $errors["$path.$field"] = 'Для снятого с испытания двигателя укажите причину, виновника, мероприятия и срок.';
+                        }
+                    }
+                }
+                if ($key === 'packaging' && isset($row['total'], $row['remaining']) && $row['remaining'] > $row['total']) {
+                    $errors["$path.remaining"] = 'Остаток не может превышать общее количество транспортных мест.';
+                }
+                if ($key === 'emergency_daily' && $completed && ($row['state'] ?? null) === 'Просрочено' && blank($row['manager'] ?? null)) {
+                    $errors["$path.manager"] = 'Для просроченного задания укажите руководителя.';
+                }
+                if ($key === 'production_plan') {
+                    if (isset($row['product_type_id'], $row['product_division_id'])
+                        && (int) $productDivisions->get($row['product_type_id']) !== (int) $row['product_division_id']) {
+                        $errors["$path.product_type_id"] = 'Продукция не принадлежит выбранному направлению изделий.';
+                    }
+                    foreach (['assembly', 'testing'] as $stage) {
+                        if (filled($row[$stage.'_start'] ?? null) && filled($row[$stage.'_end'] ?? null)
+                            && $row[$stage.'_end'] < $row[$stage.'_start']) {
+                            $errors["$path.{$stage}_end"] = 'Окончание этапа не может быть раньше начала.';
+                        }
+                    }
+                    if (filled($row['shipment_date'] ?? null) && filled($row['actual_shipment_date'] ?? null)
+                        && $row['actual_shipment_date'] < $row['shipment_date']) {
+                        $errors["$path.actual_shipment_date"] = 'Окончание отгрузки не может быть раньше начала.';
+                    }
+                }
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    public function metrics(DataEntryReport $report, ?array $data = null): array
+    {
+        $data ??= $this->payload($report);
+        $values = $data['values'];
+        $ratio = static fn (float $fact, float $plan): float|string => $plan > 0 ? round($fact / $plan * 100, 1) : '—';
+
+        return match ($report->assignment->form_key) {
+            'attendance_daily' => isset($values['plan'], $values['actual']) ? [
+                'Отсутствуют, чел.' => $values['plan'] - $values['actual'],
+                'Явка, %' => $ratio($values['actual'], $values['plan']),
+            ] : [],
+            'equipment_daily' => isset($values['total'], $values['planned_repair'], $values['unplanned_repair']) ? [
+                'Работает' => $values['total'] - $values['planned_repair'] - $values['unplanned_repair'],
+                'В работе, %' => $ratio($values['total'] - $values['planned_repair'] - $values['unplanned_repair'], $values['total']),
+            ] : [],
+            'equipment_daily_division' => isset($values['total'], $values['repair'], $values['idle']) ? [
+                'Работает' => $values['total'] - $values['repair'] - $values['idle'],
+                'В работе, %' => $ratio($values['total'] - $values['repair'] - $values['idle'], $values['total']),
+            ] : [],
+            'daily_output' => $this->outputMetrics($report, $values),
+            'labor_daily' => $this->laborMetrics($report),
+            default => [],
+        };
+    }
+
+    private function outputMetrics(DataEntryReport $report, array $values): array
+    {
+        $plan = DailyOutputPlan::query()->whereHas('report', function ($query) use ($report): void {
+            $query->where('status', DataEntryReport::STATUS_COMPLETED)->whereDate('report_date', $report->report_date)
+                ->whereHas('assignment', fn ($assignment) => $assignment->where('division_id', $report->assignment->division_id)->where('form_key', 'daily_output_plan'));
+        })->first();
+        if (! $plan || ! isset($values['positions_fact'], $values['hours_fact'])) {
+            return [];
+        }
+
+        return [
+            'Выполнение по позициям, %' => $plan->positions_plan > 0 ? round($values['positions_fact'] / $plan->positions_plan * 100, 1) : '—',
+            'Выполнение по нормо-часам, %' => (float) $plan->hours_plan > 0 ? round((float) $values['hours_fact'] / (float) $plan->hours_plan * 100, 1) : '—',
+        ];
+    }
+
+    private function laborMetrics(DataEntryReport $report): array
+    {
+        $month = $report->report_date->copy()->startOfMonth();
+        $plans = LaborMonthlyPlan::query()->with('nomenDivision')->whereNotNull('nomen_division_id')
+            ->whereHas('report', function ($query) use ($report, $month): void {
+                $query->where('status', DataEntryReport::STATUS_COMPLETED)->whereDate('report_date', $month)
+                    ->whereHas('assignment', fn ($assignment) => $assignment->where('division_id', $report->assignment->division_id)->where('form_key', 'labor_monthly'));
+            })->get()->keyBy('nomen_division_id');
+        $totals = LaborDailyEntry::query()->with('nomenDivision')->whereNotNull('nomen_division_id')
+            ->whereHas('report', function ($query) use ($report, $month): void {
+                $query->where('status', DataEntryReport::STATUS_COMPLETED)
+                    ->whereDate('report_date', '>=', $month)->whereDate('report_date', '<=', $report->report_date)
+                    ->whereHas('assignment', fn ($assignment) => $assignment->where('division_id', $report->assignment->division_id)->where('form_key', 'labor_daily'));
+            })->selectRaw('nomen_division_id, SUM(planned_hours) as planned, SUM(actual_hours) as actual')
+            ->groupBy('nomen_division_id')->get()->keyBy('nomen_division_id');
+
+        $metrics = [];
+        foreach ($plans->keys()->merge($totals->keys())->unique() as $id) {
+            $plan = $plans->get($id);
+            $total = $totals->get($id);
+            $name = ($plan ?? $total)->nomenDivision->name.' (#'.$id.')';
+            $metrics[$name.' · План месяца, н-ч'] = $plan?->planned_hours ?? 'Месячный план не заполнен';
+            $metrics[$name.' · План с начала месяца, н-ч (заполненные отчёты)'] = $total?->planned ?? '0.000';
+            $metrics[$name.' · Факт с начала месяца, н-ч (заполненные отчёты)'] = $total?->actual ?? '0.000';
+            $metrics[$name.' · Выполнение плана с начала месяца, %'] = (float) $total?->planned > 0
+                ? round((float) $total->actual / (float) $total->planned * 100, 1) : '—';
+        }
+
+        return $metrics;
     }
 }

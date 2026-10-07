@@ -22,7 +22,6 @@ class DataEntryReportFactory extends Factory
             'assignment_id' => DataEntryAssignment::factory(),
             'report_date' => today(),
             'status' => DataEntryReport::STATUS_DRAFT,
-            'values' => [],
             'no_events' => [],
             'version' => 1,
         ];
@@ -32,7 +31,6 @@ class DataEntryReportFactory extends Factory
     {
         return $this->state(fn (array $attributes): array => [
             'status' => DataEntryReport::STATUS_COMPLETED,
-            'values' => ['plan' => 10, 'actual' => 10, 'unexcused' => 0],
             'completed_at' => now(),
         ]);
     }

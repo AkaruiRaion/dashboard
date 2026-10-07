@@ -28,13 +28,12 @@ class DataEntryValidator
             'values' => ['nullable', ...$this->arrayRules(array_keys($fields))],
             'rows' => ['nullable', ...$this->arrayRules(array_keys($tables))],
             'no_events' => ['nullable', ...$this->arrayRules(array_keys($tables))],
-            'note' => ['nullable', 'string', 'max:10000'],
-            'attachments' => ['nullable', 'array', 'max:10'],
-            'attachments.*' => ['file', 'mimes:pdf,png,jpg,jpeg,xls,xlsx,csv,txt,docx', 'extensions:pdf,png,jpg,jpeg,xls,xlsx,csv,txt,docx', 'max:10240'],
+            'note' => ['prohibited'],
+            'attachments' => ['prohibited'],
         ];
         $attributes = [
             'report_date' => 'Дата отчёта', 'version' => 'Версия', 'intent' => 'Действие',
-            'note' => 'Примечание', 'attachments' => 'Вложения', 'attachments.*' => 'Файл',
+            'note' => 'Примечание', 'attachments' => 'Вложения',
         ];
 
         foreach ($fields as $key => $field) {
@@ -47,24 +46,27 @@ class DataEntryValidator
                 $rules["row_editors.$key"] = ['required', 'accepted'];
             }
             $rules["rows.$key"] = ['nullable', 'array', 'max:200'];
-            $rules["rows.$key.*"] = $this->arrayRules([...array_keys($table['fields']), ...(isset($table['model']) ? ['_row_id'] : [])]);
-            if (isset($table['model'])) {
-                $rules["rows.$key.*._row_id"] = ['nullable', 'integer', 'min:1', 'distinct'];
-            }
+            $rules["rows.$key.*"] = $this->arrayRules([...array_keys($table['fields']), '_row_id']);
+            $rules["rows.$key.*._row_id"] = ['nullable', 'integer', 'min:1', 'distinct'];
             $rules["no_events.$key"] = ['nullable', 'boolean'];
             $attributes["rows.$key"] = $table['title'];
             foreach ($table['fields'] as $fieldKey => $field) {
                 $rules["rows.$key.*.$fieldKey"] = $this->fieldRules($field, $completed);
+                if ($fieldKey === 'nomen_division_id' && (in_array($formKey, ['labor_monthly', 'labor_daily'], true)
+                    || ($formKey === 'quality_daily' && $key === 'measures'))) {
+                    $rules["rows.$key.*.$fieldKey"][] = 'distinct';
+                }
                 $attributes["rows.$key.*.$fieldKey"] = $field['label'];
             }
         }
 
         $validator = Validator::make($input, $rules, [
-            'payload_complete.required' => 'Форма передана не полностью. Уменьшите количество строк или файлов и повторите сохранение.',
+            'payload_complete.required' => 'Форма передана не полностью. Уменьшите количество строк и повторите сохранение.',
             'payload_complete.accepted' => 'Форма передана не полностью. Повторите сохранение.',
             'row_editors.*.required' => 'Редактор строк не загружен. Обновите страницу перед сохранением.',
             'row_editors.*.accepted' => 'Редактор строк не загружен. Обновите страницу перед сохранением.',
             'rows.divisions.*.nomen_division_id.distinct' => 'Это подразделение уже добавлено в форму.',
+            'rows.measures.*.nomen_division_id.distinct' => 'Укажите одну итоговую строку мероприятий для каждого подразделения.',
             'required' => 'Заполните поле «:attribute».',
             'array' => 'Поле «:attribute» содержит недопустимые данные.',
             'integer' => 'Поле «:attribute» должно содержать целое число.',
@@ -75,12 +77,9 @@ class DataEntryValidator
             'date_format' => 'Укажите корректную дату в поле «:attribute».',
             'in' => 'Выберите допустимое значение поля «:attribute».',
             'exists' => 'Выбранное подразделение не существует.',
-            'mimes' => 'Допустимы PDF, изображения PNG/JPEG, таблицы XLS/XLSX/CSV и документы TXT/DOCX.',
-            'extensions' => 'Недопустимое расширение файла.',
-            'max.file' => 'Размер файла не должен превышать 10 МБ.',
         ], $attributes);
 
-        $validator->after(function (LaravelValidator $validator) use ($input, $tables, $completed, $formKey, $definition): void {
+        $validator->after(function (LaravelValidator $validator) use ($input, $tables, $completed, $formKey): void {
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
@@ -101,21 +100,10 @@ class DataEntryValidator
                         continue;
                     }
 
-                    if (! isset($definition['resource']) && $completed && isset($row['plan'], $row['fact']) && $row['fact'] < $row['plan']) {
-                        foreach (['reason', 'deadline'] as $requiredKey) {
-                            if (isset($table['fields'][$requiredKey]) && blank($row[$requiredKey] ?? null)) {
-                                $validator->errors()->add("rows.$key.$index.$requiredKey", 'При отставании от плана укажите причину и срок устранения.');
-                            }
-                        }
-                    }
-
-                    if ($formKey === 'research' && filled($row['start'] ?? null) && filled($row['deadline'] ?? null) && $row['deadline'] < $row['start']) {
-                        $validator->errors()->add("rows.$key.$index.deadline", 'Срок не может быть раньше даты начала.');
-                    }
                 }
             }
 
-            if (in_array($formKey, ['attendance', 'attendance_daily'], true)) {
+            if ($formKey === 'attendance_daily') {
                 $values = $input['values'] ?? [];
                 if (isset($values['plan'], $values['actual']) && $values['actual'] > $values['plan']) {
                     $validator->errors()->add('values.actual', 'Явочная численность не может превышать плановую.');
@@ -176,7 +164,7 @@ class DataEntryValidator
             'division' => ['integer', Rule::exists('divisions', 'id')],
             'product_division' => ['integer', Rule::exists('product_divisions', 'id')],
             'product_type' => ['integer', Rule::exists('product_types', 'id')],
-            'nomen_division' => ['integer', Rule::exists('nomen_divisions', 'id'), 'distinct'],
+            'nomen_division' => ['integer', Rule::exists('nomen_divisions', 'id')],
             'textarea' => ['string', 'max:5000'],
             default => ['string', 'max:255'],
         });

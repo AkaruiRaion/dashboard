@@ -5,17 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\DataEntryAssignment;
-use App\Models\DataEntryAttachment;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use App\Services\DataEntry\DataEntryService;
-use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use MoonShine\Laravel\MoonShineAuth;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DataEntryController extends Controller
 {
@@ -46,17 +42,6 @@ class DataEntryController extends Controller
 
         return redirect()->to(app(DataEntryPage::class)->entryUrl(['division_id' => $divisionId]))
             ->with('data_entry_success', $message);
-    }
-
-    public function attachment(DataEntryAttachment $attachment, DataEntryService $service): StreamedResponse
-    {
-        $attachment->load('report.assignment');
-        abort_unless($service->canAccessDivision($this->user(), (int) $attachment->report->assignment->division_id), 403);
-        $disk = Storage::disk($attachment->disk);
-        abort_unless($disk->exists($attachment->path), 404);
-
-        /** @var FilesystemAdapter $disk */
-        return $disk->download($attachment->path, $attachment->original_name, ['X-Content-Type-Options' => 'nosniff']);
     }
 
     private function user(): MoonshineUser

@@ -47,7 +47,7 @@ class MoonShineServiceProvider extends ServiceProvider
     {
         $core
             ->resources([
-                ...array_column(config('data_entry_approved', []), 'resource'),
+                ...array_column(config('data_entry.forms', []), 'resource'),
                 MoonShineUserResource::class,
                 MoonShineUserRoleResource::class,
                 DivisionResource::class,
