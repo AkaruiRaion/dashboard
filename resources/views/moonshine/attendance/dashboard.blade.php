@@ -3,75 +3,64 @@
     $singleDay = $filters['from'] === $filters['to'];
     $unit = $singleDay ? 'чел.' : 'чел.-дн.';
     $number = static fn ($value) => number_format($value, 0, ',', ' ');
-    $periodLabel = \Carbon\CarbonImmutable::parse($filters['from'])->format('d.m.Y')
-        . ($singleDay ? '' : ' — '.\Carbon\CarbonImmutable::parse($filters['to'])->format('d.m.Y'));
 @endphp
 <section class="attendance-dashboard" aria-label="Обзор посещаемости" data-attendance-dashboard>
-
     <div class="attendance-kpis">
-        <article class="attendance-kpi attendance-kpi-teal">
-            <span class="attendance-kpi-label">Явка к плану</span>
-            <strong>{{ $totals['rate'] === null ? '—' : number_format($totals['rate'], 1, ',', ' ').'%' }}</strong>
-            <span>Σ явки / Σ плана × 100%</span>
-            <div class="attendance-meter" aria-hidden="true"><i @style(['width: '.($totals['rate'] ?? 0).'%'])></i></div>
-        </article>
-        <article class="attendance-kpi attendance-kpi-blue">
-            <span class="attendance-kpi-label">Вышли на работу</span>
-            <strong>{{ $totals['reports'] ? $number($totals['actual']) : '—' }} <small>{{ $unit }}</small></strong>
-            <span>План: {{ $totals['reports'] ? $number($totals['plan']) : '—' }} {{ $unit }}</span>
-        </article>
-        <article class="attendance-kpi attendance-kpi-amber">
-            <span class="attendance-kpi-label">Всего неявок</span>
-            <strong>{{ $totals['reports'] ? $number($totals['absent']) : '—' }} <small>{{ $unit }}</small></strong>
-            <span>Разница между планом и явкой</span>
-        </article>
-        <article class="attendance-kpi attendance-kpi-rose">
-            <span class="attendance-kpi-label">Неявки без причины</span>
-            <strong>{{ $totals['reports'] ? $number($totals['unexcused']) : '—' }} <small>{{ $unit }}</small></strong>
-            <span>{{ $totals['absent'] > 0 ? number_format(100 * $totals['unexcused'] / $totals['absent'], 1, ',', ' ').'% всех неявок' : 'По данным заполненных форм' }}</span>
-        </article>
+        <x-moonshine::layout.box>
+            <x-moonshine::metrics.value title="Явка к плану" :value="$totals['rate'] === null ? '—' : number_format($totals['rate'], 1, ',', ' ').'%'" />
+            <x-moonshine::progress-bar :value="$totals['rate'] ?? 0" color="primary" />
+        </x-moonshine::layout.box>
+        <x-moonshine::layout.box>
+            <x-moonshine::metrics.value :title="'Вышли на работу, '.$unit" :value="$totals['reports'] ? $number($totals['actual']) : '—'" />
+            <p class="attendance-caption">План: {{ $totals['reports'] ? $number($totals['plan']) : '—' }} {{ $unit }}</p>
+        </x-moonshine::layout.box>
+        <x-moonshine::layout.box>
+            <x-moonshine::metrics.value :title="'Всего неявок, '.$unit" :value="$totals['reports'] ? $number($totals['absent']) : '—'" />
+            <p class="attendance-caption">Разница между планом и явкой</p>
+        </x-moonshine::layout.box>
+        <x-moonshine::layout.box>
+            <x-moonshine::metrics.value :title="'Неявки без причины, '.$unit" :value="$totals['reports'] ? $number($totals['unexcused']) : '—'" />
+            <p class="attendance-caption">{{ $totals['absent'] > 0 ? number_format(100 * $totals['unexcused'] / $totals['absent'], 1, ',', ' ').'% всех неявок' : 'По данным заполненных форм' }}</p>
+        </x-moonshine::layout.box>
     </div>
 
     @if ($summary['drafts'] || $summary['invalid'])
-        <div class="attendance-notice" role="status">
+        <x-moonshine::alert type="warning" role="status">
             @if ($summary['drafts']) Черновиков вне расчёта: <strong>{{ $summary['drafts'] }}</strong>. @endif
             @if ($summary['invalid']) Отчётов с неполными или противоречивыми показателями вне расчёта: <strong>{{ $summary['invalid'] }}</strong>. @endif
-        </div>
+        </x-moonshine::alert>
     @endif
 
     @if ($totals['reports'] === 0)
-        <div class="attendance-empty">
-            <span class="attendance-empty-symbol" aria-hidden="true">—</span>
-            <h3>За этот период пока нет заполненных данных</h3>
+        <x-moonshine::layout.box title="За этот период пока нет заполненных данных">
             <p>Выберите другие даты или завершите заполнение формы явочной численности.</p>
-        </div>
+        </x-moonshine::layout.box>
     @else
         <div class="attendance-charts">
-            <article class="attendance-panel attendance-trend-panel">
-                <div class="attendance-panel-heading"><div><span class="attendance-eyebrow">{{ $singleDay ? 'ПЛАН И ФАКТ' : 'ДИНАМИКА' }}</span><h3>{{ $singleDay ? 'Явка за день' : 'Как менялась явка' }}</h3></div><span class="attendance-unit">чел. / день</span></div>
-                <p class="attendance-caption">{{ $singleDay ? 'Сопоставление плановой и фактической численности.' : 'Нажмите на точку графика, чтобы открыть выбранный день.' }}</p>
+            <x-moonshine::layout.box :title="$singleDay ? 'Явка за день' : 'Как менялась явка'">
+                <p class="attendance-caption">{{ $singleDay ? 'Сопоставление плановой и фактической численности, чел.' : 'Численность за день, чел. Нажмите на точку графика, чтобы открыть выбранный день.' }}</p>
                 <div data-attendance-chart="trend" class="attendance-chart" role="img" aria-label="План и фактическая явка по дням. Числа доступны в таблице по дням."></div>
-            </article>
-            <article class="attendance-panel">
-                <div class="attendance-panel-heading"><div><span class="attendance-eyebrow">СТРУКТУРА</span><h3>Из чего складывается план</h3></div></div>
+            </x-moonshine::layout.box>
+            <x-moonshine::layout.box title="Из чего складывается план">
                 @if ($totals['plan'] > 0)
                     <div data-attendance-chart="composition" class="attendance-chart" role="img" aria-label="Явка {{ $totals['actual'] }}, прочие неявки {{ $totals['other'] }}, без причины {{ $totals['unexcused'] }}."></div>
                 @else
-                    <div class="attendance-chart-empty">План равен нулю — доли не рассчитываются.</div>
+                    <p class="attendance-caption">План равен нулю — доли не рассчитываются.</p>
                 @endif
-            </article>
-            <article class="attendance-panel attendance-ranking-panel">
-                <div class="attendance-panel-heading"><div><span class="attendance-eyebrow">ПОДРАЗДЕЛЕНИЯ</span><h3>Где ниже явка к плану</h3></div><span class="attendance-unit">%</span></div>
+            </x-moonshine::layout.box>
+            <x-moonshine::layout.box title="Где ниже явка к плану, %" class="attendance-ranking-panel">
                 <p class="attendance-caption">До 12 подразделений с наименьшей явкой. Нажмите на полосу для подробного просмотра. Все подразделения — в таблице ниже.</p>
                 @if (count($chartData['divisions']))
                     <div data-attendance-chart="ranking" class="attendance-chart" role="img" aria-label="Сравнение процента явки по подразделениям. Числа доступны в таблице по подразделениям."></div>
                 @else
-                    <div class="attendance-chart-empty">Нет подразделений с ненулевым планом.</div>
+                    <p class="attendance-caption">Нет подразделений с ненулевым планом.</p>
                 @endif
-            </article>
+            </x-moonshine::layout.box>
         </div>
-        <p class="attendance-chart-error" hidden role="status">Графики не удалось загрузить. Все показатели доступны в таблицах ниже.</p>
-        <noscript><p class="attendance-notice">Включите JavaScript для графиков. Таблицы доступны ниже.</p></noscript>
+        <div class="attendance-chart-error" hidden role="status">
+            <x-moonshine::alert type="warning">Графики не удалось загрузить. Все показатели доступны в таблицах ниже.</x-moonshine::alert>
+        </div>
+        <noscript><x-moonshine::alert>Включите JavaScript для графиков. Таблицы доступны ниже.</x-moonshine::alert></noscript>
         <script type="application/json" data-attendance-chart-data>{!! \Illuminate\Support\Js::encode($chartData) !!}</script>
     @endif
     <!-- <div class="attendance-method">
