@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Layouts;
 
+use App\MoonShine\Pages\AttendanceEntryStatisticsPage;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\QualityStatisticsPage;
 use App\MoonShine\Resources\Division\DivisionResource;
@@ -49,6 +50,7 @@ final class MoonShineLayout extends AppLayout
                 MenuItem::make(DivisionResource::class, 'Подразделения')->icon('building-office'),
             ])->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             MenuGroup::make('Основные показатели', [
+                MenuItem::make(AttendanceEntryStatisticsPage::class, 'Статистика посещаемости')->icon('identification'),
                 MenuItem::make(QualityStatisticsPage::class, 'Статистика качества')->icon('calendar-days'),
             ], 'chart-pie'),
         ];
