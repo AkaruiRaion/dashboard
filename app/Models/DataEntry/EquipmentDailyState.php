@@ -13,6 +13,7 @@ class EquipmentDailyState extends ReportEntry
 
     protected $fillable = [
         'report_id',
+        'position',
         'nomen_division_id',
         'total',
         'planned_repair',
@@ -29,6 +30,7 @@ class EquipmentDailyState extends ReportEntry
     {
         return [
             'nomen_division_id' => 'integer',
+            'position' => 'integer',
             'total' => 'integer',
             'planned_repair' => 'integer',
             'unplanned_repair' => 'integer',

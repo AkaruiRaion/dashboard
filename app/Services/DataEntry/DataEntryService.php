@@ -68,6 +68,12 @@ class DataEntryService
             ->with('assignment')->get()->filter(
                 fn (DataEntryReport $report): bool => $report->report_date->toDateString() === $this->periodDate($report->assignment->form_key, $date),
             )->toBase()->keyBy('assignment_id');
+        $stateIds = $allAssignments->filter(fn (DataEntryAssignment $item): bool => config('data_entry.forms.'.$item->form_key.'.period') === 'state')->modelKeys();
+        foreach ($this->latestStateReports($stateIds, $date) as $id => $stateReport) {
+            if (! $allReports->has($id)) {
+                $allReports->put($id, $stateReport);
+            }
+        }
         $reports = $allReports->only($assignments->modelKeys());
         $journal = DataEntryReport::query()
             ->whereHas('assignment', fn (Builder $builder) => $builder->where('division_id', $division?->id ?? 0)->whereIn('form_key', array_keys(config('data_entry.forms'))))
@@ -80,6 +86,18 @@ class DataEntryService
         return compact('date', 'division', 'divisions', 'assignments', 'reports', 'journal', 'control') + [
             'stats' => $this->counts($assignments, $reports),
         ];
+    }
+
+    public function latestStateReports(array $assignmentIds, string $date): Collection
+    {
+        $latest = DB::table('data_entry_reports')->select('assignment_id')->selectRaw('MAX(report_date) as effective_date')
+            ->whereIn('assignment_id', $assignmentIds)->where('status', DataEntryReport::STATUS_COMPLETED)
+            ->where('report_date', '<', CarbonImmutable::parse($date)->addDay()->toDateString())->groupBy('assignment_id');
+
+        return DataEntryReport::query()->joinSub($latest, 'latest_state', fn ($join) => $join
+            ->on('data_entry_reports.assignment_id', '=', 'latest_state.assignment_id')
+            ->on('data_entry_reports.report_date', '=', 'latest_state.effective_date'))
+            ->select('data_entry_reports.*')->with('assignment.division')->get()->keyBy('assignment_id');
     }
 
     public function updateAssignments(MoonshineUser $user, array $input): int
@@ -184,6 +202,13 @@ class DataEntryService
             }
             foreach ($definition['tables'] as $key => $table) {
                 $existing = $table['model']::query()->where('report_id', $report->id)->get()->keyBy('id');
+                if ($assignment->form_key === 'equipment_daily') {
+                    // Release unique division keys before replacing or swapping rows in this transaction.
+                    foreach ($existing as $entry) {
+                        $entry->nomen_division_id = null;
+                        $entry->save();
+                    }
+                }
                 $retained = [];
                 foreach ($data['rows'][$key] ?? [] as $position => $row) {
                     $id = $row['_row_id'] ?? null;
@@ -214,10 +239,6 @@ class DataEntryService
         $values = $data['values'] ?? [];
         $completed = $data['intent'] === 'completed';
         $key = $assignment->form_key;
-        if ($key === 'equipment_daily' && isset($values['total'], $values['planned_repair'], $values['unplanned_repair'])
-            && $values['total'] < $values['planned_repair'] + $values['unplanned_repair']) {
-            $errors['values.total'] = 'Количество оборудования в ремонте превышает общее количество.';
-        }
         if ($key === 'equipment_daily_division' && isset($values['total'], $values['repair'], $values['idle'])
             && $values['total'] < $values['repair'] + $values['idle']) {
             $errors['values.total'] = 'Ремонт и простой не могут превышать общее количество оборудования.';
@@ -230,6 +251,7 @@ class DataEntryService
             foreach ($rows as $index => $row) {
                 $path = "rows.$tableKey.$index";
                 $identifier = match ($key) {
+                    'equipment_daily' => isset($row['nomen_division_id']) ? (int) $row['nomen_division_id'] : null,
                     'shift_output', 'shift_output_pdo' => $row['shift'] ?? null,
                     'production_plan' => isset($row['identifier'], $row['product_type_id'], $row['kind'])
                         ? $row['product_type_id'].'|'.$row['kind'].'|'.mb_strtolower(trim($row['identifier'])) : null,
@@ -241,6 +263,10 @@ class DataEntryService
                     $errors[$path] = 'Эта запись уже присутствует в форме.';
                 }
                 $identifiers[] = $identifier;
+                if ($key === 'equipment_daily' && isset($row['total'], $row['planned_repair'], $row['unplanned_repair'])
+                    && $row['total'] < $row['planned_repair'] + $row['unplanned_repair']) {
+                    $errors["$path.total"] = 'Количество оборудования в ремонте превышает общее количество.';
+                }
                 if ($key === 'shift_output') {
                     $behind = collect(['new', 'repair'])->contains(
                         fn (string $prefix): bool => isset($row[$prefix.'_plan'], $row[$prefix.'_fact']) && $row[$prefix.'_fact'] < $row[$prefix.'_plan']
@@ -301,10 +327,7 @@ class DataEntryService
                 'Отсутствуют, чел.' => $values['plan'] - $values['actual'],
                 'Явка, %' => $ratio($values['actual'], $values['plan']),
             ] : [],
-            'equipment_daily' => isset($values['total'], $values['planned_repair'], $values['unplanned_repair']) ? [
-                'Работает' => $values['total'] - $values['planned_repair'] - $values['unplanned_repair'],
-                'В работе, %' => $ratio($values['total'] - $values['planned_repair'] - $values['unplanned_repair'], $values['total']),
-            ] : [],
+            'equipment_daily' => $this->equipmentMetrics($data['rows']['equipment'] ?? []),
             'equipment_daily_division' => isset($values['total'], $values['repair'], $values['idle']) ? [
                 'Работает' => $values['total'] - $values['repair'] - $values['idle'],
                 'В работе, %' => $ratio($values['total'] - $values['repair'] - $values['idle'], $values['total']),
@@ -313,6 +336,17 @@ class DataEntryService
             'labor_daily' => $this->laborMetrics($report),
             default => [],
         };
+    }
+
+    private function equipmentMetrics(array $rows): array
+    {
+        if ($rows === [] || collect($rows)->contains(fn (array $row): bool => ! isset($row['total'], $row['planned_repair'], $row['unplanned_repair']))) {
+            return [];
+        }
+        $total = array_sum(array_column($rows, 'total'));
+        $working = $total - array_sum(array_column($rows, 'planned_repair')) - array_sum(array_column($rows, 'unplanned_repair'));
+
+        return ['Работает' => $working, 'В работе, %' => $total > 0 ? round(100 * $working / $total, 1) : '—'];
     }
 
     private function outputMetrics(DataEntryReport $report, array $values): array

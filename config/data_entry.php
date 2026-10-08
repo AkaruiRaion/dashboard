@@ -600,45 +600,35 @@ return [
         ],
         'equipment_daily' => [
             'number' => '10.1',
-            'title' => 'Состояние оборудования',
+            'title' => 'Состояние оборудования — ответственный',
             'group' => 'Оборудование',
-            'description' => '',
-            'period' => 'month',
+            'description' => 'Одна строка на подразделение. Заполняйте только при изменении состояния: данные действуют с выбранной даты до следующего заполненного отчёта. Простой в форме подразделения соответствует внеплановому ремонту.',
+            'period' => 'state',
             'resource' => 'App\\MoonShine\\Resources\\DataEntry\\EquipmentReportResource',
-            'fields' => [
-                'nomen_division_id' => [
-                    'label' => 'Подразделение',
-                    'type' => 'nomen_division',
-                    'required' => true,
-                ],
-                'total' => [
-                    'label' => 'Всего оборудования в цехе',
-                    'type' => 'number',
-                    'required' => true,
-                ],
-                'planned_repair' => [
-                    'label' => 'В плановом ремонте',
-                    'type' => 'number',
-                    'required' => true,
-                ],
-                'unplanned_repair' => [
-                    'label' => 'Во внеплановом ремонте',
-                    'type' => 'number',
-                    'required' => true,
+            'fields' => [],
+            'tables' => [
+                'equipment' => [
+                    'model' => 'App\\Models\\DataEntry\\EquipmentDailyState',
+                    'table' => 'entry_equipment_daily',
+                    'title' => 'Оборудование по подразделениям',
+                    'fields' => [
+                        'nomen_division_id' => ['label' => 'Номенклатурное подразделение', 'type' => 'nomen_division', 'required' => true],
+                        'total' => ['label' => 'Всего оборудования', 'type' => 'number', 'required' => true],
+                        'planned_repair' => ['label' => 'В плановом ремонте', 'type' => 'number', 'required' => true],
+                        'unplanned_repair' => ['label' => 'Во внеплановом ремонте / простое', 'type' => 'number', 'required' => true],
+                    ],
                 ],
             ],
-            'tables' => [],
-            'model' => 'App\\Models\\DataEntry\\EquipmentDailyState',
-            'table' => 'entry_equipment_daily',
         ],
         'equipment_daily_division' => [
             'number' => '10.2',
-            'title' => 'Состояние оборудования',
+            'title' => 'Состояние оборудования — подразделение',
             'group' => 'Оборудование',
             'description' => '',
             'period' => 'day',
             'resource' => 'App\\MoonShine\\Resources\\DataEntry\\EquipmentDivisionResource',
             'fields' => [
+                'nomen_division_id' => ['label' => 'Номенклатурное подразделение', 'type' => 'nomen_division', 'required' => true],
                 'total' => [
                     'label' => 'Всего оборудования в цехе',
                     'type' => 'number',

@@ -82,6 +82,9 @@ class DataEntryReportFormPage extends FormPage
             $date = $input['date'] ?? now()->toDateString();
             $report = DataEntryReport::query()->where('assignment_id', $assignment->id)
                 ->whereDate('report_date', app(DataEntryService::class)->periodDate($resource::FORM_KEY, $date))->first();
+            if ($report === null && config('data_entry.forms.'.$resource::FORM_KEY.'.period') === 'state') {
+                $report = app(DataEntryService::class)->latestStateReports([$assignment->id], $date)->get($assignment->id);
+            }
         }
         abort_unless($assignment->is_active && app(DataEntryService::class)->canAccessDivision($user, (int) $assignment->division_id), 403);
         $components = [];

@@ -6,6 +6,7 @@ namespace App\MoonShine\Layouts;
 
 use App\MoonShine\Pages\AttendanceEntryStatisticsPage;
 use App\MoonShine\Pages\DataEntryPage;
+use App\MoonShine\Pages\EquipmentStatisticsPage;
 use App\MoonShine\Pages\QualityStatisticsPage;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
@@ -51,6 +52,7 @@ final class MoonShineLayout extends AppLayout
             ])->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             MenuGroup::make('Основные показатели', [
                 MenuItem::make(AttendanceEntryStatisticsPage::class, 'Статистика посещаемости')->icon('identification'),
+                MenuItem::make(EquipmentStatisticsPage::class, 'Сверка оборудования')->icon('wrench-screwdriver'),
                 MenuItem::make(QualityStatisticsPage::class, 'Статистика качества')->icon('calendar-days'),
             ], 'chart-pie'),
         ];

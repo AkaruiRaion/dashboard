@@ -46,9 +46,19 @@ class DataEntryFormRenderer
             request()->session()->forget('_old_input.'.$prefix);
         }
         $values = $report === null ? ['values' => [], 'rows' => [], 'no_events' => []] : $this->service->payload($report);
+        $carried = ($definition['period'] ?? 'day') === 'state' && $report !== null && $report->report_date->toDateString() !== $date;
+        if ($carried) {
+            foreach ($values['rows'] as &$rows) {
+                foreach ($rows as &$row) {
+                    unset($row['_row_id']);
+                }
+                unset($row);
+            }
+            unset($rows);
+        }
         $values += [
             'assignment_id' => $assignment->id, 'report_date' => $date,
-            'version' => old($prefix.'.version', $report?->version ?? 0),
+            'version' => old($prefix.'.version', $carried ? 0 : ($report?->version ?? 0)),
         ];
         $isLaborForm = in_array($assignment->form_key, ['labor_monthly', 'labor_daily'], true);
         if ($isLaborForm) {
@@ -98,6 +108,9 @@ class DataEntryFormRenderer
                 $this->statusBadge($report?->status),
             ])->justifyAlign('start'),
         ];
+        if ($carried) {
+            $components[] = Alert::make()->content('Действуют данные от '.$report->report_date->format('d.m.Y').'. Повторное заполнение не требуется. Сохраняйте форму только при изменении состояния.');
+        }
         if (filled($definition['description'] ?? null)) {
             $components[] = Alert::make()->content(e($definition['description']));
         }

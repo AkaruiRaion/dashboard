@@ -57,7 +57,7 @@ class ApprovedDataEntryTest extends TestCase
             ]],
             'monthly labor' => ['labor_monthly', 'entry_labor_monthly_plans', [], ['divisions' => [['planned_hours' => '1234.567']]]],
             'daily labor' => ['labor_daily', 'entry_labor_daily', [], ['divisions' => [['planned_hours' => '12.345', 'actual_hours' => '10.123']]]],
-            'equipment' => ['equipment_daily', 'entry_equipment_daily', ['total' => 100, 'planned_repair' => 2, 'unplanned_repair' => 3], []],
+            'equipment' => ['equipment_daily', 'entry_equipment_daily', [], ['equipment' => [['total' => 100, 'planned_repair' => 2, 'unplanned_repair' => 3]]]],
             'emergency' => ['emergency_daily', 'entry_emergency_summaries', [], ['tasks' => [[
                 'quantity' => 3, 'state' => 'В работе', 'deadline' => '2026-10-09',
             ]]]],
@@ -68,6 +68,12 @@ class ApprovedDataEntryTest extends TestCase
     public function test_approved_form_saves_typed_data_and_renders_through_its_resource(string $key, string $table, array $values, array $rows): void
     {
         [$assignment, $user] = $this->assignment($key);
+        if ($key === 'equipment_daily') {
+            $rows['equipment'][0]['nomen_division_id'] = NomenDivision::query()->create(['name' => 'Цех'])->id;
+        }
+        if ($key === 'equipment_daily_division') {
+            $values['nomen_division_id'] = NomenDivision::query()->create(['name' => 'Цех'])->id;
+        }
         if ($key === 'production_plan') {
             $rows['items'][0]['product_division_id'] = ProductDivision::query()->forceCreate(['name' => 'Авиация'])->id;
             $rows['items'][0]['product_type_id'] = ProductType::query()->forceCreate([
@@ -77,14 +83,13 @@ class ApprovedDataEntryTest extends TestCase
         if (in_array($key, ['labor_monthly', 'labor_daily'], true)) {
             $rows['divisions'][0]['nomen_division_id'] = NomenDivision::query()->create(['name' => 'Литьё'])->id;
         }
-        if (in_array($key, ['quality_daily', 'equipment_daily', 'material_resource'], true)) {
+        if (in_array($key, ['quality_daily', 'material_resource'], true)) {
             $nomen = NomenDivision::query()->create(['name' => 'Цех 18']);
             if ($key === 'quality_daily') {
                 foreach (['defects', 'stoppages', 'measures'] as $section) {
                     $rows[$section][0]['nomen_division_id'] = $nomen->id;
                 }
-            } elseif ($key === 'equipment_daily') {
-                $values['nomen_division_id'] = $nomen->id;
+
             } else {
                 $rows['materials'][0]['nomen_division_id'] = $nomen->id;
             }
@@ -153,8 +158,10 @@ class ApprovedDataEntryTest extends TestCase
         $response = $this->get($url)->assertOk()->assertDontSee('Перечень форм');
         $xpath = $this->xpath($response->getContent());
         $this->assertSame(1, $xpath->query('//input[@name="entries['.$first->id.'][values][plan]" and @value="12"]')->length);
-        $this->assertSame(1, $xpath->query('//input[@name="entries['.$second->id.'][values][total]"]')->length);
-        $this->assertSame(0, $xpath->query('//input[@name="entries['.$second->id.'][values][total]" and @value="12"]')->length);
+        $editors = $xpath->query('//*[@data-entry-rows]');
+        $this->assertSame(1, $editors->length);
+        $config = json_decode($editors->item(0)->getAttribute('data-entry-rows'), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame([], $config['rows']);
         $this->assertSame(2, $xpath->query('//input[contains(@name, "[payload_complete]") and @value="1"]')->length);
         $this->assertSame(0, $xpath->query('//input[@type="file"]')->length);
         $this->assertSame(0, $xpath->query('//textarea[contains(@name, "[note]")]')->length);
@@ -223,8 +230,8 @@ class ApprovedDataEntryTest extends TestCase
     {
         [$assignment, $user] = $this->assignment('equipment_daily');
         $this->actingAs($user, 'moonshine')->postJson(route('moonshine.data-entry.save', $assignment), $this->payload([
-            'values' => ['total' => 2, 'planned_repair' => 2, 'unplanned_repair' => 1],
-        ]))->assertUnprocessable()->assertJsonValidationErrors('values.total');
+            'rows' => ['equipment' => [['nomen_division_id' => NomenDivision::query()->create(['name' => 'Цех'])->id, 'total' => 2, 'planned_repair' => 2, 'unplanned_repair' => 1]]],
+        ]))->assertUnprocessable()->assertJsonValidationErrors('rows.equipment.0.total');
         $tests = DataEntryAssignment::factory()->create(['division_id' => $assignment->division_id, 'form_key' => 'engine_tests']);
         $this->postJson(route('moonshine.data-entry.save', $tests), $this->payload([
             'intent' => 'completed', 'rows' => ['engines' => [[

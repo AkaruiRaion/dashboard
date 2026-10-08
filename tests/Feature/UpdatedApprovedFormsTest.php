@@ -11,8 +11,10 @@ use App\Models\ProductDivision;
 use App\Models\ProductType;
 use App\MoonShine\Pages\QualityStatisticsPage;
 use App\Services\DataEntry\DataEntryService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use Tests\TestCase;
 
@@ -99,19 +101,19 @@ class UpdatedApprovedFormsTest extends TestCase
         $this->assertSame([], $service->metrics($other));
     }
 
-    public function test_equipment_month_is_shared_and_daily_equipment_rejects_excessive_repair_and_idle(): void
+    public function test_equipment_state_carries_to_next_month_and_daily_equipment_rejects_excessive_repair_and_idle(): void
     {
         [$monthly, $user] = $this->assignment('equipment_daily');
-        $nomen = NomenDivision::query()->create(['name' => 'Литьё']);
+        $nomen = NomenDivision::query()->create(['name' => 'Цех']);
         $daily = DataEntryAssignment::factory()->create(['division_id' => $monthly->division_id, 'form_key' => 'equipment_daily_division']);
         $this->actingAs($user, 'moonshine');
-        $this->postJson(route('moonshine.data-entry.save', $monthly), $this->payload(['values' => [
+        $this->postJson(route('moonshine.data-entry.save', $monthly), $this->payload(['rows' => ['equipment' => [[
             'nomen_division_id' => $nomen->id, 'total' => 10, 'planned_repair' => 2, 'unplanned_repair' => 1,
-        ]]))->assertOk();
+        ]]]]))->assertOk();
         $report = DataEntryReport::query()->sole();
-        $this->assertSame('2026-10-01', $report->report_date->toDateString());
-        $this->assertTrue(app(DataEntryService::class)->context($user, ['date' => '2026-10-27'])['reports']->has($monthly->id));
-        $this->postJson(route('moonshine.data-entry.save', $daily), $this->payload(['values' => ['total' => 10, 'repair' => 6, 'idle' => 5]]))
+        $this->assertSame('2026-10-07', $report->report_date->toDateString());
+        $this->assertTrue(app(DataEntryService::class)->context($user, ['date' => '2026-11-27'])['reports']->has($monthly->id));
+        $this->postJson(route('moonshine.data-entry.save', $daily), $this->payload(['values' => ['nomen_division_id' => $nomen->id, 'total' => 10, 'repair' => 6, 'idle' => 5]]))
             ->assertUnprocessable()->assertJsonValidationErrors('values.total');
         $this->assertDatabaseCount('entry_equipment_divisions', 0);
     }
@@ -152,6 +154,12 @@ class UpdatedApprovedFormsTest extends TestCase
         $migration = require database_path('migrations/2026_10_07_073256_align_approved_data_entry_forms.php');
         [$output, $user] = $this->assignment('daily_output', ['name' => 'Производство ГПА']);
         $equipment = DataEntryAssignment::factory()->create(['division_id' => $output->division_id, 'form_key' => 'equipment_daily']);
+        $equipmentMigration = require database_path('migrations/2026_10_08_110939_make_equipment_reference_report_tabular.php');
+        Schema::table('entry_equipment_daily', function (Blueprint $table): void {
+            $table->dropUnique('equipment_report_nomen_unique');
+            $table->unique(['report_id', 'division_id'], 'equipment_report_division_unique');
+        });
+        $equipmentMigration->down();
         $migration->down();
         $old = DataEntryReport::factory()->create(['assignment_id' => $output->id, 'report_date' => '2026-10-07', 'status' => 'completed']);
         DB::table('entry_daily_outputs')->insert(['report_id' => $old->id, 'positions_plan' => 10, 'hours_plan' => '15.125', 'positions_fact' => 9, 'hours_fact' => '14.000']);
@@ -173,8 +181,10 @@ class UpdatedApprovedFormsTest extends TestCase
         $this->assertSame('draft', $month->status);
         $this->assertCount(1, $month->revisions);
         $this->assertSame(3, DataEntryReport::query()->where('assignment_id', $equipment->id)->count());
+        $equipmentMigration->up();
+        (require database_path('migrations/2026_10_08_113034_use_nomen_divisions_for_equipment.php'))->up();
         $this->actingAs($user, 'moonshine')->get(app(config('data_entry.forms.equipment_daily.resource'))->getFormPageUrl($report->id))
-            ->assertOk()->assertSee('Архив суточного отчёта')->assertDontSee('Сохранить черновик');
+            ->assertOk()->assertSee('Оборудование по подразделениям')->assertSee('Сохранить черновик');
     }
 
     private function assignment(string $key, array $division = []): array
