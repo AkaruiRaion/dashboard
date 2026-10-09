@@ -8,6 +8,7 @@ use App\Models\MoonshineUser;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use LdapRecord\Auth\BindException;
@@ -46,6 +47,8 @@ class HybridAuthenticationService
 
         $domain = $user?->ldap_domain ?? (string) config('ldap.default', 'default');
 
+        $stage = 'search';
+
         try {
             $query = LdapUser::on($domain);
             $attributes = ['samaccountname', 'displayname', 'cn', 'mail', 'objectguid'];
@@ -57,10 +60,28 @@ class HybridAuthenticationService
                 $this->invalidCredentials();
             }
 
-            if (! $this->checkLdapPassword($ldapUser, $password)) {
+            if (! $this->checkLdapPassword($ldapUser, $password, $stage)) {
                 $this->invalidCredentials();
             }
-        } catch (LdapRecordException) {
+        } catch (LdapRecordException $exception) {
+            $diagnostic = $exception->getDetailedError()?->getDiagnosticMessage() ?? '';
+            preg_match('/^([0-9a-f]{8}):/i', $diagnostic, $adError);
+            $connection = config('ldap.connections.'.$domain, []);
+
+            Log::warning('Hybrid LDAP authentication unavailable', [
+                'stage' => $stage,
+                'ad_error' => strtoupper($adError[1] ?? '') ?: null,
+                'bind_username_present' => filled($connection['username'] ?? null),
+                'bind_password_present' => filled($connection['password'] ?? null),
+                'exception_class' => $exception::class,
+                'ldap_code' => $exception->getDetailedError()?->getErrorCode() ?? $exception->getCode(),
+                'php_sapi' => PHP_SAPI,
+                'php_version' => PHP_VERSION,
+                'php_ini' => php_ini_loaded_file() ?: null,
+                'ldap_extension' => extension_loaded('ldap'),
+                'config_cached' => app()->configurationIsCached(),
+            ]);
+
             throw ValidationException::withMessages([
                 'username' => 'Служба Active Directory временно недоступна. Попробуйте позже.',
             ]);
@@ -69,8 +90,9 @@ class HybridAuthenticationService
         return $this->synchronize($ldapUser, $domain, $user);
     }
 
-    private function checkLdapPassword(LdapUser $user, #[\SensitiveParameter] string $password): bool
+    private function checkLdapPassword(LdapUser $user, #[\SensitiveParameter] string $password, string &$stage): bool
     {
+        $stage = 'user_bind';
         $guard = $user->getConnection()->auth();
 
         try {
@@ -86,7 +108,9 @@ class HybridAuthenticationService
 
             throw $exception;
         } finally {
+            $stage = 'service_rebind';
             $guard->bindAsConfiguredUser();
+            $stage = 'user_bind';
         }
     }
 

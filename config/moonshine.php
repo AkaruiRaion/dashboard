@@ -24,7 +24,7 @@ use MoonShine\Laravel\Pages\LoginPage;
 use MoonShine\Laravel\Pages\ProfilePage;
 
 return [
-    'title' => env('MOONSHINE_TITLE', 'MoonShine'),
+    'title' => env('MOONSHINE_TITLE', 'Дашборд КМПО'),
     'logo' => '/assets/image/kmpo_logo.svg',
     'logo_small' => '/assets/image/kmpo_logo_small.svg',
 

@@ -15,7 +15,7 @@ return [
 
     'default' => env('LDAP_CONNECTION', 'default'),
 
-    'default_moonshine_role_id' => env('LDAP_DEFAULT_MOONSHINE_ROLE_ID'),
+    'default_moonshine_role_id' => env('LDAP_DEFAULT_MOONSHINE_ROLE_ID', 2),
 
     /*
     |--------------------------------------------------------------------------

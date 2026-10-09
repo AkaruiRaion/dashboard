@@ -9,6 +9,7 @@ use Database\Factories\MoonshineUserFactory;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use LdapRecord\Connection;
 use LdapRecord\Container;
@@ -291,6 +292,7 @@ class HybridAuthenticationTest extends TestCase
 
     public function test_ldap_search_outage_returns_a_safe_error_without_creating_a_user(): void
     {
+        Log::spy();
         $directory = DirectoryFake::setup('default');
         $directory->getLdapConnection()->expect(
             LdapFake::operation('search')->once()->andThrow(new LdapRecordException('Internal LDAP host and bind details'))
@@ -303,6 +305,19 @@ class HybridAuthenticationTest extends TestCase
 
         $response->assertSessionHasErrors([
             'username' => 'Служба Active Directory временно недоступна. Попробуйте позже.',
+        ]);
+        Log::shouldHaveReceived('warning')->once()->with('Hybrid LDAP authentication unavailable', [
+            'stage' => 'search',
+            'ad_error' => null,
+            'bind_username_present' => true,
+            'bind_password_present' => true,
+            'exception_class' => LdapRecordException::class,
+            'ldap_code' => 0,
+            'php_sapi' => PHP_SAPI,
+            'php_version' => PHP_VERSION,
+            'php_ini' => php_ini_loaded_file() ?: null,
+            'ldap_extension' => extension_loaded('ldap'),
+            'config_cached' => app()->configurationIsCached(),
         ]);
         $this->assertGuest('moonshine');
         $this->assertDatabaseCount('moonshine_users', 0);
@@ -335,6 +350,7 @@ class HybridAuthenticationTest extends TestCase
 
     public function test_ldap_bind_outage_is_distinguished_from_an_incorrect_password(): void
     {
+        Log::spy();
         $directory = DirectoryEmulator::setup('default');
         $ldapUser = $this->createDirectoryUser();
         MoonshineUserFactory::new()->ldap()->create([
@@ -353,6 +369,9 @@ class HybridAuthenticationTest extends TestCase
         $response->assertSessionHasErrors([
             'username' => 'Служба Active Directory временно недоступна. Попробуйте позже.',
         ]);
+        Log::shouldHaveReceived('warning')->once()->with('Hybrid LDAP authentication unavailable', \Mockery::on(
+            fn (array $context): bool => $context['stage'] === 'user_bind' && $context['ldap_code'] === 81,
+        ));
         $this->assertGuest('moonshine');
         $this->assertDatabaseCount('moonshine_users', 1);
     }
