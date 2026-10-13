@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MoonShine\Pages;
 
 use App\Models\MoonshineUser;
+use App\MoonShine\StatisticsFilters;
 use App\Services\DataEntry\QualityStatisticsService;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
@@ -94,15 +95,16 @@ class QualityStatisticsPage extends Page
                 ->required(),
             Date::make('С', 'from')->showWhen('period', 'range')->required(),
             Date::make('По', 'to')->showWhen('period', 'range')->required()->hint('Не более 366 дней.'),
+            Select::make('Статус', 'status')->options(['all' => 'Все отчёты', 'completed' => 'Заполнено', 'draft' => 'Черновик'])->native(),
             Select::make('Отображение', 'view')->options(['auto' => 'Автоматически', 'tables' => 'Таблицы', 'calendar' => 'Календарь'])->native(),
         ];
 
-        return Box::make('Фильтры', [
+        return StatisticsFilters::make($this->getUrl(), $filters,
             FormBuilder::make($this->getUrl(), FormMethod::GET)->name('quality-statistics-filter')
                 ->fields([Grid::make(array_map(static fn (FieldContract $field): FieldContract => $field->wrapperClass('col-span-12 xl:col-span-4'), $fields))])
-                ->fill($filters)->submit('Показать', ['class' => 'btn-primary'])
-                ->buttons([ActionButton::make('Текущий месяц', $this->getUrl())]),
-        ]);
+                ->fill($filters)->submit('Применить'),
+            array_filter(['view' => $filters['view'] === 'auto' ? null : $filters['view'], 'status' => $filters['status'] === 'all' ? null : $filters['status']]),
+        );
     }
 
     private function details(QualityStatisticsService $service, array $filters, array $summary, ?array $calendarFilters = null): Box

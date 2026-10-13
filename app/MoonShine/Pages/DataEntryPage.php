@@ -7,6 +7,7 @@ namespace App\MoonShine\Pages;
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\MoonshineUser;
+use App\MoonShine\StatisticsFilters;
 use App\Services\DataEntry\DataEntryFormRenderer;
 use App\Services\DataEntry\DataEntryService;
 use MoonShine\Contracts\UI\ComponentContract;
@@ -115,12 +116,14 @@ class DataEntryPage extends Page
             ], 8);
         }
 
-        return Box::make(e($context['division']->name), [
+        return StatisticsFilters::make($this->getUrl(), ['date' => $context['date']],
             FormBuilder::make($this->getUrl(), FormMethod::GET)->name('data-entry-filter')
                 ->fields([Grid::make($fields)])
                 ->fill(['date' => $context['date'], 'division_id' => $context['division']->id])
                 ->submit('Показать', ['class' => 'btn-primary']),
-        ]);
+            $user->isSuperUser() ? ['division_id' => $context['division']->id] : [],
+            daily: true,
+        )->setLabel(e($context['division']->name).' · '.$context['date']);
     }
 
     /**

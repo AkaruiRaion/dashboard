@@ -6,6 +6,7 @@ namespace App\MoonShine\Pages;
 
 use App\Models\MoonshineUser;
 use App\Models\NomenDivision;
+use App\MoonShine\StatisticsFilters;
 use App\Services\DataEntry\EquipmentStatisticsService;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Validation\ValidationException;
@@ -13,7 +14,6 @@ use MoonShine\AssetManager\Js;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Page;
 use MoonShine\Support\Enums\FormMethod;
-use MoonShine\UI\Components\ActionButton;
 use MoonShine\UI\Components\Alert;
 use MoonShine\UI\Components\FlexibleRender;
 use MoonShine\UI\Components\FormBuilder;
@@ -102,10 +102,12 @@ class EquipmentStatisticsPage extends Page
             $field->wrapperClass('col-span-12 xl:col-span-4');
         }
 
-        return Box::make('Параметры сверки', [FormBuilder::make($this->getUrl(), FormMethod::GET)->name('equipment-statistics-filter')
-            ->fields([Grid::make($fields)])->fill($filters)->submit('Сравнить')
-            ->buttons([ActionButton::make('Сегодня', $this->getUrl())]),
-        ]);
+        return StatisticsFilters::make($this->getUrl(), $filters,
+            FormBuilder::make($this->getUrl(), FormMethod::GET)->name('equipment-statistics-filter')
+                ->fields([Grid::make($fields)])->fill($filters)->submit('Сравнить'),
+            array_filter(['source_id' => $filters['source_id'], 'nomen_division_id' => $filters['nomen_division_id']]),
+            daily: true,
+        );
     }
 
     private function comparisonTable(array $rows): TableBuilder

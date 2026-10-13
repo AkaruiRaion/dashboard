@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'timezone' => env('DATA_ENTRY_TIMEZONE', 'Europe/Moscow'),
     'forms' => [
         'attendance_daily' => [
             'number' => '01',
@@ -740,6 +741,21 @@ return [
                     ],
                 ],
             ],
+        ],
+
+        'injury_free_days' => [
+            'number' => '13',
+            'title' => 'Дни с последней травмы',
+            'group' => 'Охрана труда',
+            'description' => 'Общий показатель предприятия. Введите количество дней на выбранную отчётную дату. Далее оно увеличивается автоматически. При новой травме сохраните 0 на дату происшествия. На главной используются последние завершённые данные; при одинаковой дате — последнее изменение.',
+            'period' => 'state',
+            'resource' => 'App\MoonShine\Resources\DataEntry\InjuryFreeDaysResource',
+            'model' => 'App\Models\DataEntry\InjuryFreeEntry',
+            'table' => 'entry_injury_free_days',
+            'fields' => [
+                'days' => ['label' => 'Дней с последней травмы на отчётную дату', 'type' => 'number', 'required' => true],
+            ],
+            'tables' => [],
         ],
 
     ],

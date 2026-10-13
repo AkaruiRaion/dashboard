@@ -239,6 +239,9 @@ class DataEntryService
         $values = $data['values'] ?? [];
         $completed = $data['intent'] === 'completed';
         $key = $assignment->form_key;
+        if ($key === 'injury_free_days' && $data['report_date'] > app(InjuryFreeDaysService::class)->today()) {
+            $errors['report_date'] = 'Для счётчика травматизма нельзя указывать будущую дату.';
+        }
         if ($key === 'equipment_daily_division' && isset($values['total'], $values['repair'], $values['idle'])
             && $values['total'] < $values['repair'] + $values['idle']) {
             $errors['values.total'] = 'Ремонт и простой не могут превышать общее количество оборудования.';

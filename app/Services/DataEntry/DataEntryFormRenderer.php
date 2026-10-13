@@ -47,6 +47,11 @@ class DataEntryFormRenderer
         }
         $values = $report === null ? ['values' => [], 'rows' => [], 'no_events' => []] : $this->service->payload($report);
         $carried = ($definition['period'] ?? 'day') === 'state' && $report !== null && $report->report_date->toDateString() !== $date;
+        if ($carried && $assignment->form_key === 'injury_free_days' && isset($values['values']['days'])) {
+            $values['values']['days'] = app(InjuryFreeDaysService::class)->daysAt(
+                (int) $values['values']['days'], $report->report_date->toDateString(), $date,
+            );
+        }
         if ($carried) {
             foreach ($values['rows'] as &$rows) {
                 foreach ($rows as &$row) {

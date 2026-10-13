@@ -6,6 +6,7 @@ namespace App\MoonShine\Pages;
 
 use App\Models\Division;
 use App\Models\MoonshineUser;
+use App\MoonShine\StatisticsFilters;
 use App\Services\DataEntry\AttendanceStatisticsService;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Validation\ValidationException;
@@ -96,14 +97,11 @@ class AttendanceEntryStatisticsPage extends Page
             $field->wrapperClass('col-span-12 xl:col-span-4');
         }
 
-        return Box::make('Период и подразделение', [
+        return StatisticsFilters::make($this->getUrl(), $filters,
             FormBuilder::make($this->getUrl(), FormMethod::GET)->name('attendance-filter')
-                ->fields([Grid::make($fields)])->fill($filters)->submit('Показать статистику')
-                ->buttons([
-                    ActionButton::make('Сегодня', $this->statisticsUrl(['period' => 'day', 'date' => now()->toDateString(), 'division_id' => $filters['division_id']])),
-                    ActionButton::make('Текущий месяц', $this->statisticsUrl(['division_id' => $filters['division_id']])),
-                ]),
-        ]);
+                ->fields([Grid::make($fields)])->fill($filters)->submit('Применить'),
+            array_filter(['division_id' => $filters['division_id']]),
+        );
     }
 
     private function columns(): array

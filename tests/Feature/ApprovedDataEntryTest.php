@@ -25,6 +25,7 @@ class ApprovedDataEntryTest extends TestCase
     public static function forms(): array
     {
         return [
+            'injury free days' => ['injury_free_days', 'entry_injury_free_days', ['days' => 42], []],
             'output plan' => ['daily_output_plan', 'entry_daily_output_plans', ['positions_plan' => 12, 'hours_plan' => '10.125'], []],
             'shift pdo' => ['shift_output_pdo', 'entry_shift_outputs_pdo', [], ['shifts' => [['shift' => '1', 'plan' => 10, 'fact' => 8, 'deviation' => 2, 'correction' => 1, 'reason' => 'Материал', 'correction_deadline' => '2026-10-03', 'problematic_questions' => 'Поставка', 'work_date' => '2026-10-01', 'with_whom_discussed' => 'Закупки']]]],
             'division equipment' => ['equipment_daily_division', 'entry_equipment_divisions', ['total' => 10, 'repair' => 2, 'idle' => 1], []],
@@ -249,7 +250,7 @@ class ApprovedDataEntryTest extends TestCase
         }
         $this->actingAs($user, 'moonshine');
         $response = $this->get(app(DataEntryPage::class)->entryUrl(['date' => '2026-10-01']))->assertOk()->assertDontSee('Перечень форм');
-        $this->assertSame(15, $this->xpath($response->getContent())->query('//input[contains(@name, "[payload_complete]")]')->length);
+        $this->assertSame(16, $this->xpath($response->getContent())->query('//input[contains(@name, "[payload_complete]")]')->length);
         $this->get(app(AttendanceResource::class)->getFormPageUrl())->assertOk();
     }
 

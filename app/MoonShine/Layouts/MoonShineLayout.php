@@ -22,9 +22,22 @@ use MoonShine\Contracts\ColorManager\PaletteContract;
 use MoonShine\Laravel\Layouts\AppLayout;
 use MoonShine\MenuManager\MenuGroup;
 use MoonShine\MenuManager\MenuItem;
+use MoonShine\UI\Components\Layout\Header;
 
 final class MoonShineLayout extends AppLayout
 {
+    protected bool $topBar = true;
+
+    protected bool $sidebar = false;
+
+    protected function getHeaderComponent(): Header
+    {
+        $header = parent::getHeaderComponent();
+        $header->getComponents()->findByName('profile')?->canSee(static fn (): bool => false);
+
+        return $header;
+    }
+
     /**
      * @var null|class-string<PaletteContract>
      */
