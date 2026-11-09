@@ -1,0 +1,13 @@
+## What this proposes
+
+Department users will sign in through MoonShine to view permitted dashboard sections. Reporting users will save drafts and publish one department’s forms together for each working date. At cutoff, the system keeps the last completed report, publishes eligible whole forms from drafts, or records an overdue report if nothing was saved. Attendance is the pilot and includes a separate historical meeting archive.
+
+## How the existing system works, per this document
+
+MoonShine handles local and LDAP sign-in, department assignments and form entry. Each assignment currently has its own mutable report for a date. Saving overwrites its typed values and appends an audit snapshot. The standalone HTML prototype supplies the intended dashboard behavior and contains the existing meeting archive.
+
+1. **Major — Lines 48, 100, 383, 391.** The plan snapshots required assignments but also makes later assignments mandatory for open, unfinished reports. If a department saves a draft at noon and receives another assignment at 14:00, readers can infer that the new form is required, but cannot tell when the saved obligation set or the user’s readiness display changes. Explain how this example proceeds through completion or closure.
+2. **Major — Lines 46, 204–210, 240–247.** The document distinguishes explicit no-data confirmation from an untouched form and requires four integers for eligible Attendance. It never says whether no-data confirmation applies to Attendance. Explain what a department with no attendance figures can submit and how that choice affects eligibility, numerical totals and coverage.
+3. **Major — Lines 50, 101, 221, 327, 415.** Imports may change dashboard values immediately, including for historical dates, while report calculations follow immutable publications. Without even a conditional example identifying a metric sourced from imports and how that source relates to confirmed values, a reader cannot predict what changes on a historical dashboard after a workbook commits.
+4. **Major — Lines 196, 240–247, 404, 421.** The plan defers rounding and the zero-denominator display. A day with zero planned, zero actual and complete coverage is valid. Its total is defined but the ratio indicator’s expected output cannot be inferred. Supply the approved display for that case and the rounding rule for a nonintegral percentage.
+5. **Nit — Lines 14, 58, 253, 378, 413.** SSZ appears as a section name without an expansion or a description of what it measures. Department, division and workshop also appear throughout the design without stating whether they denote the same reporting unit or different levels. Define these terms where they first affect scope.
