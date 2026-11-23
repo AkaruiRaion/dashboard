@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Pages;
 
+use App\Services\Dashboard\SafetyQuery;
 use App\Services\DataEntry\DashboardStatisticsService;
-use App\Services\DataEntry\InjuryFreeDaysService;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
+use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Dashboard as BaseDashboard;
 use MoonShine\Support\Enums\FormMethod;
 use MoonShine\UI\Components\ActionButton;
@@ -33,7 +34,7 @@ class Dashboard extends BaseDashboard
 
     protected function components(): iterable
     {
-        $summary = app(InjuryFreeDaysService::class)->summary();
+        abort_unless(MoonShineAuth::getGuard()->user()?->isSuperUser(), 403);
 
         $service = app(DashboardStatisticsService::class);
         try {
@@ -50,7 +51,7 @@ class Dashboard extends BaseDashboard
             $this->filterPanel($filters),
             FlexibleRender::make(view('moonshine.dashboard', [
                 'statistics' => $statistics,
-                'injury' => $summary,
+                'injury' => app(SafetyQuery::class)->period($filters['to'], $filters['to'], withJournal: false),
                 'filters' => $filters,
                 'attendanceUrl' => app(AttendanceEntryStatisticsPage::class)->statisticsUrl($this->detailQuery($filters)),
                 'qualityUrl' => app(QualityStatisticsPage::class)->statisticsUrl($this->detailQuery($filters) + ['status' => 'completed']),

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Pages;
 
-use App\Models\MoonshineUser;
 use App\Models\NomenDivision;
 use App\MoonShine\StatisticsFilters;
 use App\Services\DataEntry\EquipmentStatisticsService;
@@ -46,7 +45,7 @@ class EquipmentStatisticsPage extends Page
 
     protected function components(): iterable
     {
-        abort_unless(MoonShineAuth::getGuard()->user() instanceof MoonshineUser, 403);
+        abort_unless(MoonShineAuth::getGuard()->user()?->isSuperUser(), 403);
         $service = app(EquipmentStatisticsService::class);
         try {
             $filters = $service->filters(request()->query());

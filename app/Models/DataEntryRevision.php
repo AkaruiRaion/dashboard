@@ -11,7 +11,7 @@ class DataEntryRevision extends Model
 {
     public const UPDATED_AT = null;
 
-    protected $fillable = ['report_id', 'version', 'status', 'user_id', 'snapshot'];
+    protected $fillable = ['report_id', 'version', 'status', 'user_id', 'snapshot', 'reporting_date', 'ingress_id'];
 
     protected function casts(): array
     {

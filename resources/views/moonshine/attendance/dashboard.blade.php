@@ -22,7 +22,7 @@
             <x-moonshine::metrics.value :title="'Неявки без причины, '.$unit" :value="$totals['reports'] ? $number($totals['unexcused']) : '—'" />
             <p class="attendance-caption">{{ $totals['absent'] > 0 ? number_format(100 * $totals['unexcused'] / $totals['absent'], 1, ',', ' ').'% всех неявок' : 'По данным заполненных форм' }}</p>
         </x-moonshine::layout.box>
-    </div>
+    </div>wwwww
 
     @if ($summary['drafts'] || $summary['invalid'])
         <x-moonshine::alert type="warning" role="status">

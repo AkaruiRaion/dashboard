@@ -11,11 +11,15 @@ use App\Models\NomenDivision;
 use App\Models\ProductDivision;
 use App\Models\ProductType;
 use App\MoonShine\Fields\ModalRows;
+use App\Services\Dashboard\PublishedSsz;
+use App\Services\Dashboard\QualityQuery;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use MoonShine\UI\Components\ActionButton;
 use MoonShine\UI\Components\Alert;
 use MoonShine\UI\Components\Badge;
 use MoonShine\UI\Components\Collapse;
+use MoonShine\UI\Components\FlexibleRender;
 use MoonShine\UI\Components\FormBuilder;
 use MoonShine\UI\Components\Heading;
 use MoonShine\UI\Components\Layout\Box;
@@ -38,7 +42,7 @@ class DataEntryFormRenderer
 
     public function __construct(private readonly DataEntryService $service) {}
 
-    public function render(DataEntryAssignment $assignment, ?DataEntryReport $report, string $date): Box
+    public function render(DataEntryAssignment $assignment, ?DataEntryReport $report, string $date, array $window = []): Box
     {
         $definition = $this->service->definition($assignment);
         $prefix = 'entries.'.$assignment->id;
@@ -47,11 +51,6 @@ class DataEntryFormRenderer
         }
         $values = $report === null ? ['values' => [], 'rows' => [], 'no_events' => []] : $this->service->payload($report);
         $carried = ($definition['period'] ?? 'day') === 'state' && $report !== null && $report->report_date->toDateString() !== $date;
-        if ($carried && $assignment->form_key === 'injury_free_days' && isset($values['values']['days'])) {
-            $values['values']['days'] = app(InjuryFreeDaysService::class)->daysAt(
-                (int) $values['values']['days'], $report->report_date->toDateString(), $date,
-            );
-        }
         if ($carried) {
             foreach ($values['rows'] as &$rows) {
                 foreach ($rows as &$row) {
@@ -77,12 +76,28 @@ class DataEntryFormRenderer
             Hidden::make($prefix.'.version'),
         ];
 
+        if (in_array($assignment->form_key, ['ssz_plan', 'ssz_fact'], true)) {
+            $isPlanner = $assignment->form_key === 'ssz_plan';
+            $published = app(PublishedSsz::class)->rows($date, $date, $isPlanner ? null : $assignment->division_id);
+            $fields[] = FlexibleRender::make(view('moonshine.ssz-counterpart', [
+                'isPlanner' => $isPlanner, 'rows' => $published, 'assignment' => $assignment,
+                'fact' => old($prefix.'.values.fact', $values['values']['fact'] ?? null),
+            ]));
+        }
         if ($definition['fields'] !== []) {
             $fields[] = Grid::make(collect($definition['fields'])->map(
                 fn (array $field, string $key): Column => Column::make([$this->field($field, $prefix.'.values.'.$key)], 6),
             )->values()->all());
         }
         foreach ($definition['tables'] as $key => $table) {
+            if ($assignment->form_key === 'quality_act_link') {
+                $fields[] = FlexibleRender::make(view('moonshine.quality-act-link', [
+                    'assignment' => $assignment, 'prefix' => $prefix, 'values' => $values,
+                    'records' => app(QualityQuery::class)->choices($date),
+                ]));
+
+                continue;
+            }
             if ($isLaborForm && $key === 'divisions') {
                 array_push($fields, ...$this->laborFields($prefix, $table, $values['rows']['divisions']));
 
@@ -113,13 +128,16 @@ class DataEntryFormRenderer
                 $this->statusBadge($report?->status),
             ])->justifyAlign('start'),
         ];
-        if ($carried) {
+        if ($window && in_array($definition['period'], ['state', 'month'], true)) {
+            $components[] = Alert::make()->content('Проверьте значения за '.CarbonImmutable::parse($date)->format('d.m.Y').'. Для ежедневного подтверждения сохраните форму или завершите дневной отчёт.');
+        } elseif ($carried) {
             $components[] = Alert::make()->content('Действуют данные от '.$report->report_date->format('d.m.Y').'. Повторное заполнение не требуется. Сохраняйте форму только при изменении состояния.');
         }
-        if (filled($definition['description'] ?? null)) {
-            $components[] = Alert::make()->content(e($definition['description']));
+        $description = ($window ? ($definition['reporting_description'] ?? null) : null) ?? ($definition['description'] ?? null);
+        if (filled($description)) {
+            $components[] = Alert::make()->content(e($description));
         }
-        $components[] = FormBuilder::make(route('moonshine.data-entry.save', ['assignment' => $assignment->id]))
+        $components[] = FormBuilder::make(route('moonshine.data-entry.save', ['assignment' => $assignment->id, ...$window]))
             ->name('data-entry-'.$assignment->id)->errorsAbove(false)
             ->fields($fields)->fill(['entries' => [$assignment->id => $values]])
             ->submit('Сохранить черновик', ['name' => 'entries['.$assignment->id.'][intent]', 'value' => 'draft', 'formnovalidate' => true])
@@ -234,6 +252,11 @@ class DataEntryFormRenderer
         if ($value === null || $value === '') {
             return '—';
         }
+        if ($field['type'] === 'quality_act') {
+            $record = DB::table('quality_act_records')->where('id', $value)->first();
+
+            return $record ? '№ '.$record->act_number.' · '.CarbonImmutable::parse($record->act_date)->format('d.m.Y').' · '.$record->part.' · '.$record->sheet.'!'.$record->source_row : '—';
+        }
         if (in_array($field['type'], ['division', 'product_division', 'product_type', 'nomen_division'], true)) {
             return $this->options($field['type'])[$value] ?? $value;
         }
@@ -245,8 +268,8 @@ class DataEntryFormRenderer
     {
         $label = $definition['label'].(($definition['required'] ?? false) ? ' *' : '');
         $field = match ($definition['type']) {
-            'number' => Number::make($label, $column)->min(0)->step(1),
-            'decimal' => Number::make($label, $column)->min(0)->step(0.01),
+            'number' => Number::make($label, $column)->min($definition['min'] ?? 0)->step(1),
+            'decimal' => Number::make($label, $column)->min($definition['min'] ?? 0)->step(10 ** -($definition['scale'] ?? 2)),
             'hours' => Number::make($label, $column)->min(0)->step(0.001),
             'percent' => Number::make($label, $column)->min(0)->max(100)->step(1),
             'date' => Date::make($label, $column),

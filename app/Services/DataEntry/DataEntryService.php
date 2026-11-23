@@ -47,7 +47,8 @@ class DataEntryService
             'division_id' => ['nullable', 'integer', 'min:1'],
             'form' => ['nullable', 'integer', 'min:1'],
         ])->validate();
-        $date = $filters['date'] ?? now()->toDateString();
+        $date = $filters['date'] ?? (config('data_entry.launch_date')
+            ? app(ReportingCalendar::class)->entryDate() : now(ReportingCalendar::ZONE)->toDateString());
         $divisions = Division::query()
             ->when(! $user->isSuperUser(), fn (Builder $builder) => $builder->whereKey($user->division_id ?? 0))
             ->orderBy('name')->get();
@@ -58,7 +59,10 @@ class DataEntryService
         $division = $divisions->firstWhere('id', $divisionId);
         abort_if(isset($filters['division_id']) && ! $division, 404);
 
-        $allAssignments = $this->scopeAssignments($user)->with('division')->get();
+        $allAssignments = $this->scopeAssignments($user)->with('division')
+            ->when(config('data_entry.launch_date'), fn (Builder $q) => $q->where('created_at', '<',
+                CarbonImmutable::parse($date, ReportingCalendar::ZONE)->addDay()->setTimezone(config('app.timezone'))))
+            ->get();
         $catalogueOrder = array_flip(array_keys(config('data_entry.forms')));
         $assignments = $allAssignments->where('division_id', $division?->id)
             ->sortBy(fn (DataEntryAssignment $assignment) => $catalogueOrder[$assignment->form_key])->values();
@@ -175,12 +179,27 @@ class DataEntryService
     public function save(MoonshineUser $user, DataEntryAssignment $assignment, array $input): DataEntryReport
     {
         abort_unless($this->canAccessDivision($user, (int) $assignment->division_id) && $assignment->is_active, 403);
+        if (config('data_entry.launch_date')) {
+            $date = Validator::make($input, ['report_date' => ['required', 'date_format:Y-m-d']])->validate()['report_date'];
+            abort_if($assignment->created_at?->timezone(ReportingCalendar::ZONE)->toDateString() > $date, 403);
+
+            return app(ReportWindowLock::class)->write($assignment->division_id, $date,
+                fn (): DataEntryReport => $this->saveForm($user, $assignment, $input));
+        }
+
+        return $this->saveForm($user, $assignment, $input);
+    }
+
+    private function saveForm(MoonshineUser $user, DataEntryAssignment $assignment, array $input): DataEntryReport
+    {
         $definition = $this->definition($assignment);
         $data = $this->validator->validate($input, $definition, $assignment->form_key);
+        $reportingDate = $data['report_date'];
         $data['report_date'] = $this->periodDate($assignment->form_key, $data['report_date']);
         $this->validateBusinessRules($assignment, $data);
 
-        return DB::transaction(function () use ($user, $assignment, $definition, $data): DataEntryReport {
+        return DB::transaction(function () use ($user, $assignment, $definition, $data, $reportingDate): DataEntryReport {
+            Division::query()->lockForUpdate()->findOrFail($assignment->division_id);
             $locked = DataEntryAssignment::query()->lockForUpdate()->findOrFail($assignment->id);
             abort_unless($locked->is_active && $this->canAccessDivision($user, (int) $locked->division_id), 403);
             $report = DataEntryReport::query()->where('assignment_id', $locked->id)
@@ -226,22 +245,20 @@ class DataEntryService
             }
             $report->revisions()->create([
                 'version' => $report->version, 'status' => $report->status, 'user_id' => $user->id,
-                'snapshot' => $this->payload($report),
+                'snapshot' => $this->payload($report), 'reporting_date' => $reportingDate,
+                'ingress_id' => request()->server('DASHBOARD_REQUEST_ID') ?: null,
             ]);
 
             return $report;
         });
     }
 
-    private function validateBusinessRules(DataEntryAssignment $assignment, array $data): void
+    public function validateBusinessRules(DataEntryAssignment $assignment, array $data): void
     {
         $errors = [];
         $values = $data['values'] ?? [];
         $completed = $data['intent'] === 'completed';
         $key = $assignment->form_key;
-        if ($key === 'injury_free_days' && $data['report_date'] > app(InjuryFreeDaysService::class)->today()) {
-            $errors['report_date'] = 'Для счётчика травматизма нельзя указывать будущую дату.';
-        }
         if ($key === 'equipment_daily_division' && isset($values['total'], $values['repair'], $values['idle'])
             && $values['total'] < $values['repair'] + $values['idle']) {
             $errors['values.total'] = 'Ремонт и простой не могут превышать общее количество оборудования.';
@@ -253,7 +270,12 @@ class DataEntryService
             $identifiers = [];
             foreach ($rows as $index => $row) {
                 $path = "rows.$tableKey.$index";
+                if ($key === 'quality_act_link' && isset($row['record_id'])
+                    && ! DB::table('quality_act_records')->where('id', $row['record_id'])->where('act_date', '<=', $data['report_date'])->exists()) {
+                    $errors["$path.record_id"] = 'Выберите запись реестра с датой акта не позже отчётных суток.';
+                }
                 $identifier = match ($key) {
+                    'safety_events' => isset($row['event_number']) ? mb_strtolower(trim($row['event_number'])) : null,
                     'equipment_daily' => isset($row['nomen_division_id']) ? (int) $row['nomen_division_id'] : null,
                     'shift_output', 'shift_output_pdo' => $row['shift'] ?? null,
                     'production_plan' => isset($row['identifier'], $row['product_type_id'], $row['kind'])
@@ -266,6 +288,18 @@ class DataEntryService
                     $errors[$path] = 'Эта запись уже присутствует в форме.';
                 }
                 $identifiers[] = $identifier;
+                if ($key === 'safety_events') {
+                    if (isset($row['event_date']) && $row['event_date'] > $data['report_date']) {
+                        $errors["$path.event_date"] = 'Дата происшествия не может быть позже отчётной даты.';
+                    }
+                    if (isset($row['document_date']) && ($row['document_date'] > $data['report_date'] || $row['document_date'] < ($row['event_date'] ?? ''))) {
+                        $errors["$path.document_date"] = 'Дата акта должна быть между датой происшествия и отчётной датой.';
+                    }
+                    if ($completed && (filled($row['document_number'] ?? null) !== filled($row['document_date'] ?? null)
+                        || (filled($row['document_form'] ?? null) && blank($row['document_number'] ?? null)))) {
+                        $errors["$path.document_number"] = 'Укажите номер и дату акта.';
+                    }
+                }
                 if ($key === 'equipment_daily' && isset($row['total'], $row['planned_repair'], $row['unplanned_repair'])
                     && $row['total'] < $row['planned_repair'] + $row['unplanned_repair']) {
                     $errors["$path.total"] = 'Количество оборудования в ремонте превышает общее количество.';
@@ -327,8 +361,8 @@ class DataEntryService
 
         return match ($report->assignment->form_key) {
             'attendance_daily' => isset($values['plan'], $values['actual']) ? [
-                'Отсутствуют, чел.' => $values['plan'] - $values['actual'],
-                'Явка, %' => $ratio($values['actual'], $values['plan']),
+                'Отсутствуют, чел.' => $values['absent'] ?? '—',
+                'Явка, %' => $this->attendancePercent((int) $values['actual'], (int) $values['plan']),
             ] : [],
             'equipment_daily' => $this->equipmentMetrics($data['rows']['equipment'] ?? []),
             'equipment_daily_division' => isset($values['total'], $values['repair'], $values['idle']) ? [
@@ -339,6 +373,22 @@ class DataEntryService
             'labor_daily' => $this->laborMetrics($report),
             default => [],
         };
+    }
+
+    private function attendancePercent(int $actual, int $plan): float|string
+    {
+        if ($plan <= 0) {
+            return '—';
+        }
+        $raw = $actual / $plan * 100;
+        for ($digits = 2; $digits < 10; $digits++) {
+            $rounded = round($raw, $digits);
+            if ($actual === $plan || $rounded !== 100.0) {
+                return $rounded;
+            }
+        }
+
+        return $raw;
     }
 
     private function equipmentMetrics(array $rows): array

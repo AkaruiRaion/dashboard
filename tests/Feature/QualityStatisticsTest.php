@@ -13,7 +13,6 @@ use App\Models\MoonshineUser;
 use App\MoonShine\Pages\QualityStatisticsPage;
 use App\Services\DataEntry\QualityStatisticsService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -185,8 +184,7 @@ class QualityStatisticsTest extends TestCase
 
     private function signIn(): void
     {
-        $role = MoonshineUserRoleFactory::new()->create(['name' => 'Наблюдатель']);
-        $this->actingAs(MoonshineUser::factory()->create(['division_id' => null, 'moonshine_user_role_id' => $role->id]), 'moonshine');
+        $this->actingAs(MoonshineUser::factory()->create(['division_id' => null]), 'moonshine');
     }
 
     private function report(string $date, string $status = 'completed'): DataEntryReport

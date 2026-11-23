@@ -56,7 +56,7 @@ class HybridAuthenticationTest extends TestCase
         $user = MoonshineUserFactory::new()->create();
         DirectoryFake::setup('default');
         RateLimiter::increment($user->login.'|127.0.0.1', amount: 4);
-        $this->withSession(['previous' => 'session']);
+        $this->withSession(['previous' => 'session', 'url.intended' => route('moonshine.index')]);
         $previousSessionId = session()->getId();
 
         $response = $this->post(route('moonshine.authenticate'), [
@@ -65,7 +65,7 @@ class HybridAuthenticationTest extends TestCase
             'remember' => '1',
         ]);
 
-        $response->assertRedirect(route('moonshine.index'));
+        $response->assertRedirect(route('dashboard.overview'));
         $response->assertSessionHasNoErrors();
         $response->assertCookie(Auth::guard('moonshine')->getRecallerName());
         $this->assertAuthenticatedAs($user, 'moonshine');
@@ -115,7 +115,7 @@ class HybridAuthenticationTest extends TestCase
             'remember' => '1',
         ]);
 
-        $response->assertRedirect(route('moonshine.index'));
+        $response->assertRedirect(route('dashboard.overview'));
         $response->assertSessionHasNoErrors();
         $response->assertCookieMissing(Auth::guard('moonshine')->getRecallerName());
         $this->assertDatabaseCount('moonshine_users', 1);

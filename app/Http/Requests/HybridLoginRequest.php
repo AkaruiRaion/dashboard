@@ -8,6 +8,7 @@ use App\Services\Authentication\HybridAuthenticationService;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
 use MoonShine\Laravel\Http\Requests\LoginFormRequest;
 use MoonShine\Laravel\MoonShineAuth;
 
@@ -46,6 +47,8 @@ class HybridLoginRequest extends LoginFormRequest
         );
 
         $this->session()->regenerate();
+        $this->session()->forget('url.intended');
+        Inertia::clearHistory();
 
         RateLimiter::clear($this->getThrottleKey());
     }

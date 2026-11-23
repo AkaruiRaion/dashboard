@@ -1,0 +1,58 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+.dashboard {
+    --bg: #eef2f6; --panel: #fff; --panel-soft: #f6f8fb; --ink: #183247; --muted: #64798b; --line: #dce5ed;
+    --blue: #276eaa; --blue-soft: #e8f2fb; --teal: #178e83; --amber: #bb8319; --green: #218965;
+    --chart-plan: #7795b5; --track: #e5ebf2; --ssz-green: #176447; --ssz-green-soft: #ccefdc;
+    --ssz-amber: #9b5e0a; --ssz-amber-heat: #eeb75d; --ssz-teal: #08777f; --ssz-teal-heat: #52b5b8;
+    --button-bg: #f4f7fa; --button-text: #203d52; --button-hover-bg: #e5edf4; --button-hover-text: #132e43;
+    --button-disabled-bg: #edf1f5; --button-disabled-text: #84919f;
+    --button-active-bg: #d7e9f6; --button-active-text: #154f7a; --focus-ring: #267eb5; --zebra: #f5f8fb; --row-hover: #eaf2f8;
+    min-height: 100vh; color: var(--ink); background: var(--bg); font-variant-numeric: tabular-nums;
+}
+.dashboard.dark {
+    --bg: #0d1724; --panel: #172536; --panel-soft: #1d2e42; --ink: #e1ebf4; --muted: #9cafc2; --line: #2c4054;
+    --blue: #6ba9e4; --blue-soft: #233b52; --teal: #52d0bb; --amber: #f0c261; --green: #62d2a6;
+    --chart-plan: #8bacd6; --track: #2c4054; --ssz-green: #83dfae; --ssz-green-soft: #194b35;
+    --ssz-amber: #f0be70; --ssz-amber-heat: #7a531e; --ssz-teal: #72d0d6; --ssz-teal-heat: #1e6f75;
+    --button-bg: #1d3446; --button-text: #dce9f3; --button-hover-bg: #2b475d; --button-hover-text: #fff;
+    --button-disabled-bg: #1b2b39; --button-disabled-text: #738b9e;
+    --button-active-bg: #24516e; --button-active-text: #f0fbff; --focus-ring: #75c9ff; --zebra: #172e3e; --row-hover: #254358;
+    color-scheme: dark;
+}
+h1, h2, h3, h4, p { margin: 0; }
+h1 { font-size: clamp(27px,1.85vw,34px); letter-spacing: -.65px; font-weight: 650; margin-bottom: 18px; }
+.topbar, .topbar nav, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.topbar { min-height: 76px; background: #112d42; color: #edf5fc; padding: 13px 30px; gap: 28px; border-bottom: 1px solid #26475b; }
+.brand { font-size: 27px; letter-spacing: 3px; font-weight: 750; line-height: 1; }
+.brand small { display: block; font-size: 9px; letter-spacing: 1.6px; color: #a9c4d5; margin-top: 6px; }
+.topbar a, .actions button { display: inline-block; padding: 8px 12px; border-radius: 7px; background: transparent; color: #d9e6ef; border: 1px solid transparent; text-decoration: none; }
+.topbar [aria-current=page], .topbar a:hover, .actions button:hover { color: white; background: #26475b; }
+.actions { margin-left: auto; }
+.actions .primary { color: white; background: #276eaa; }
+main { max-width: 1920px; margin: auto; padding: clamp(20px,1.65vw,32px); }
+button, select, input, .primary { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px; }
+button, summary { cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+button:hover:not(:disabled), select:hover { border-color: var(--blue); }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.primary { background: #276eaa; border-color: #276eaa; color: white; }
+a { color: var(--blue); }
+.panel, .section-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; margin-top: 16px; }
+.section-card { display: block; max-width: 440px; color: var(--ink); text-decoration: none; border-top: 3px solid var(--teal); }
+.section-card header, .section-card footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.section-card header { margin-bottom: 12px; }
+.section-card footer { border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); }
+.section-card h2 { font-size: 20px; }
+.attendance .v35-period-ring p, .attendance .v35-period-ring .primary { margin-top: 6px; }
+.attendance .v31-filters { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.attendance .empty-selection { margin: 16px; color: var(--muted); }
+.attendance-dialog { width: min(820px,94vw); max-height: 90vh; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 80px #0005; color: var(--ink); }
+.attendance-dialog::backdrop { background: rgb(12 29 42 / 58%); }
+.attendance-dialog form { margin: 0; }
+.attendance .v35-metric { margin-top: 10px; }
+@media (max-width: 760px) {
+    .topbar { gap: 12px; padding: 12px 16px; }
+    main { padding: 16px; }
+    .actions { margin-left: 0; }
+}

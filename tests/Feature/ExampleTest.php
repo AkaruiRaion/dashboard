@@ -8,6 +8,6 @@ class ExampleTest extends TestCase
 {
     public function test_root_redirects_to_moonshine(): void
     {
-        $this->get('/')->assertRedirect('/admin');
+        $this->get('/')->assertRedirect(route('moonshine.login'));
     }
 }

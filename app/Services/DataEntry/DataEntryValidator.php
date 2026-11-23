@@ -45,13 +45,16 @@ class DataEntryValidator
             if (in_array($input['modal_rows'] ?? null, [true, 1, '1'], true)) {
                 $rules["row_editors.$key"] = ['required', 'accepted'];
             }
-            $rules["rows.$key"] = ['nullable', 'array', 'max:200'];
+            $rules["rows.$key"] = ['nullable', 'array', 'max:'.($table['max_rows'] ?? 200)];
             $rules["rows.$key.*"] = $this->arrayRules([...array_keys($table['fields']), '_row_id']);
             $rules["rows.$key.*._row_id"] = ['nullable', 'integer', 'min:1', 'distinct'];
             $rules["no_events.$key"] = ['nullable', 'boolean'];
             $attributes["rows.$key"] = $table['title'];
             foreach ($table['fields'] as $fieldKey => $field) {
                 $rules["rows.$key.*.$fieldKey"] = $this->fieldRules($field, $completed);
+                if ($formKey === 'ssz_plan' && $fieldKey === 'target_division_id') {
+                    $rules["rows.$key.*.$fieldKey"][] = 'distinct';
+                }
                 if ($fieldKey === 'nomen_division_id' && (in_array($formKey, ['labor_monthly', 'labor_daily'], true)
                     || ($formKey === 'quality_daily' && $key === 'measures'))) {
                     $rules["rows.$key.*.$fieldKey"][] = 'distinct';
@@ -107,7 +110,10 @@ class DataEntryValidator
                 $values = $input['values'] ?? [];
                 if (isset($values['plan'], $values['actual']) && $values['actual'] > $values['plan']) {
                     $validator->errors()->add('values.actual', 'Явочная численность не может превышать плановую.');
-                } elseif (isset($values['plan'], $values['actual'], $values['unexcused']) && $values['unexcused'] > $values['plan'] - $values['actual']) {
+                } elseif (isset($values['plan'], $values['actual'], $values['absent']) && (int) $values['actual'] + (int) $values['absent'] !== (int) $values['plan']) {
+                    $validator->errors()->add('values.absent', 'Сумма фактической численности и отсутствующих должна равняться плану.');
+                }
+                if (isset($values['absent'], $values['unexcused']) && $values['unexcused'] > $values['absent']) {
                     $validator->errors()->add('values.unexcused', 'Неявок без причины не может быть больше общего числа отсутствующих.');
                 }
             }
@@ -155,13 +161,14 @@ class DataEntryValidator
         $rules = [$completed && $field['required'] ? 'required' : 'nullable'];
 
         return array_merge($rules, match ($field['type']) {
-            'number' => ['integer', 'min:0', 'max:1000000000'],
-            'decimal' => ['numeric', 'decimal:0,2', 'min:0', 'max:1000000000'],
+            'number' => ['integer', 'min:'.($field['min'] ?? 0), 'max:1000000000'],
+            'decimal' => ['numeric', 'decimal:0,'.($field['scale'] ?? 2), 'min:'.($field['min'] ?? 0), 'max:1000000000'],
             'hours' => ['numeric', 'decimal:0,3', 'min:0', 'max:1000000000'],
             'percent' => ['integer', 'min:0', 'max:100'],
             'date' => ['date_format:Y-m-d'],
             'select' => ['string', Rule::in($field['options'])],
             'division' => ['integer', Rule::exists('divisions', 'id')],
+            'quality_act' => ['integer', 'min:1'],
             'product_division' => ['integer', Rule::exists('product_divisions', 'id')],
             'product_type' => ['integer', Rule::exists('product_types', 'id')],
             'nomen_division' => ['integer', Rule::exists('nomen_divisions', 'id')],

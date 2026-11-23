@@ -6,6 +6,7 @@ namespace App\MoonShine\Layouts;
 
 use App\MoonShine\Pages\AttendanceEntryStatisticsPage;
 use App\MoonShine\Pages\DataEntryPage;
+use App\MoonShine\Pages\EnterpriseCalendarPage;
 use App\MoonShine\Pages\EquipmentStatisticsPage;
 use App\MoonShine\Pages\QualityStatisticsPage;
 use App\MoonShine\Resources\Division\DivisionResource;
@@ -52,8 +53,10 @@ final class MoonShineLayout extends AppLayout
     protected function menu(): array
     {
         return [
+            MenuItem::make(static fn (): string => route('dashboard.overview'), 'Общий обзор')->icon('home'),
             MenuItem::make(DataEntryPage::class, 'Внесение данных')->icon('pencil-square'),
             MenuGroup::make(static fn (): string|array => __('moonshine::ui.resource.system'), [
+                MenuItem::make(EnterpriseCalendarPage::class, 'Календарь предприятия')->icon('calendar-days'),
                 MenuGroup::make('Справочники', [
                     MenuItem::make(ProductDivisionResource::class, 'Подразделения продукции'),
                     MenuItem::make(ProductTypeResource::class, 'Типы продукции'),
@@ -67,7 +70,7 @@ final class MoonShineLayout extends AppLayout
                 MenuItem::make(AttendanceEntryStatisticsPage::class, 'Статистика посещаемости')->icon('identification'),
                 MenuItem::make(EquipmentStatisticsPage::class, 'Сверка оборудования')->icon('wrench-screwdriver'),
                 MenuItem::make(QualityStatisticsPage::class, 'Статистика качества')->icon('calendar-days'),
-            ], 'chart-pie'),
+            ], 'chart-pie')->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
         ];
     }
 

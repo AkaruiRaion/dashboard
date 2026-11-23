@@ -59,8 +59,7 @@ class EquipmentStatisticsTest extends TestCase
         $this->assertSame(2, $summary['missing']);
         $this->assertSame(['reference' => [100, 10, 5], 'local' => [98, 8, 7]], $summary['charts']['totals']);
 
-        $role = MoonshineUserRoleFactory::new()->create(['name' => 'Просмотр']);
-        $this->actingAs(MoonshineUser::factory()->create(['moonshine_user_role_id' => $role->id]), 'moonshine');
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $url = app(EquipmentStatisticsPage::class)->getUrl();
         $this->get($url.'?date=2026-10-05')->assertOk()->assertSee('Сверка оборудования')
             ->assertSee('Цех сравнения')->assertSee('20.09.2026')->assertSee('Расхождение')->assertSee('data-equipment-statistics', false);

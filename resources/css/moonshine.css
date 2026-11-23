@@ -2,6 +2,57 @@
     object-fit: contain;
 }
 
+.enterprise-calendar,
+.enterprise-calendar > form {
+    display: grid;
+    gap: 1rem;
+}
+
+.enterprise-calendar-nav,
+.enterprise-calendar-nav form,
+.enterprise-calendar-summary,
+.enterprise-calendar-years {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem;
+}
+
+.enterprise-calendar-nav input { width: 6rem; }
+.enterprise-calendar-years a { text-decoration: underline; }
+.enterprise-calendar-years [aria-current],
+.enterprise-calendar h2 { font-weight: 700; }
+.enterprise-calendar h2 { font-size: 1.35rem; }
+.enterprise-calendar-summary { margin-bottom: .25rem; }
+
+.enterprise-calendar-day {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .2rem;
+    min-height: 2.5rem;
+    background: var(--color-base, transparent);
+    border: 1px solid var(--color-base-stroke, #cbd5e1);
+    border-radius: .35rem;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+}
+
+.enterprise-calendar-day:has(:checked) {
+    background: color-mix(in srgb, var(--color-primary, #50788a) 14%, transparent);
+}
+
+.enterprise-calendar-day input {
+    width: .75rem;
+    height: .75rem;
+    margin: 0;
+    accent-color: var(--color-primary, #386776);
+}
+
+.enterprise-calendar-day:has(:focus-visible) { outline: 2px solid currentColor; }
+.enterprise-calendar-day:has(:disabled) { cursor: default; }
+
 .layout-menu-horizontal .menu-logo img {
     object-fit: contain;
 }

@@ -9,7 +9,6 @@ use App\Models\MoonshineUser;
 use App\MoonShine\Pages\AttendanceEntryStatisticsPage;
 use App\Services\DataEntry\AttendanceStatisticsService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -27,8 +26,7 @@ class AttendanceStatisticsTest extends TestCase
         $first = $this->entry('2026-10-01', 100, 90, 3);
         $second = $this->entry('2026-10-01', 10, 3, 2);
         $second->report->assignment->update(['is_active' => false]);
-        $role = MoonshineUserRoleFactory::new()->create(['name' => 'Просмотр статистики']);
-        $this->actingAs(MoonshineUser::factory()->create(['moonshine_user_role_id' => $role->id, 'division_id' => $first->report->assignment->division_id]), 'moonshine');
+        $this->actingAs(MoonshineUser::factory()->create(['division_id' => $first->report->assignment->division_id]), 'moonshine');
 
         $response = $this->get($this->url(['month' => '2026-10']))->assertOk()->assertSee('84,5%')->assertSee('чел.-дн.')
             ->assertSee($second->report->assignment->division->name)->assertSee('По подразделениям')->assertSee('По дням');

@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Dashboard;
+
+use App\Models\Division;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+class SszQuery
+{
+    public function __construct(private readonly PublishedSsz $published) {}
+
+    /** @return array{units:array,categories:array,fans:?array} */
+    public function metadata(): array
+    {
+        $metadata = DB::table('ssz_archives')->where('id', 'v3.6')->value('metadata');
+
+        $result = $metadata ? json_decode($metadata, true, flags: JSON_THROW_ON_ERROR) : ['units' => [], 'categories' => [], 'fans' => null];
+        foreach (DB::table('divisions')->orderBy('name')->pluck('name') as $name) {
+            $result['units'][Division::dashboardName($name)] ??= $name;
+        }
+        $result['categories'] = array_values(array_unique([...array_values(config('data_entry.ssz_categories')), ...$result['categories']]));
+
+        return $result;
+    }
+
+    /** @return array{totals:array,days:array,units:array,cells:array,records:array,summaries:array} */
+    public function period(?string $from, ?string $to, ?string $unit = null, ?string $category = null): array
+    {
+        $records = collect();
+        $summaries = [];
+        if ($from && $to) {
+            $source = DB::table('ssz_rows')->whereBetween('report_date', [$from, $to])
+                ->when($unit, fn ($query) => $query->where('canonical_unit', $unit))
+                ->orderBy('report_date')->orderBy('row_number')->get();
+            foreach ($source as $record) {
+                $raw = json_decode($record->source_row, true, flags: JSON_THROW_ON_ERROR);
+                $raw = [...$raw, 'id' => $record->id, 'date' => $record->report_date, 'unit' => $record->unit,
+                    'plan' => $record->plan, 'fact' => $record->fact, 'sheet' => $record->sheet, 'row' => $record->row_number];
+                $row = $this->project($raw, $record->canonical_unit, $category);
+                if ($row === null) {
+                    continue;
+                }
+                if ($record->is_total) {
+                    $summaries[] = $row;
+                } else {
+                    $records->push($row);
+                }
+            }
+            foreach ($this->published->rows($from, $to) as $raw) {
+                $name = Division::dashboardName($raw['unit']);
+                if ($unit === null || $name === $unit) {
+                    $row = $this->project($raw, $name, $category);
+                    if ($row !== null) {
+                        $records->push($row);
+                    }
+                }
+            }
+        }
+
+        $cells = $records->groupBy(fn (array $row): string => $row['date'].'|'.$row['unit'])
+            ->map(function (Collection $rows): array {
+                $plans = $rows->pluck('plan')->whereNotNull()->unique()->values();
+                $facts = $rows->pluck('fact')->whereNotNull()->unique()->values();
+                $conflict = $plans->count() > 1 || $facts->count() > 1;
+
+                return ['date' => $rows->first()['date'], 'unit' => $rows->first()['unit'], 'conflict' => $conflict,
+                    'plan' => $conflict ? null : $plans->first(), 'fact' => $conflict ? null : $facts->first()];
+            })->filter(fn (array $cell): bool => $cell['conflict'] || $cell['plan'] !== null || $cell['fact'] !== null)->values();
+
+        return ['totals' => $this->totals($cells),
+            'days' => $cells->groupBy('date')->sortKeys()->map(fn (Collection $group, string $date): array => ['date' => $date, ...$this->totals($group)])->values()->all(),
+            'units' => $cells->groupBy('unit')->map(fn (Collection $group, string $unit): array => ['unit' => $unit, ...$this->totals($group)])->values()->all(),
+            'cells' => $cells->all(), 'records' => $records->all(), 'summaries' => $summaries];
+    }
+
+    private function project(array $raw, string $unit, ?string $category): ?array
+    {
+        $plan = $raw['plan'];
+        $fact = $raw['fact'];
+        if ($category !== null) {
+            $pair = collect($raw['categories'])->first(fn (array $values): bool => $values[0] === $category);
+            if ($pair === null) {
+                return null;
+            }
+            [, $plan, $fact] = $pair;
+        }
+
+        return ['id' => $raw['id'], 'date' => $raw['date'], 'unit' => $unit, 'sourceUnit' => $raw['unit'],
+            'plan' => is_numeric($plan) ? (float) $plan : null, 'fact' => is_numeric($fact) ? (float) $fact : null,
+            'note' => $raw['note'] ?: $raw['correctionReason'], 'sheet' => $raw['sheet'], 'row' => $raw['row']];
+    }
+
+    /** @return array{plan:?float,fact:?float,represented:int,invalid:int} */
+    private function totals(Collection $cells): array
+    {
+        $invalid = $cells->filter(fn (array $cell): bool => $cell['plan'] === null || $cell['fact'] === null)->count();
+        $comparable = $cells->isNotEmpty() && $invalid === 0;
+
+        return ['plan' => $comparable ? round($cells->sum('plan'), 4) : null, 'fact' => $comparable ? round($cells->sum('fact'), 4) : null,
+            'represented' => $cells->count(), 'invalid' => $invalid];
+    }
+
+    /** @return array{totals:array,history:array} */
+    public function overview(?string $date, string $today): array
+    {
+        $totals = $this->period($date, $date)['totals'];
+        $history = [];
+        if (! $totals['represented']) {
+            $dates = DB::table('ssz_rows')->where('is_total', false)->where('report_date', '<=', $date ?? $today)
+                ->where(fn ($query) => $query->whereNotNull('plan')->orWhereNotNull('fact'))
+                ->distinct()->orderByDesc('report_date')->limit(7)->pluck('report_date');
+            $dates = $dates->merge($this->published->recentDates($date ?? $today))->unique()->sortDesc()->take(7);
+            if ($dates->isNotEmpty()) {
+                $history = $this->period($dates->last(), $dates->first())['days'];
+            }
+        }
+
+        return ['totals' => $totals, 'history' => $history];
+    }
+
+    public function record(string $id): array
+    {
+        if (preg_match('/^daily:(\d{4}-\d{2}-\d{2}):(\d+):\d+$/D', $id, $match)) {
+            $record = $this->published->rows($match[1], $match[1], (int) $match[2])->firstWhere('id', $id);
+            abort_if($record === null, 404);
+
+            return $record;
+        }
+        $row = DB::table('ssz_rows')->where('id', $id)->firstOrFail(['source_row']);
+
+        return json_decode($row->source_row, true, flags: JSON_THROW_ON_ERROR);
+    }
+}

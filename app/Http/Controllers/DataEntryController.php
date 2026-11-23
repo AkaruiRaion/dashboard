@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
+use App\Services\DataEntry\DailyReportPublication;
 use App\Services\DataEntry\DataEntryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -23,12 +24,29 @@ class DataEntryController extends Controller
         $message = $report->status === 'completed' ? 'Форма заполнена.' : 'Черновик сохранён.';
 
         if ($request->expectsJson()) {
-            return response()->json(['id' => $report->id, 'status' => $report->status, 'version' => $report->version, 'message' => $message]);
+            return response()->json(['id' => $report->id, 'status' => $report->status, 'version' => $report->version, 'message' => $message])
+                ->header('X-Report-Saved', $report->id.':'.$report->version);
         }
 
         return redirect()->to(app(DataEntryPage::class)->entryUrl([
             'date' => $input['report_date'], 'division_id' => $assignment->division_id,
-        ]).'#entry-'.$assignment->id)->with('data_entry_success', $message);
+        ]).'#entry-'.$assignment->id)->with('data_entry_success', $message)->header('X-Report-Saved', $report->id.':'.$report->version);
+    }
+
+    public function publish(Request $request, DailyReportPublication $publication): JsonResponse|RedirectResponse
+    {
+        $input = $request->validate([
+            'division_id' => ['required', 'integer', 'min:1'],
+            'report_date' => ['required', 'date_format:Y-m-d'],
+            'forms' => ['required', 'array'], 'forms.*' => ['required', 'string', 'max:64'],
+        ]);
+        $id = $publication->publish($this->user(), (int) $input['division_id'], $input['report_date'], $input['forms']);
+        if ($request->expectsJson()) {
+            return response()->json(['version' => $id])->header('X-Report-Saved', (string) $id);
+        }
+
+        return redirect()->to(app(DataEntryPage::class)->entryUrl(['division_id' => $input['division_id'], 'date' => $input['report_date']]))
+            ->with('data_entry_success', 'Дневной отчёт опубликован.')->header('X-Report-Saved', (string) $id);
     }
 
     public function assignments(Request $request, DataEntryService $service): JsonResponse|RedirectResponse

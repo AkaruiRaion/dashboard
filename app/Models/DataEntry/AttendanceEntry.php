@@ -12,6 +12,7 @@ class AttendanceEntry extends ReportEntry
         'report_id',
         'plan',
         'actual',
+        'absent',
         'unexcused',
     ];
 
@@ -20,6 +21,7 @@ class AttendanceEntry extends ReportEntry
         return [
             'plan' => 'integer',
             'actual' => 'integer',
+            'absent' => 'integer',
             'unexcused' => 'integer',
         ];
     }

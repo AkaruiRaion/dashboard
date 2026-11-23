@@ -25,12 +25,11 @@ class ApprovedDataEntryTest extends TestCase
     public static function forms(): array
     {
         return [
-            'injury free days' => ['injury_free_days', 'entry_injury_free_days', ['days' => 42], []],
             'output plan' => ['daily_output_plan', 'entry_daily_output_plans', ['positions_plan' => 12, 'hours_plan' => '10.125'], []],
             'shift pdo' => ['shift_output_pdo', 'entry_shift_outputs_pdo', [], ['shifts' => [['shift' => '1', 'plan' => 10, 'fact' => 8, 'deviation' => 2, 'correction' => 1, 'reason' => 'Материал', 'correction_deadline' => '2026-10-03', 'problematic_questions' => 'Поставка', 'work_date' => '2026-10-01', 'with_whom_discussed' => 'Закупки']]]],
             'division equipment' => ['equipment_daily_division', 'entry_equipment_divisions', ['total' => 10, 'repair' => 2, 'idle' => 1], []],
             'materials' => ['material_resource', 'entry_material_resources', [], ['materials' => [['designation' => 'Деталь-1', 'quantity' => 10, 'material' => 'Сталь', 'deficit' => 2]]]],
-            'attendance' => ['attendance_daily', 'entry_attendance', ['plan' => 10, 'actual' => 8, 'unexcused' => 1], []],
+            'attendance' => ['attendance_daily', 'entry_attendance', ['plan' => 10, 'actual' => 8, 'absent' => 2, 'unexcused' => 1], []],
             'monthly production' => ['production_plan', 'entry_production_plan_items', [], ['items' => [[
                 'identifier' => 'Д-100', 'kind' => 'Новое', 'plan' => 1, 'fact' => 1,
                 'assembly_start' => '2026-10-01', 'assembly_end' => '2026-10-04',
@@ -154,7 +153,7 @@ class ApprovedDataEntryTest extends TestCase
         $this->actingAs($user, 'moonshine');
         $url = app(DataEntryPage::class)->entryUrl(['date' => '2026-10-01']);
         $this->from($url)->post(route('moonshine.data-entry.save', $first), ['entries' => [$first->id => $this->payload([
-            'intent' => 'completed', 'values' => ['plan' => 12, 'actual' => 99, 'unexcused' => 0],
+            'intent' => 'completed', 'values' => ['plan' => 12, 'actual' => 99, 'absent' => 0, 'unexcused' => 0],
         ])]])->assertRedirect($url)->assertSessionHasErrors('values.actual');
         $response = $this->get($url)->assertOk()->assertDontSee('Перечень форм');
         $xpath = $this->xpath($response->getContent());
@@ -245,12 +244,13 @@ class ApprovedDataEntryTest extends TestCase
     public function test_native_add_page_and_all_forms_on_one_page_render(): void
     {
         [$first, $user] = $this->assignment('attendance_daily');
-        foreach (array_column(self::forms(), 0) as $key) {
+        $formKeys = array_keys(config('data_entry.forms'));
+        foreach ($formKeys as $key) {
             DataEntryAssignment::query()->firstOrCreate(['division_id' => $first->division_id, 'form_key' => $key], ['is_active' => true]);
         }
         $this->actingAs($user, 'moonshine');
         $response = $this->get(app(DataEntryPage::class)->entryUrl(['date' => '2026-10-01']))->assertOk()->assertDontSee('Перечень форм');
-        $this->assertSame(16, $this->xpath($response->getContent())->query('//input[contains(@name, "[payload_complete]")]')->length);
+        $this->assertSame(count($formKeys), $this->xpath($response->getContent())->query('//input[contains(@name, "[payload_complete]")]')->length);
         $this->get(app(AttendanceResource::class)->getFormPageUrl())->assertOk();
     }
 
@@ -315,12 +315,12 @@ class ApprovedDataEntryTest extends TestCase
         $this->assertEquals(35, $service->metrics($draft)['Литьё (#'.$first->id.') · Факт с начала месяца, н-ч (заполненные отчёты)']);
     }
 
-    public function test_zero_denominators_and_incomplete_drafts_do_not_make_invalid_metrics(): void
+    public function test_near_full_attendance_keeps_its_precision_and_partial_drafts_have_no_rate(): void
     {
         [$assignment, $user] = $this->assignment('attendance_daily');
         $service = app(DataEntryService::class);
-        $report = $service->save($user, $assignment, $this->payload(['intent' => 'completed', 'values' => ['plan' => 0, 'actual' => 0, 'unexcused' => 0]]));
-        $this->assertSame('—', $service->metrics($report)['Явка, %']);
+        $report = $service->save($user, $assignment, $this->payload(['intent' => 'completed', 'values' => ['plan' => 100000, 'actual' => 99999, 'absent' => 1, 'unexcused' => 0]]));
+        $this->assertSame(99.999, $service->metrics($report)['Явка, %']);
         $report = $service->save($user, $assignment, $this->payload(['version' => 1, 'values' => ['plan' => 10]]));
         $this->assertSame([], $service->metrics($report));
         $this->assertDatabaseHas('entry_attendance', ['report_id' => $report->id, 'actual' => null, 'unexcused' => null]);

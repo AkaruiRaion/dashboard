@@ -94,13 +94,13 @@ class DataEntryTest extends TestCase
         $user = $this->ordinaryUser($assignment->division);
 
         $this->actingAs($user, 'moonshine')->postJson($this->saveUrl($assignment), $this->payload([
-            'intent' => 'completed', 'values' => ['plan' => 10, 'actual' => 8, 'unexcused' => 1],
+            'intent' => 'completed', 'values' => ['plan' => 10, 'actual' => 8, 'absent' => 2, 'unexcused' => 1],
         ]))->assertSuccessful()->assertJsonPath('status', 'completed')->assertJsonPath('version', 1);
 
         $report = DataEntryReport::query()->sole();
         $this->assertSame('completed', $report->status);
         $this->assertTrue($report->completed_at->equalTo(now()));
-        $this->assertSame(['plan' => 10, 'actual' => 8, 'unexcused' => 1], AttendanceEntry::query()->sole()->only(['plan', 'actual', 'unexcused']));
+        $this->assertSame(['plan' => 10, 'actual' => 8, 'absent' => 2, 'unexcused' => 1], AttendanceEntry::query()->sole()->only(['plan', 'actual', 'absent', 'unexcused']));
         $this->assertSame('completed', $report->revisions->sole()->status);
     }
 
@@ -110,7 +110,7 @@ class DataEntryTest extends TestCase
         $user = $this->ordinaryUser($assignment->division);
         $report = $this->report($assignment, $user, [
             'status' => 'completed', 'completed_at' => now(),
-            'values' => ['plan' => 10, 'actual' => 8, 'unexcused' => 1],
+            'values' => ['plan' => 10, 'actual' => 8, 'absent' => 2, 'unexcused' => 1],
         ]);
 
         $this->actingAs($user, 'moonshine')->post($this->saveUrl($assignment), $this->payload([
@@ -165,7 +165,7 @@ class DataEntryTest extends TestCase
         $this->actingAs($user, 'moonshine')->postJson($this->saveUrl($assignment), $this->payload([
             'intent' => 'completed',
         ]))->assertUnprocessable()->assertJsonValidationErrors([
-            'values.plan', 'values.actual', 'values.unexcused',
+            'values.plan', 'values.actual', 'values.absent', 'values.unexcused',
         ]);
 
         $this->assertDatabaseCount('data_entry_reports', 0);
@@ -191,11 +191,13 @@ class DataEntryTest extends TestCase
     public static function invalidAttendance(): array
     {
         return [
-            'actual exceeds plan' => [['plan' => 10, 'actual' => 11, 'unexcused' => 0], 'values.actual'],
-            'unexcused exceeds absent' => [['plan' => 10, 'actual' => 9, 'unexcused' => 2], 'values.unexcused'],
+            'actual exceeds plan' => [['plan' => 10, 'actual' => 11, 'absent' => 0, 'unexcused' => 0], 'values.actual'],
+            'unexcused exceeds absent' => [['plan' => 10, 'actual' => 9, 'absent' => 1, 'unexcused' => 2], 'values.unexcused'],
             'negative headcount' => [['plan' => -1, 'actual' => 0, 'unexcused' => 0], 'values.plan'],
-            'fractional headcount' => [['plan' => 10.5, 'actual' => 9, 'unexcused' => 0], 'values.plan'],
-            'non numeric headcount' => [['plan' => 'many', 'actual' => 9, 'unexcused' => 0], 'values.plan'],
+            'zero plan' => [['plan' => 0, 'actual' => 0, 'absent' => 0, 'unexcused' => 0], 'values.plan'],
+            'absence balance' => [['plan' => 10, 'actual' => 8, 'absent' => 1, 'unexcused' => 1], 'values.absent'],
+            'fractional headcount' => [['plan' => 10.5, 'actual' => 9, 'absent' => 1, 'unexcused' => 0], 'values.plan'],
+            'non numeric headcount' => [['plan' => 'many', 'actual' => 9, 'absent' => 1, 'unexcused' => 0], 'values.plan'],
         ];
     }
 

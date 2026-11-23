@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Pages;
 
-use App\Models\MoonshineUser;
 use App\MoonShine\StatisticsFilters;
 use App\Services\DataEntry\QualityStatisticsService;
 use Carbon\CarbonImmutable;
@@ -44,9 +43,7 @@ class QualityStatisticsPage extends Page
 
     protected function components(): iterable
     {
-        if (! MoonShineAuth::getGuard()->user() instanceof MoonshineUser) {
-            abort(403);
-        }
+        abort_unless(MoonShineAuth::getGuard()->user()?->isSuperUser(), 403);
         $service = app(QualityStatisticsService::class);
         try {
             $filters = $service->filters(request()->query());

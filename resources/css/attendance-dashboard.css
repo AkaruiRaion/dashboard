@@ -1,0 +1,884 @@
+/* Attendance components from dashboard_v3_6.html. Class names match the reference blocks. */
+
+.attendance h2 {
+    font-weight: 660;
+    letter-spacing: -.2px;
+}
+
+.attendance :is(.v35-timeline, .v35-tabs, .v36-attendance) button {
+    color: var(--button-text);
+}
+
+.attendance .v36-attendance td button:disabled {
+    background: var(--button-disabled-bg) !important;
+    color: var(--button-disabled-text);
+    opacity: .7;
+}
+
+.attendance .v36-attendance thead th {
+    font-size: 10px;
+    font-weight: 650;
+    letter-spacing: .4px;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.attendance .v36-attendance th .source-link {
+    font-weight: 650;
+    color: var(--blue);
+}
+
+.attendance .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 10px;
+    font-weight: 650;
+    white-space: nowrap;
+    letter-spacing: .3px;
+    border: 1px solid var(--line);
+}
+
+.attendance .v31-periods {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    margin-bottom: 22px;
+}
+
+.attendance .v31-periods button {
+    background: var(--button-bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 9px 15px;
+    font-size: 14px;
+    color: var(--button-text);
+    border-color: var(--line);
+}
+
+.attendance .v31-periods button.selected {
+    background: var(--button-active-bg);
+    color: var(--button-active-text);
+    border-color: var(--focus-ring);
+}
+
+.attendance .v31-periods>span {
+    color: var(--muted);
+    font-size: 12px;
+    margin-left: 8px;
+}
+
+.attendance .v31-range {
+    display: flex;
+    align-items: end;
+    gap: 10px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    padding: 12px;
+    border-radius: 8px;
+    margin-top: -12px;
+    margin-bottom: 17px;
+}
+
+.attendance .v31-range label {
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
+}
+
+.attendance .v31-panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    min-width: 0;
+}
+
+.attendance .v31-panel+.v31-panel {
+    margin-top: 16px;
+}
+
+.attendance .v31-panelhead {
+    padding: 20px 24px 16px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: flex-start;
+    border-bottom: 1px solid var(--line);
+    min-height: 82px;
+}
+
+.attendance .v31-panelhead h2 {
+    font-size: clamp(18px, 1.05vw, 20px);
+    font-weight: 650;
+    line-height: 1.3;
+}
+
+.attendance .v31-panelhead p {
+    font-size: 13px;
+    color: var(--muted);
+    margin-top: 6px;
+    line-height: 1.5;
+}
+
+.attendance .v31-filters {
+    display: flex;
+    align-items: end;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    padding: 15px 18px;
+}
+
+.attendance .v31-filters label {
+    display: grid;
+    gap: 5px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.attendance .v31-filters input[type=search] {
+    width: 100%;
+}
+
+.attendance .v31-table {
+    overflow: auto;
+    max-width: 100%;
+    max-height: 640px;
+    scrollbar-gutter: stable;
+}
+
+.attendance .v31-table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+.attendance .v31-table th {
+    text-align: left;
+    font-size: 12px;
+    font-weight: 650;
+    padding: 14px 17px;
+    white-space: nowrap;
+    letter-spacing: .2px;
+    text-transform: none;
+    background: var(--panel-soft);
+    line-height: 1.35;
+}
+
+.attendance .v31-table td {
+    padding: 14px 17px;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.attendance .v31-table tbody tr[data-id] {
+    cursor: pointer;
+}
+
+.attendance .v31-table td small {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 5px;
+    line-height: 1.5;
+}
+
+.attendance .v31-table tbody tr[data-id]:hover {
+    background: var(--panel-soft);
+}
+
+.attendance .v31-modalhead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 19px 22px;
+    border-bottom: 1px solid var(--line);
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+    z-index: 2;
+}
+
+.attendance .v31-modalhead h2 {
+    font-size: 23px;
+}
+
+.attendance .v31-modalhead button {
+    background: var(--panel-soft);
+    border: 1px solid var(--line);
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    color: var(--button-text);
+}
+
+.attendance .v31-modalbody {
+    padding: 26px;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow-x: auto;
+}
+
+.attendance .v31-modalbody p {
+    margin: 10px 0;
+}
+
+.attendance .v31-modalbody h3 {
+    margin: 18px 0 8px;
+    font-size: 18px;
+}
+
+.attendance .v31-modalbody form .primary {
+    margin-top: 15px;
+}
+
+.attendance .source-link {
+    font-size: 14px;
+    color: var(--blue) !important;
+    background: transparent;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.attendance .v31-sectiongap {
+    margin-top: 25px;
+}
+
+.attendance .v31-modalbody dl {
+    margin: 0;
+}
+
+.attendance .v31-table table td .badge {
+    margin-top: 4px;
+}
+
+.attendance .v31-periods span {
+    margin-left: 10px;
+    font-size: 13px;
+}
+
+.attendance .v31-table tr:hover {
+    background: var(--panel-soft);
+}
+
+.attendance .source-link:hover {
+    color: var(--button-hover-text) !important;
+    background: var(--button-hover-bg);
+}
+
+.attendance .v31-modalhead button:hover {
+    background: var(--button-hover-bg);
+    color: var(--button-hover-text);
+}
+
+.attendance .v31-filters input {
+    font-size: 14px;
+    min-height: 39px;
+}
+
+.attendance .v31-filters select {
+    font-size: 14px;
+    min-height: 39px;
+}
+
+.attendance .v33-ring {
+    display: block;
+    max-width: 100%;
+    overflow: visible;
+    flex-shrink: 0;
+}
+
+.attendance .v33-ring .ring-track {
+    fill: none;
+    stroke: var(--track);
+    stroke-width: 12;
+}
+
+.attendance .v33-ring .ring-progress {
+    fill: none;
+    stroke: var(--ring-color);
+    stroke-width: 12;
+    stroke-linecap: round;
+    animation: ring-reveal .3s ease-out both;
+}
+
+.attendance .v33-ring.empty .ring-progress {
+    stroke: transparent;
+}
+
+.attendance .v33-ring .ring-number {
+    font-size: 32px;
+    fill: var(--ink);
+    font-weight: 650;
+    letter-spacing: -1px;
+}
+
+.attendance .v33-ring .ring-caption {
+    font-size: 12px;
+    fill: var(--muted);
+    font-weight: 400;
+}
+
+.dashboard.dark .attendance .v33-ring .ring-track {
+    stroke: #30495c;
+}
+
+.attendance .v31-table th small {
+    font-size: 12px;
+}
+
+.attendance .v31-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--panel-soft);
+    z-index: 2;
+}
+
+.attendance .v31-table .numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.attendance .v31-table tbody tr:nth-child(even) {
+    background: var(--zebra);
+}
+
+.attendance .v31-table tbody tr:hover {
+    background: var(--row-hover);
+}
+
+.attendance .v31-table tbody tr {
+    min-height: 47px;
+    transition: background-color .15s;
+}
+
+.attendance .v31-modalbody .v31-table {
+    max-height: 60vh;
+}
+
+.attendance .v31-filters>* {
+    max-width: 100%;
+}
+
+.attendance .badge.asr {
+    color: #6851ad;
+    background: #eee8fc;
+    border: 1px solid #c6b6e8;
+    white-space: nowrap;
+}
+
+.dashboard.dark .attendance .badge.asr {
+    color: #d5c4ff;
+    background: #35294c;
+    border-color: #77628f;
+}
+
+.attendance .v35-tabs {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin: 0 0 18px;
+}
+
+.attendance .v35-tabs button {
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--button-text);
+    border-radius: 9px;
+    padding: 11px 17px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.attendance .v35-tabs button.active {
+    border-color: var(--blue);
+    background: var(--blue-soft);
+    color: var(--blue);
+}
+
+.attendance .v35-timeline {
+    display: flex;
+    overflow-x: auto;
+    gap: 9px;
+    padding: 3px 0 12px;
+    margin: 8px 0 15px;
+}
+
+.attendance .v35-timeline button {
+    min-width: 90px;
+    flex: 1 0 90px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px 7px;
+    background: var(--panel);
+    color: var(--button-text);
+    display: grid;
+    gap: 4px;
+    text-align: center;
+}
+
+.attendance .v35-timeline button b {
+    font-size: 24px;
+}
+
+.attendance .v35-timeline button small {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.attendance .v35-timeline button.active {
+    border-color: #9172ca;
+    background: color-mix(in srgb, #9172ca 14%, var(--panel));
+    box-shadow: inset 0 -3px #9172ca;
+}
+
+.attendance .v35-archive-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin: 16px 0;
+}
+
+.attendance .v35-archive-head h2 {
+    margin: 0;
+    font-size: 23px;
+}
+
+.attendance .v35-metric {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    min-width: 0;
+    background: var(--panel);
+}
+
+.attendance .v35-metric h4 {
+    font-size: 14px;
+    line-height: 1.35;
+    margin: 0 0 8px;
+}
+
+.attendance .v35-metric>small {
+    font-size: 11px;
+    color: var(--muted);
+    display: block;
+    margin-bottom: 6px;
+}
+
+.attendance .v35-paired {
+    display: grid;
+    gap: 5px;
+    width: 100%;
+}
+
+.attendance .v35-pair-row {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr) 45px;
+    gap: 7px;
+    align-items: center;
+    font-size: 12px;
+}
+
+.attendance .v35-pair-track {
+    height: 10px;
+    background: var(--panel-soft);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.attendance .v35-pair-track i {
+    height: 100%;
+    display: block;
+    border-radius: 4px;
+}
+
+.attendance .v35-pair-row b {
+    text-align: right;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+}
+
+.attendance .v35-asr-uncertain {
+    font-size: 12px;
+    color: var(--amber);
+    font-weight: 700;
+    margin-top: 6px;
+    display: block;
+}
+
+.attendance .v35-source {
+    margin: 10px 16px 16px;
+    font-size: 13px;
+    border-top: 1px dashed var(--line);
+    padding-top: 12px;
+}
+
+.attendance .v35-source summary {
+    cursor: pointer;
+    font-weight: 700;
+    color: var(--blue);
+}
+
+.attendance .v35-source blockquote {
+    white-space: pre-wrap;
+    line-height: 1.65;
+    background: var(--panel-soft);
+    padding: 14px;
+    border-left: 3px solid #9172ca;
+    margin: 12px 0;
+}
+
+.attendance .v35-source small {
+    display: block;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.attendance .v35-source .v35-rawid {
+    font-size: 10px;
+    margin-top: 8px;
+}
+
+.attendance .v35-deviation {
+    border-left: 3px solid var(--amber);
+    background: color-mix(in srgb, var(--amber) 8%, var(--panel));
+    padding: 9px;
+    margin-top: 9px;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.attendance .v35-person-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    padding: 18px;
+}
+
+.attendance .v35-person {
+    color: var(--ink);
+    background: var(--panel);
+    text-align: left;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+
+.attendance .v35-person>b {
+    font-size: 15px;
+}
+
+.attendance .v35-person>small {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.attendance .v35-attendance-heat {
+    min-width: 100%;
+    width: max-content;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.attendance .v35-attendance-heat th {
+    padding: 8px;
+    border: 1px solid var(--line);
+    text-align: center;
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+    z-index: 1;
+}
+
+.attendance .v35-attendance-heat td {
+    padding: 8px;
+    border: 1px solid var(--line);
+    text-align: center;
+    white-space: nowrap;
+}
+
+.attendance .v35-attendance-heat th:first-child {
+    text-align: left;
+    min-width: 180px;
+}
+
+.attendance .v35-attendance-heat button {
+    padding: 9px;
+    border: 0;
+    border-radius: 6px;
+    color: var(--ink);
+    font-size: 13px;
+    min-width: 77px;
+    background: var(--panel-soft);
+}
+
+.attendance .v35-period-ring {
+    display: flex;
+    gap: 24px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 20px;
+}
+
+.attendance .v35-period-ring .v33-ring {
+    flex: 0 0 170px;
+}
+
+.attendance .v35-overflow {
+    max-width: 100%;
+    overflow: auto;
+}
+
+.dashboard.dark .attendance .v35-tabs button.active {
+    color: #a4cfff;
+    background: #233b52;
+}
+
+.attendance .v33-ring.empty {
+    padding: 0 !important;
+}
+
+.attendance .v35-metric .v35-source {
+    margin: 10px 0 0;
+    padding-top: 8px;
+    font-size: 12px;
+}
+
+.attendance .v36-ringdelta {
+    font: 10px system-ui;
+    font-weight: 750;
+}
+
+.attendance .v36-pfdelta {
+    display: block;
+    margin-top: 8px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.attendance .v36-sort {
+    font: inherit;
+    font-size: 12px;
+    font-weight: 750;
+    color: var(--muted);
+    background: transparent;
+    padding: 7px 2px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    text-align: inherit;
+    min-height: 34px;
+    white-space: nowrap;
+}
+
+.attendance .v36-sort.active {
+    color: var(--ink);
+}
+
+.attendance .v36-sort:hover {
+    color: var(--blue);
+}
+
+.attendance .v36-sort-arrow {
+    font-size: 12px;
+    min-width: 14px;
+    color: var(--blue);
+}
+
+.attendance .v31-table th:has(.v36-sort) {
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.attendance .v31-table th.numeric .v36-sort {
+    justify-content: flex-end;
+}
+
+.attendance .v31-table tr {
+    min-height: 46px;
+}
+
+.attendance .v36-collapse {
+    margin: 18px 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    overflow: hidden;
+}
+
+.attendance .v36-collapse>summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 17px 20px;
+    font-size: 14px;
+    font-weight: 750;
+    color: var(--blue);
+}
+
+.attendance .v36-collapse>.v31-panel {
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+}
+
+.attendance .v36-attendance {
+    min-width: 1170px !important;
+}
+
+.attendance .v36-attendance th:first-child {
+    position: sticky;
+    left: 0;
+    background: var(--panel);
+    z-index: 2;
+    max-width: 270px;
+    white-space: normal;
+}
+
+.attendance .v36-attendance td button {
+    min-width: 106px;
+    min-height: 67px;
+    display: grid;
+    gap: 9px;
+    text-align: center;
+    padding: 10px !important;
+    border: 1px solid transparent;
+}
+
+.attendance .v36-attendance td button:hover {
+    border-color: var(--blue);
+}
+
+.attendance .v36-attendance b {
+    font-size: 14px;
+    font-weight: 750;
+}
+
+.attendance .v36-micro-pf {
+    display: grid;
+    gap: 3px;
+    width: 100%;
+    min-width: 70px;
+}
+
+.attendance .v36-micro-pf i {
+    display: block;
+    height: 4px;
+    border-radius: 3px;
+}
+
+.attendance .v36-asr-hatched {
+    background: repeating-linear-gradient(135deg, transparent, transparent 5px, color-mix(in srgb, var(--muted) 10%, transparent) 5px, color-mix(in srgb, var(--muted) 10%, transparent) 7px), var(--panel-soft) !important;
+}
+
+.attendance .v36-uncertain-pair {
+    background: repeating-linear-gradient(135deg, transparent, transparent 5px, color-mix(in srgb, var(--muted) 10%, transparent) 5px, color-mix(in srgb, var(--muted) 10%, transparent) 7px), var(--panel-soft) !important;
+    padding: 10px;
+    border-radius: 7px;
+    border: 1px dashed var(--muted);
+}
+
+.attendance .v36-asr-hatched .asr-recognized {
+    opacity: .65;
+}
+
+.attendance .v36-uncertain-pair small {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 6px;
+}
+
+@media (max-width:1450px) {
+
+    .attendance .v31-periods {
+        margin-bottom: 14px;
+    }
+
+}
+
+@media (max-width:650px) {
+
+    .attendance .v31-periods button {
+        padding: 7px 8px;
+        font-size: 10px;
+    }
+
+    .attendance .v31-modalbody {
+        padding: 17px;
+    }
+
+    .attendance .v31-periods span {
+        display: block;
+        margin: 5px 0 0;
+    }
+
+    .attendance .v36-sort {
+        min-height: 38px;
+    }
+}
+
+@media print {
+
+    .attendance .v31-periods {
+        display: none;
+    }
+
+    .attendance .v31-filters {
+        display: none;
+    }
+
+    .attendance .v31-panel {
+        break-inside: avoid;
+    }
+}
+
+@media (max-width:1699px) {
+
+    .attendance .v31-periods {
+        margin-bottom: 17px;
+    }
+}
+
+@media (max-width:700px) {
+
+    .attendance .v31-modalbody {
+        padding: 19px;
+    }
+}
+
+@media (max-width:1250px) {
+
+    .attendance .v35-person-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width:760px) {
+
+    .attendance .v35-person-list {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width:520px) {
+
+    .attendance .v35-period-ring {
+        padding: 14px;
+    }
+
+    .attendance .v35-timeline button {
+        min-width: 76px;
+        flex-basis: 76px;
+    }
+}

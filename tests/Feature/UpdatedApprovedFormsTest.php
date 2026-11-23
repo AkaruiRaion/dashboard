@@ -76,10 +76,11 @@ class UpdatedApprovedFormsTest extends TestCase
         $this->assertDatabaseCount('entry_quality_defects', 2);
         $this->assertDatabaseCount('entry_acceptance_stoppages', 2);
         $this->assertDatabaseCount('entry_quality_measures', 2);
-        $this->get(app(QualityStatisticsPage::class)->statisticsUrl(['period' => 'day', 'date' => '2026-10-07']))
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')
+            ->get(app(QualityStatisticsPage::class)->statisticsUrl(['period' => 'day', 'date' => '2026-10-07']))
             ->assertOk()->assertSee('Литейное производство')->assertSee('Кузнечное производство');
         $rows['measures'][1]['nomen_division_id'] = $first->id;
-        $this->postJson(route('moonshine.data-entry.save', $assignment), [...$input, 'rows' => $rows, 'version' => 1])
+        $this->actingAs($user, 'moonshine')->postJson(route('moonshine.data-entry.save', $assignment), [...$input, 'rows' => $rows, 'version' => 1])
             ->assertUnprocessable()->assertJsonValidationErrors('rows.measures.1.nomen_division_id');
         $this->assertDatabaseHas('entry_quality_measures', ['nomen_division_id' => $second->id, 'unfulfilled' => 3]);
     }

@@ -1,9 +1,31 @@
 <?php
 
 declare(strict_types=1);
+use App\Models\DataEntry\QualityActLink;
+use App\Models\DataEntry\SafetyEvent;
+use App\Models\DataEntry\SszFactEntry;
+use App\Models\DataEntry\SszPlanEntry;
+use App\MoonShine\Resources\DataEntry\QualityActLinkResource;
+use App\MoonShine\Resources\DataEntry\SafetyEventsResource;
+use App\MoonShine\Resources\DataEntry\SszFactResource;
+use App\MoonShine\Resources\DataEntry\SszPlanResource;
+
+$sszCategories = [
+    'manufacture' => 'Изготовление', 'new_parts' => 'Нов. детали — НК-16-18СТ', 'repair' => 'Рем. ПП — НК-16-18СТ',
+    'nk38' => 'НК-38СТ', 'fan' => 'Вентилятор', 'nk86' => 'НК-86', 'otp_make' => 'О.Т.П. — Изгот.', 'otp_delivery' => 'О.Т.П. — Сдача',
+];
+$sszDetailFields = array_map(static fn (string $label): array => ['label' => $label, 'type' => 'decimal', 'scale' => 4, 'required' => false], $sszCategories);
+$sszDetailFields += [
+    'correction' => ['label' => 'Корректировка', 'type' => 'decimal', 'min' => -1000000000, 'scale' => 4, 'required' => false],
+    'correction_reason' => ['label' => 'Причина корректировки', 'type' => 'textarea', 'required' => false],
+    'deviation' => ['label' => 'Отклонение от ССЗ', 'type' => 'textarea', 'required' => false],
+    'oun' => ['label' => 'ОУН', 'type' => 'textarea', 'required' => false],
+];
 
 return [
     'timezone' => env('DATA_ENTRY_TIMEZONE', 'Europe/Moscow'),
+    'launch_date' => env('REPORTING_LAUNCH_DATE'),
+    'ssz_categories' => $sszCategories,
     'forms' => [
         'attendance_daily' => [
             'number' => '01',
@@ -15,11 +37,17 @@ return [
             'fields' => [
                 'plan' => [
                     'label' => 'Плановая численность',
+                    'min' => 1,
                     'type' => 'number',
                     'required' => true,
                 ],
                 'actual' => [
                     'label' => 'Фактическая численность',
+                    'type' => 'number',
+                    'required' => true,
+                ],
+                'absent' => [
+                    'label' => 'Отсутствуют',
                     'type' => 'number',
                     'required' => true,
                 ],
@@ -32,6 +60,20 @@ return [
             'tables' => [],
             'model' => 'App\\Models\\DataEntry\\AttendanceEntry',
             'table' => 'entry_attendance',
+        ],
+        'ssz_plan' => [
+            'number' => 'ССЗ.П', 'title' => 'ССЗ · план ПДО', 'group' => 'Производство', 'period' => 'day',
+            'description' => 'Укажите общий план и применимые категории для каждого цеха за отчётные сутки.',
+            'resource' => SszPlanResource::class, 'fields' => [],
+            'tables' => ['shops' => ['title' => 'План по цехам', 'model' => SszPlanEntry::class, 'table' => 'entry_ssz_plans',
+                'fields' => ['target_division_id' => ['label' => 'Цех / подразделение', 'type' => 'division', 'required' => true],
+                    'plan' => ['label' => 'План', 'type' => 'decimal', 'scale' => 4, 'min' => 0.0001, 'required' => true], ...$sszDetailFields]]],
+        ],
+        'ssz_fact' => [
+            'number' => 'ССЗ.Ф', 'title' => 'ССЗ · факт производства', 'group' => 'Производство', 'period' => 'day',
+            'description' => 'Укажите общий факт за отчётные сутки и значения по применимым категориям.',
+            'resource' => SszFactResource::class, 'model' => SszFactEntry::class, 'table' => 'entry_ssz_facts',
+            'fields' => ['fact' => ['label' => 'Факт', 'type' => 'decimal', 'scale' => 4, 'required' => true], ...$sszDetailFields], 'tables' => [],
         ],
         'production_plan' => [
             'number' => '02',
@@ -402,6 +444,17 @@ return [
                 ],
             ],
         ],
+        'quality_act_link' => [
+            'number' => '07.А', 'title' => 'Качество · ссылка на акт', 'group' => 'Качество', 'period' => 'day',
+            'resource' => QualityActLinkResource::class,
+            'fields' => [], 'tables' => [
+                'acts' => [
+                    'title' => 'Связанный акт', 'model' => QualityActLink::class,
+                    'table' => 'entry_quality_act_links', 'max_rows' => 1,
+                    'fields' => ['record_id' => ['label' => 'Строка акта', 'type' => 'quality_act', 'required' => true]],
+                ],
+            ],
+        ],
         'quality_daily' => [
             'number' => '07',
             'title' => 'Отчёт по качеству',
@@ -604,6 +657,7 @@ return [
             'title' => 'Состояние оборудования — ответственный',
             'group' => 'Оборудование',
             'description' => 'Одна строка на подразделение. Заполняйте только при изменении состояния: данные действуют с выбранной даты до следующего заполненного отчёта. Простой в форме подразделения соответствует внеплановому ремонту.',
+            'reporting_description' => 'Для каждого подразделения укажите одну строку. Простой в форме подразделения соответствует внеплановому ремонту.',
             'period' => 'state',
             'resource' => 'App\\MoonShine\\Resources\\DataEntry\\EquipmentReportResource',
             'fields' => [],
@@ -743,20 +797,34 @@ return [
             ],
         ],
 
-        'injury_free_days' => [
-            'number' => '13',
-            'title' => 'Дни с последней травмы',
+        'safety_events' => [
+            'number' => '14',
+            'title' => 'Журнал событий безопасности',
             'group' => 'Охрана труда',
-            'description' => 'Общий показатель предприятия. Введите количество дней на выбранную отчётную дату. Далее оно увеличивается автоматически. При новой травме сохраните 0 на дату происшествия. На главной используются последние завершённые данные; при одинаковой дате — последнее изменение.',
-            'period' => 'state',
-            'resource' => 'App\MoonShine\Resources\DataEntry\InjuryFreeDaysResource',
-            'model' => 'App\Models\DataEntry\InjuryFreeEntry',
-            'table' => 'entry_injury_free_days',
-            'fields' => [
-                'days' => ['label' => 'Дней с последней травмы на отчётную дату', 'type' => 'number', 'required' => true],
+            'description' => 'Вносите события своего подразделения. Чтобы дополнить ранее опубликованное событие актом, укажите тот же номер и заполните актуальную карточку целиком.',
+            'period' => 'day',
+            'resource' => SafetyEventsResource::class,
+            'fields' => [],
+            'tables' => [
+                'events' => [
+                    'title' => 'События безопасности',
+                    'table' => 'entry_safety_events',
+                    'model' => SafetyEvent::class,
+                    'fields' => [
+                        'event_number' => ['label' => 'Номер события в журнале подразделения', 'type' => 'text', 'required' => true],
+                        'event_date' => ['label' => 'Дата происшествия', 'type' => 'date', 'required' => true],
+                        'description' => ['label' => 'Обстоятельства', 'type' => 'textarea', 'required' => true],
+                        'severity' => ['label' => 'Вид / тяжесть', 'type' => 'text', 'required' => false],
+                        'equipment' => ['label' => 'Оборудование', 'type' => 'text', 'required' => false],
+                        'causes' => ['label' => 'Причины из акта (по одной в строке)', 'type' => 'textarea', 'required' => false],
+                        'measures' => ['label' => 'Мероприятия из акта (по одному в строке, срок после знака |)', 'type' => 'textarea', 'required' => false],
+                        'document_number' => ['label' => 'Номер акта', 'type' => 'text', 'required' => false],
+                        'document_date' => ['label' => 'Дата акта', 'type' => 'date', 'required' => false],
+                        'document_form' => ['label' => 'Форма акта', 'type' => 'text', 'required' => false],
+                        'source_label' => ['label' => 'Источник', 'type' => 'text', 'required' => false],
+                    ],
+                ],
             ],
-            'tables' => [],
         ],
-
     ],
 ];

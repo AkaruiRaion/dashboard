@@ -10,6 +10,10 @@ use App\Models\MoonshineUser;
 use App\MoonShine\StatisticsFilters;
 use App\Services\DataEntry\DataEntryFormRenderer;
 use App\Services\DataEntry\DataEntryService;
+use App\Services\DataEntry\ReportingCalendar;
+use App\Services\DataEntry\ReportWindowLock;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use MoonShine\Contracts\UI\ComponentContract;
 use MoonShine\Laravel\Pages\Page;
 use MoonShine\Support\Enums\FormMethod;
@@ -27,6 +31,7 @@ use MoonShine\UI\Fields\Date;
 use MoonShine\UI\Fields\Hidden;
 use MoonShine\UI\Fields\Number;
 use MoonShine\UI\Fields\Select;
+use MoonShine\UI\Fields\Switcher;
 use MoonShine\UI\Fields\Text;
 
 class DataEntryPage extends Page
@@ -74,6 +79,19 @@ class DataEntryPage extends Page
         if ($user->isSuperUser()) {
             $tabs[] = Tab::make('Контроль заполнения', [$this->control($context)])->setId('control');
             $tabs[] = Tab::make('Назначение форм', [$this->assignments($context)])->setId('assignments');
+            $tabs[] = Tab::make('Дашборд', [
+                ...collect(['safety' => 'Безопасность', 'attendance' => 'Явка', 'ssz' => 'ССЗ', 'quality' => 'Качество'])->map(fn (string $label, string $section) => FormBuilder::make(route('moonshine.dashboard.grants'))->name('grants-'.$section)
+                    ->fields([
+                        Hidden::make('_method')->setValue('PUT'),
+                        Hidden::make('division_id')->setValue($context['division']->id),
+                        Hidden::make('section')->setValue($section),
+                        Switcher::make('Просмотр раздела «'.$label.'»', $section),
+                    ])->fill([$section => DB::table('dashboard_section_grants')->where([
+                        'division_id' => $context['division']->id, 'section' => $section,
+                    ])->exists()])->submit('Сохранить доступ')
+                )->values()->all(),
+                ActionButton::make('Календарь предприятия', app(EnterpriseCalendarPage::class)->getUrl()),
+            ])->setId('dashboard-settings');
         }
 
         $messages = [];
@@ -139,10 +157,33 @@ class DataEntryPage extends Page
         }
 
         $renderer = app(DataEntryFormRenderer::class);
-
-        return $context['assignments']->map(
-            fn (DataEntryAssignment $assignment): Box => $renderer->render($assignment, $context['reports']->get($assignment->id), $context['date']),
+        $window = [];
+        if (config('data_entry.launch_date')) {
+            $cutoff = app(ReportingCalendar::class)->cutoff($context['date']);
+            $now = CarbonImmutable::now(ReportingCalendar::ZONE);
+            if (! $cutoff || $now->gte($cutoff) || $context['date'] > $now->toDateString()) {
+                return [Alert::make(type: 'info')->content('Ввод за выбранные отчётные сутки закрыт. Сохранённые формы доступны в журнале.')];
+            }
+            $window['report_window'] = app(ReportWindowLock::class)->prepare($context['division']->id, $context['date'], $cutoff);
+        }
+        $forms = $context['assignments']->map(
+            fn (DataEntryAssignment $assignment): Box => $renderer->render($assignment, $context['reports']->get($assignment->id), $context['date'], $window),
         )->all();
+        if (config('data_entry.launch_date')) {
+            $fields = [
+                Hidden::make('division_id')->setValue($context['division']->id),
+                Hidden::make('report_date')->setValue($context['date']),
+            ];
+            foreach ($context['reports'] as $id => $report) {
+                $fields[] = Hidden::make('forms.'.$id)->setValue($report->id.':'.$report->version);
+            }
+            $forms[] = Box::make('Дневной отчёт', [
+                FormBuilder::make(route('moonshine.data-entry.publish', $window))->name('publish-daily-report')
+                    ->fields($fields)->submit('Подтвердить все формы и завершить отчёт'),
+            ]);
+        }
+
+        return $forms;
     }
 
     /** @param array<string, mixed> $context */

@@ -7,6 +7,7 @@ namespace App\Models;
 use Database\Factories\MoonshineUserFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use MoonShine\Laravel\Models\MoonshineUser as BaseMoonshineUser;
 
@@ -54,6 +55,17 @@ class MoonshineUser extends BaseMoonshineUser
     protected static function newFactory(): Factory
     {
         return MoonshineUserFactory::new();
+    }
+
+    public function canViewAttendance(): bool
+    {
+        return $this->canViewSection('attendance');
+    }
+
+    public function canViewSection(string $section): bool
+    {
+        return $this->isSuperUser() || DB::table('dashboard_section_grants')
+            ->where(['division_id' => $this->division_id, 'section' => $section])->exists();
     }
 
     public function isLdap(): bool

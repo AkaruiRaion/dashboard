@@ -52,10 +52,10 @@
             </div>
             <p class="home-caption">
                 @if($injury['days'] === null)
-                    Показатель ещё не заполнен. Внесите данные в форму «Дни с последней травмы».
+                    На выбранную дату в журнале нет опубликованных происшествий.
                 @else
-                    На {{ \Carbon\CarbonImmutable::parse($injury['date'])->format('d.m.Y') }} · увеличивается автоматически<br>
-                    Последние данные: {{ \Carbon\CarbonImmutable::parse($injury['reported_at'])->format('d.m.Y') }}
+                    На {{ \Carbon\CarbonImmutable::parse($filters['to'])->format('d.m.Y') }}<br>
+                    Последнее происшествие · {{ \Carbon\CarbonImmutable::parse($injury['lastDate'])->format('d.m.Y') }}
                 @endif
             </p>
         </div>
