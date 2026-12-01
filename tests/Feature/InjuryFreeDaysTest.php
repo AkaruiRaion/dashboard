@@ -8,7 +8,6 @@ use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Inertia\Testing\AssertableInertia as Page;
-use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use Tests\TestCase;
 
 class InjuryFreeDaysTest extends TestCase
@@ -37,9 +36,8 @@ class InjuryFreeDaysTest extends TestCase
         $this->actingAs($admin, 'moonshine')->putJson(route('moonshine.data-entry.assignments'), [
             'division_id' => $assignment->division_id, 'forms' => ['injury_free_days'],
         ])->assertUnprocessable()->assertJsonValidationErrors('forms.0');
-        $user = MoonshineUser::factory()->create(['division_id' => $assignment->division_id,
-            'moonshine_user_role_id' => MoonshineUserRoleFactory::new()->create()->id]);
-        $this->actingAs($user, 'moonshine')->get('/')->assertInertia(fn (Page $p) => $p->where('entryUrl', null));
+        $user = MoonshineUser::factory()->moderator()->create(['division_id' => $assignment->division_id]);
+        $this->actingAs($user, 'moonshine')->get('/')->assertInertia(fn (Page $p) => $p->where('entryUrl', app(DataEntryPage::class)->entryUrl()));
         $this->get(app(DataEntryPage::class)->entryUrl())->assertOk()->assertDontSee('Дни с последней травмы');
         $this->postJson(route('moonshine.data-entry.save', $assignment), ['report_date' => '2026-11-10',
             'values' => ['days' => 1], 'version' => 0, 'intent' => 'completed', 'payload_complete' => 1])->assertNotFound();

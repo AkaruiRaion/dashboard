@@ -18,6 +18,43 @@ class QualityDashboardTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
+    public function test_november_archive_extends_the_register_without_replacing_earlier_source_rows(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-30 12:00 Europe/Moscow'));
+        $this->withoutVite()->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->get(route('dashboard.quality', ['from' => '2026-01-01', 'to' => '2026-11-30']))
+            ->assertInertia(fn (Page $p) => $p->where('quality.count', 32)->where('quality.quantity', 91)
+                ->where('quality.lastDate', '2026-11-11')->has('quality.rows', 32)->has('causes', 5));
+        $this->get(route('dashboard.quality', ['from' => '2026-11-01', 'to' => '2026-11-30']))
+            ->assertInertia(fn (Page $p) => $p->where('quality.count', 9)->where('quality.quantity', 9)
+                ->where('quality.rows.0.source_file', 'Сводка по актам на брак за 2026г(1).xls')
+                ->where('quality.rows.0.sheet', 'P')->where('quality.rows.0.source_row', 3)
+                ->where('quality.rows.0.act_number', '215')->missing('quality.rows.0.source_key'));
+        $id = DB::table('quality_act_records')->where('source_key', 'quality:nov2026:2026-11-11:11')->value('id');
+        $this->getJson(route('dashboard.quality.record', $id))->assertOk()
+            ->assertJsonPath('act_number', '221')->assertJsonPath('source_row', 11)
+            ->assertJsonPath('culprit', '299')->assertJsonPath('deviation_code', '03')->assertJsonPath('operation', '0')
+            ->assertJsonPath('source_file', 'Сводка по актам на брак за 2026г(1).xls')->assertJsonMissingPath('source_key');
+    }
+
+    public function test_cause_exclusion_normalizes_case_commas_and_spaces_and_combines_with_other_filters(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-11-30 12:00 Europe/Moscow'));
+        $this->withoutVite()->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $period = ['from' => '2026-01-01', 'to' => '2026-11-30'];
+        $excluded = 'ОСВОЕНИЕ  НОВЫХ ИЗДЕЛИЙ ,  НОВЫХ ПРОЦЕССОВ';
+        $url = fn (array $filters = []): string => route('dashboard.quality', [...$period, 'excludedCause' => $excluded, ...$filters]);
+        $this->get($url())->assertInertia(fn (Page $p) => $p->where('quality.count', 18)->where('quality.quantity', 64)
+            ->where('excludedCause', $excluded)->has('quality.rows', 18)->has('causes', 5)->has('units', 6));
+        $this->get($url(['unit' => 'Цех 17']))->assertInertia(fn (Page $p) => $p->has('quality.rows', 0)
+            ->where('quality.count', null)->where('quality.quantity', null));
+        $this->get($url(['unit' => 'Цех 18', 'search' => 'СКОРСА']))->assertInertia(fn (Page $p) => $p
+            ->where('quality.count', 5)->where('quality.quantity', 5));
+        $this->get($url(['excludedCause' => null]))->assertInertia(fn (Page $p) => $p->where('quality.count', 32));
+        $this->get($url(['excludedCause' => ['invalid']]))->assertSessionHasErrors('excludedCause');
+        $this->get($url(['excludedCause' => str_repeat('а', 5001)]))->assertSessionHasErrors('excludedCause');
+    }
+
     public function test_archive_matches_the_register_and_preserves_codes_repeated_numbers_and_empty_selections(): void
     {
         $this->withoutVite()->actingAs(MoonshineUser::factory()->create(), 'moonshine');
@@ -60,12 +97,12 @@ class QualityDashboardTest extends TestCase
         $this->actingAs($viewer, 'moonshine')->get($url)->assertRedirect(route('dashboard.overview'));
         $this->getJson($detail)->assertForbidden();
         $this->get('/')->assertInertia(fn (Page $p) => $p->where('qualityUrl', null)->where('qualityCount', null));
-        $this->get(route('dashboard.ssz'))->assertInertia(fn (Page $p) => $p->where('qualityCount', null)->where('qualityUrl', null));
+        $this->get(route('dashboard.ssz'))->assertInertia(fn (Page $p) => $p->missing('qualityCount')->where('qualityUrl', null));
         $this->put(route('moonshine.dashboard.grants'), $grant)->assertForbidden();
         $this->actingAs($admin, 'moonshine')->put(route('moonshine.dashboard.grants'), $grant)->assertRedirect();
         $this->actingAs($viewer, 'moonshine')->get('/')->assertInertia(fn (Page $p) => $p->where('qualityUrl', $url)
             ->where('qualityCount', 1)->where('qualityDate', '2026-10-02'));
-        $this->get(route('dashboard.ssz'))->assertInertia(fn (Page $p) => $p->where('qualityCount', 1));
+        $this->get(route('dashboard.ssz'))->assertInertia(fn (Page $p) => $p->where('qualityUrl', $url)->missing('qualityCount'));
         $this->get($url)->assertInertia(fn (Page $p) => $p->where('from', '2026-10-02')->where('quality.count', 1));
         $this->getJson($detail)->assertOk();
         $token = $this->getJson(route('dashboard.changes'))->assertJsonPath('quality', true)->json('token');
@@ -106,6 +143,6 @@ class QualityDashboardTest extends TestCase
         $this->getJson($detail)->assertJsonCount(1, 'mentions');
         $publish(2);
         $this->getJson($detail)->assertJsonCount(0, 'mentions');
-        $this->assertDatabaseCount('quality_act_records', 23);
+        $this->assertDatabaseCount('quality_act_records', 32);
     }
 }

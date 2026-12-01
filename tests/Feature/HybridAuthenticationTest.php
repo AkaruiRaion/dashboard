@@ -18,7 +18,6 @@ use LdapRecord\LdapRecordException;
 use LdapRecord\Models\ActiveDirectory\User as LdapUser;
 use LdapRecord\Testing\DirectoryFake;
 use LdapRecord\Testing\LdapFake;
-use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use MoonShine\Laravel\Models\MoonshineUserRole;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -494,7 +493,7 @@ class HybridAuthenticationTest extends TestCase
 
     private function configureDefaultRole(): MoonshineUserRole
     {
-        $role = MoonshineUserRoleFactory::new()->create(['name' => 'AD users']);
+        $role = MoonshineUserRole::query()->findOrFail(MoonshineUser::ROLE_VIEWER);
         config()->set('ldap.default_moonshine_role_id', $role->id);
 
         return $role;

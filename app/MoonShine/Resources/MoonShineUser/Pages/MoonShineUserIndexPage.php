@@ -36,7 +36,7 @@ final class MoonShineUserIndexPage extends IndexPage
             ID::make()->sortable(),
 
             BelongsTo::make(
-                __('moonshine::ui.resource.role'),
+                'Роль',
                 'moonshineUserRole',
                 formatted: static fn (MoonshineUserRole $model) => $model->name,
                 resource: MoonShineUserRoleResource::class,
@@ -72,7 +72,7 @@ final class MoonShineUserIndexPage extends IndexPage
     {
         return [
             BelongsTo::make(
-                __('moonshine::ui.resource.role'),
+                'Роль',
                 'moonshineUserRole',
                 formatted: static fn (MoonshineUserRole $model) => $model->name,
                 resource: MoonShineUserRoleResource::class,

@@ -35,12 +35,40 @@ class QualityQuery
         return $this->periodQuery($from, $to, $unit)->count() ?: null;
     }
 
-    /** @return array{rows:Collection,count:?int,quantity:?int} */
-    public function period(?string $from, ?string $to, ?string $unit, ?string $search): array
+    /** @return array{count:?int,days:Collection<int,object>} */
+    public function overview(?string $from, ?string $to): array
+    {
+        $days = $this->periodQuery($from, $to, null)->selectRaw('act_date as date, COUNT(*) as count')
+            ->groupBy('act_date')->orderBy('act_date')->get();
+
+        return ['count' => $days->isEmpty() ? null : (int) $days->sum('count'), 'days' => $days];
+    }
+
+    private function causeLabel(string $cause): string
+    {
+        return trim(preg_replace('/\s+/u', ' ', preg_replace('/\s*,\s*/u', ', ', $cause)));
+    }
+
+    /** @return Collection<int,string> */
+    public function causes(): Collection
+    {
+        return DB::table('quality_act_records')->whereNotNull('cause')->distinct()->pluck('cause')
+            ->map(fn (string $cause): string => $this->causeLabel($cause))
+            ->filter(fn (string $cause): bool => $cause !== '')
+            ->unique(fn (string $cause): string => mb_strtolower($cause))->values();
+    }
+
+    /** @return array{rows:Collection,count:?int,quantity:?int,lastDate:?string} */
+    public function period(?string $from, ?string $to, ?string $unit, ?string $search, ?string $excludedCause = null): array
     {
         $rows = $this->periodQuery($from, $to, $unit)->orderBy('act_date')->orderBy('id')->get([
             'id', 'act_date', 'act_number', 'unit', 'culprit', 'part', 'part_name', 'product', 'quantity', 'deviation_code', 'cause', 'operation',
+            'source_file', 'sheet', 'source_row',
         ]);
+        if (filled($excludedCause)) {
+            $excluded = mb_strtolower($this->causeLabel($excludedCause));
+            $rows = $rows->reject(fn (object $row): bool => mb_strtolower($this->causeLabel($row->cause ?? '')) === $excluded)->values();
+        }
         if (filled($search)) {
             $rows = $rows->filter(fn (object $row): bool => mb_stripos(implode(' ', [
                 $row->part, $row->part_name, $row->product, $row->act_number, $row->cause,
@@ -53,12 +81,14 @@ class QualityQuery
         return [
             'rows' => $rows, 'count' => $rows->count() ?: null,
             'quantity' => $rows->isNotEmpty() && ! $rows->contains('quantity', '===', null) ? $rows->sum('quantity') : null,
+            'lastDate' => DB::table('quality_act_records')->max('act_date'),
         ];
     }
 
     public function record(int $id): array
     {
         $row = DB::table('quality_act_records')->where('id', $id)->firstOrFail();
+        unset($row->source_key);
         $current = DB::table('daily_report_versions')->groupBy('daily_report_id')->selectRaw('MAX(id) as id');
         $mentions = DB::table('entry_quality_act_links as link')
             ->join('published_report_forms as p', 'p.form_version_id', '=', 'link.form_version_id')

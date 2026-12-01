@@ -20,10 +20,11 @@ const markers = computed(() => {
 </script>
 <template>
     <svg class="safety-timeline" viewBox="0 0 300 78" role="group" aria-label="События безопасности за выбранный период">
-        <line x1="13" y1="30" x2="287" y2="30" stroke="var(--green)" stroke-width="7" stroke-linecap="round"/>
+        <line x1="13" y1="30" x2="287" y2="30" stroke="var(--green)" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/>
         <circle v-for="x in [13, 287]" :key="x" :cx="x" cy="30" r="4" fill="var(--green)"/>
         <g v-for="marker in markers" :key="marker.date" tabindex="0" role="button" :aria-label="marker.label" :data-tip="marker.label"
            @click="$emit('select', marker.events)" @keydown.enter.prevent="$emit('select', marker.events)" @keydown.space.prevent="$emit('select', marker.events)">
+            <title>{{ marker.label }}</title>
             <circle :cx="marker.x" cy="30" r="10" fill="transparent"/>
             <circle :cx="marker.x" cy="30" r="8" fill="#cf524b" stroke="var(--panel)" stroke-width="3"/>
         </g>

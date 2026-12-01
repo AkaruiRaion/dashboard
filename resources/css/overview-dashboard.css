@@ -1,0 +1,90 @@
+.dashboard:not(.dark) :is(.operational-state, .overview-filters) {
+    --muted: #465e76;
+    --line: #b8cadb;
+}
+.overview-filter-error { color: var(--red, #c34040); margin: 0 0 14px; }
+.overview-filters .v31-range { flex-wrap: wrap; }
+
+.operational-state .overview-section-label {
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: .3px;
+    color: var(--muted);
+    margin: 0 0 16px;
+}
+
+.overview-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
+.overview-card {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    position: relative;
+    min-width: 0;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    padding: 22px 19px 17px;
+    box-shadow: 0 4px 18px #142e4510;
+    overflow: hidden;
+    transition: box-shadow .2s, transform .2s, border-color .2s;
+}
+.overview-card[role=link] { cursor: pointer; }
+.overview-card::before { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: var(--category); }
+.overview-card[role=link]:is(:hover, :focus-visible) { border-color: var(--focus-ring); box-shadow: 0 8px 25px #142e451b; transform: translateY(-2px); }
+.overview-card > header { display: flex; gap: 12px; align-items: center; min-height: 58px; }
+.overview-card-title { min-width: 0; flex: 1; }
+.overview-card-title small { display: block; margin-bottom: 3px; font-size: 10px; letter-spacing: 1px; color: var(--muted); }
+.overview-card-title h3 { margin: 0; font-size: 20px; font-weight: 850; line-height: 1.23; letter-spacing: -.2px; }
+.overview-icon { color: var(--category); background: var(--category-soft); width: 56px; height: 56px; border-radius: 14px; display: flex; align-items: center; justify-content: center; flex: 0 0 56px; }
+.overview-icon svg { width: 36px; height: 36px; }
+.overview-arrow { font-size: 18px; color: var(--muted); }
+.overview-card.unavailable .overview-arrow { opacity: .35; }
+.overview-visual { display: grid; align-content: center; justify-items: center; padding: 14px 0 16px; gap: 8px; min-width: 0; width: 100%; }
+.overview-card:is(.category-people, .category-ssz) > .overview-visual { align-content: start; }
+.overview-number { align-self: start; font-size: 48px; font-weight: 650; line-height: 1.1; letter-spacing: -1.8px; margin-top: 1px; }
+.overview-number small { display: block; font-size: 13px; font-weight: 400; line-height: 1.4; letter-spacing: 0; color: var(--muted); margin-top: 6px; }
+.overview-card footer { display: flex; gap: 8px; align-items: start; border-top: 1px solid var(--line); padding-top: 12px; font-size: 12px; color: var(--muted); line-height: 1.5; min-height: 31px; }
+.overview-ring-details { display: grid; gap: 5px; justify-items: center; text-align: center; color: var(--muted); font-size: 14px; line-height: 1.45; margin-top: 6px; }
+.overview-ring-details b { font-size: 15px; color: var(--ink); font-weight: 600; }
+.overview-card .v33-ring { width: 175px; height: 175px; }
+.overview-card .v33-ring .ring-number { font-size: 30px; }
+.overview-card .safety-timeline { width: 100%; height: 110px; margin-top: 10px; }
+.overview-card .safety-timeline text { font-size: 12px; }
+.overview-empty { font-size: 14px; font-weight: 650; line-height: 1.45; color: var(--ink); text-align: center; }
+.overview-unavailable { font-size: 14px; color: var(--muted); text-align: center; }
+.overview-history { width: 100%; min-width: 0; display: grid; gap: 5px; border-top: 1px dashed var(--line); padding-top: 9px; font-size: 12px; }
+.overview-history > b { font-size: 12px; font-weight: 700; }
+.overview-history a { color: inherit; }
+.overview-history-chart { width: 100%; height: 65px; margin-top: 22px; overflow: visible; }
+.overview-history-chart text { font: 16px system-ui; fill: var(--muted); }
+.overview-quality-chart { display: block; width: 100%; height: 120px; margin-top: 10px; overflow: visible; }
+.overview-quality-chart text { font: 16px system-ui; fill: var(--muted); }
+.overview-ghost { width: 100%; height: 95px; display: flex; align-items: end; justify-content: space-evenly; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--line); opacity: .5; }
+.overview-ghost i { width: 14%; background: var(--panel-soft); border: 1px dashed var(--line); border-radius: 5px 5px 0 0; }
+.overview-ghost i:nth-child(1) { height: 30%; }.overview-ghost i:nth-child(2) { height: 65%; }.overview-ghost i:nth-child(3) { height: 48%; }.overview-ghost i:nth-child(4) { height: 80%; }
+.overview-card.category-safety { --category: #28916d; --category-soft: #28916d13; }
+.overview-card.category-people { --category: #3a9ccc; --category-soft: #3a9ccc13; }
+.overview-card.category-ssz { --category: #337db6; --category-soft: #337db613; }
+.overview-card.category-emergency { --category: #c28635; --category-soft: #c2863513; }
+.overview-card.category-quality { --category: #8c6db8; --category-soft: #8c6db813; }
+.overview-card.category-reports { --category: #329c9a; --category-soft: #329c9a13; }
+@media(min-width:1700px) {
+    .overview-card-title h3 { font-size: 26px; }
+    .overview-icon { width: 62px; height: 62px; flex-basis: 62px; }
+    .overview-icon svg { width: 40px; height: 40px; }
+}
+@media(max-width:1799px) {
+    .overview-cards { gap: 20px; }
+    .overview-card { padding: 23px 24px 18px; }
+    .overview-visual { padding: 15px 0 17px; }
+    .overview-number { font-size: 53px; }
+    .overview-number small { font-size: 14px; }
+    .overview-card footer { font-size: 12.5px; }
+    .overview-ring-details b { font-size: 16px; }
+    .overview-card .safety-timeline { height: 125px; margin-top: 9px; }
+    .overview-quality-chart { height: 135px; margin-top: 11px; }
+}
+@media(max-width:760px) { .overview-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media(max-width:700px) { .overview-card { padding: 22px; }.overview-quality-chart { height: 140px; } }
+@media(max-width:650px) { .overview-card-title h3 { font-size: 17px; } }
+@media(max-width:520px) { .overview-cards { grid-template-columns: 1fr; } }
+@media(prefers-reduced-motion:reduce) { .overview-card { transition: none; } }

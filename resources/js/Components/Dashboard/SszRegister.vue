@@ -29,7 +29,7 @@ const rows = computed(() => {
         <th v-for="[k,label] in cols" :key="k" :aria-sort="k===key ? descending ? 'descending':'ascending' : 'none'"><button class="v36-sort" @click="change(k)">{{ label }} {{ k===key ? descending ? '▼':'▲':'↕' }}</button></th>
     </tr></thead><tbody><tr v-for="r in rows" :key="r.id" @click="emit('select',r)">
         <td><button class="source-link" @click.stop="emit('select',r)">{{ dateLabel(r.date) }}</button></td><td :title="unitNames?.[r.unit] || r.unit">{{ r.sourceUnit }}</td>
-        <td>{{ count(r.plan) }}</td><td>{{ count(r.fact) }}</td><td><span class="mini-ring" :style="{'--ratio':Math.min(100,r.plan > 0 ? r.fact/r.plan*100 : 0)+'%','--color':ratioColor(r.fact,r.plan)}"/>{{ percent(r.fact,r.plan) }}</td><td>{{ r.note || '—' }}</td><td>{{ r.sheet }}<template v-if="r.row"> · стр. {{ r.row }}</template></td>
+        <td>{{ count(r.plan) }}</td><td>{{ count(r.fact) }}</td><td><span class="mini-ring" :style="{'--ratio':Math.min(100,r.plan > 0 ? r.fact/r.plan*100 : 0)+'%','--color':ratioColor(r.fact,r.plan)}"/>{{ percent(r.fact,r.plan) }}</td><td>{{ r.note || r.correctionReason || '—' }}</td><td>{{ r.sheet }}<template v-if="r.row"> · стр. {{ r.row }}</template></td>
     </tr></tbody></table></div>
     <p v-else class="empty-selection">В этом отборе нет первичных строк.</p>
     <p v-if="limit && props.rows.length > limit" class="empty-selection">Показано {{ limit }} из {{ count(props.rows.length) }} строк</p>

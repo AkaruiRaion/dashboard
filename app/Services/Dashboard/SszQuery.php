@@ -12,14 +12,30 @@ class SszQuery
 {
     public function __construct(private readonly PublishedSsz $published) {}
 
+    private function archiveMetadata(): array
+    {
+        $metadata = DB::table('ssz_archives')->whereIn('id', ['v3.6', 'v3.21'])->orderByRaw("case when id = 'v3.21' then 0 else 1 end")->value('metadata');
+
+        return $metadata ? json_decode($metadata, true, flags: JSON_THROW_ON_ERROR) : ['units' => [], 'categories' => [], 'fans' => null];
+    }
+
+    private function unitName(string $name, array $units): string
+    {
+        $short = Division::dashboardName($name);
+        if (isset($units[$short])) {
+            return $short;
+        }
+        $section = preg_replace('/^Цех /u', 'Участок ', $short);
+
+        return isset($units[$section]) ? $section : (array_search($name, $units, true) ?: $short);
+    }
+
     /** @return array{units:array,categories:array,fans:?array} */
     public function metadata(): array
     {
-        $metadata = DB::table('ssz_archives')->where('id', 'v3.6')->value('metadata');
-
-        $result = $metadata ? json_decode($metadata, true, flags: JSON_THROW_ON_ERROR) : ['units' => [], 'categories' => [], 'fans' => null];
+        $result = $this->archiveMetadata();
         foreach (DB::table('divisions')->orderBy('name')->pluck('name') as $name) {
-            $result['units'][Division::dashboardName($name)] ??= $name;
+            $result['units'][$this->unitName($name, $result['units'])] ??= $name;
         }
         $result['categories'] = array_values(array_unique([...array_values(config('data_entry.ssz_categories')), ...$result['categories']]));
 
@@ -32,7 +48,7 @@ class SszQuery
         $records = collect();
         $summaries = [];
         if ($from && $to) {
-            $source = DB::table('ssz_rows')->whereBetween('report_date', [$from, $to])
+            $source = DB::table('ssz_rows')->where('superseded', false)->whereBetween('report_date', [$from, $to])
                 ->when($unit, fn ($query) => $query->where('canonical_unit', $unit))
                 ->orderBy('report_date')->orderBy('row_number')->get();
             foreach ($source as $record) {
@@ -49,8 +65,10 @@ class SszQuery
                     $records->push($row);
                 }
             }
-            foreach ($this->published->rows($from, $to) as $raw) {
-                $name = Division::dashboardName($raw['unit']);
+            $published = $this->published->rows($from, $to);
+            $units = $published->isEmpty() ? [] : $this->archiveMetadata()['units'];
+            foreach ($published as $raw) {
+                $name = $this->unitName($raw['unit'], $units);
                 if ($unit === null || $name === $unit) {
                     $row = $this->project($raw, $name, $category);
                     if ($row !== null) {
@@ -81,7 +99,7 @@ class SszQuery
         $plan = $raw['plan'];
         $fact = $raw['fact'];
         if ($category !== null) {
-            $pair = collect($raw['categories'])->first(fn (array $values): bool => $values[0] === $category);
+            $pair = collect($raw['categories'] ?? [])->first(fn (array $values): bool => $values[0] === $category);
             if ($pair === null) {
                 return null;
             }
@@ -90,7 +108,7 @@ class SszQuery
 
         return ['id' => $raw['id'], 'date' => $raw['date'], 'unit' => $unit, 'sourceUnit' => $raw['unit'],
             'plan' => is_numeric($plan) ? (float) $plan : null, 'fact' => is_numeric($fact) ? (float) $fact : null,
-            'note' => $raw['note'] ?: $raw['correctionReason'], 'sheet' => $raw['sheet'], 'row' => $raw['row']];
+            'categories' => $raw['categories'] ?? [], 'note' => $raw['note'], 'correctionReason' => $raw['correctionReason'], 'file' => $raw['file'] ?? null, 'sheet' => $raw['sheet'], 'row' => $raw['row']];
     }
 
     /** @return array{plan:?float,fact:?float,represented:int,invalid:int} */
@@ -104,15 +122,15 @@ class SszQuery
     }
 
     /** @return array{totals:array,history:array} */
-    public function overview(?string $date, string $today): array
+    public function overview(?string $from, ?string $to, string $today, ?array $periodTotals = null): array
     {
-        $totals = $this->period($date, $date)['totals'];
+        $totals = $periodTotals ?? $this->period($from, $to)['totals'];
         $history = [];
         if (! $totals['represented']) {
-            $dates = DB::table('ssz_rows')->where('is_total', false)->where('report_date', '<=', $date ?? $today)
+            $dates = DB::table('ssz_rows')->where('superseded', false)->where('is_total', false)->where('report_date', '<=', $to ?? $today)
                 ->where(fn ($query) => $query->whereNotNull('plan')->orWhereNotNull('fact'))
                 ->distinct()->orderByDesc('report_date')->limit(7)->pluck('report_date');
-            $dates = $dates->merge($this->published->recentDates($date ?? $today))->unique()->sortDesc()->take(7);
+            $dates = $dates->merge($this->published->recentDates($to ?? $today))->unique()->sortDesc()->take(7);
             if ($dates->isNotEmpty()) {
                 $history = $this->period($dates->last(), $dates->first())['days'];
             }

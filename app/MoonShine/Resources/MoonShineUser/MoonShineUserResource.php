@@ -32,7 +32,7 @@ class MoonShineUserResource extends ModelResource
 
     public function getTitle(): string
     {
-        return __('moonshine::ui.resource.admins_title');
+        return 'Пользователи';
     }
 
     protected function activeActions(): ListOf

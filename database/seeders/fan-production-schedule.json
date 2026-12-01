@@ -1,0 +1,79 @@
+[
+  {
+    "model": "8А-6311-00",
+    "planned_date": "2026-10-05",
+    "actual_date": "2026-10-05",
+    "plan": 5,
+    "fact": 5
+  },
+  {
+    "model": "260-6321-00",
+    "planned_date": "2026-10-08",
+    "actual_date": "2026-10-08",
+    "plan": 1,
+    "fact": 1
+  },
+  {
+    "model": "8А-6311-00",
+    "planned_date": "2026-10-09",
+    "actual_date": "2026-10-09",
+    "plan": 5,
+    "fact": 5
+  },
+  {
+    "model": "8А-6311-00",
+    "planned_date": "2026-10-20",
+    "actual_date": "2026-10-20",
+    "plan": 9,
+    "fact": 9
+  },
+  {
+    "model": "260-6321-00",
+    "planned_date": "2026-10-23",
+    "actual_date": "2026-10-23",
+    "plan": 1,
+    "fact": 1
+  },
+  {
+    "model": "294-6311-00",
+    "planned_date": "2026-10-27",
+    "actual_date": "2026-10-27",
+    "plan": 2,
+    "fact": 2
+  },
+  {
+    "model": "8А-6311-00",
+    "planned_date": "2026-11-10",
+    "actual_date": "2026-11-10",
+    "plan": 5,
+    "fact": 5
+  },
+  {
+    "model": "8А-6311-00",
+    "planned_date": "2026-11-16",
+    "actual_date": "2026-11-16",
+    "plan": 5,
+    "fact": 5
+  },
+  {
+    "model": "8А-6311-00",
+    "planned_date": "2026-11-20",
+    "actual_date": "2026-11-20",
+    "plan": 5,
+    "fact": 5
+  },
+  {
+    "model": "8А-6311-00",
+    "planned_date": "2026-11-26",
+    "actual_date": null,
+    "plan": 5,
+    "fact": null
+  },
+  {
+    "model": "8А-6311-00",
+    "planned_date": "2026-11-30",
+    "actual_date": null,
+    "plan": 3,
+    "fact": null
+  }
+]

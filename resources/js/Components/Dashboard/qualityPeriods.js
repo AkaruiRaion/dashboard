@@ -1,7 +1,7 @@
 import { dateLabel } from './attendanceNumbers.js';
 
 const dayMs = 86400000;
-const monthLabel = new Intl.DateTimeFormat('ru-RU', { month: 'short', timeZone: 'UTC' });
+const monthLabels = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'];
 const shortDate = date => dateLabel(date).slice(0, 5);
 const isoDate = time => new Date(time).toISOString().slice(0, 10);
 
@@ -25,7 +25,7 @@ export function intervals(from, to, kind, calendarWeeks = true) {
         end = Math.min(end, limit);
         const first = isoDate(start);
         const last = isoDate(end);
-        const label = kind === 'month' ? monthLabel.format(date)
+        const label = kind === 'month' ? monthLabels[date.getUTCMonth()]
             : first === last ? shortDate(first) : shortDate(first) + '–' + shortDate(last);
         result.push({ from: first, to: last, label });
         start = end + dayMs;

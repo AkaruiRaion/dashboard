@@ -2,9 +2,9 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import DashboardContent from './DashboardContent.vue';
+import DashboardHeader from './DashboardHeader.vue';
 
 const page = usePage();
-const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const dark = ref(localStorage.getItem('dashboard-theme') === 'dark');
 function toggleTheme() {
     dark.value = !dark.value;
@@ -29,7 +29,7 @@ async function refresh() {
         if (!response.ok) return;
         const state = await response.json();
         if (url !== window.location.href || visiting) return;
-        const section = { Attendance: 'attendance', Safety: 'safety', Ssz: 'ssz', Quality: 'quality' }[page.component];
+        const section = { Map: 'map', Opim: 'opim', Attendance: 'attendance', Safety: 'safety', Ssz: 'ssz', SszWorkshop: 'ssz', Quality: 'quality', Emergency: 'emergency', Equipment: 'equipment', Fans: 'fans', ServiceKpi: 'kpi', CashFlow: 'cash_flow', Finance: 'cash_flow' }[page.component];
         if (section && !state[section]) {
             window.location.replace(page.props.overviewUrl);
         } else if (state.token !== page.props.refreshToken) {
@@ -61,24 +61,7 @@ onUnmounted(() => {
 
 <template>
     <div class="dashboard" :class="{ dark }">
-        <header class="topbar">
-            <div class="brand">КМПО<small>УПРАВЛЕНЧЕСКИЙ ПУЛЬТ</small></div>
-            <nav aria-label="Основная навигация">
-                <a :href="page.props.overviewUrl" :aria-current="page.component === 'Overview' ? 'page' : undefined">Главная</a>
-                <a v-if="page.props.safetyUrl" :href="page.props.safetyUrl" :aria-current="page.component === 'Safety' ? 'page' : undefined">Безопасность</a>
-                <a v-if="page.props.attendanceUrl" :href="page.props.attendanceUrl" :aria-current="page.component === 'Attendance' ? 'page' : undefined">Явка</a>
-                <a v-if="page.props.sszUrl" :href="page.props.sszUrl" :aria-current="page.component === 'Ssz' ? 'page' : undefined">ССЗ</a>
-                <a v-if="page.props.qualityUrl" :href="page.props.qualityUrl" :aria-current="page.component === 'Quality' ? 'page' : undefined">Качество</a>
-            </nav>
-            <div class="actions">
-                <a v-if="page.props.entryUrl" class="primary" :href="page.props.entryUrl">Внести данные</a>
-                <button type="button" aria-label="Переключить тему" @click="toggleTheme">{{ dark ? '☀' : '☾' }}</button>
-                <form :action="page.props.logoutUrl" method="post">
-                    <input type="hidden" name="_token" :value="csrf"><input type="hidden" name="_method" value="DELETE">
-                    <button>Выйти</button>
-                </form>
-            </div>
-        </header>
+        <DashboardHeader :dark="dark" @toggle-theme="toggleTheme" />
         <DashboardContent><slot /></DashboardContent>
     </div>
 </template>

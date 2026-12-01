@@ -1,0 +1,54 @@
+/* Safety tables and record cards from the frozen dashboard prototype. */
+.dashboard:not(.dark) :is(.safety, .safety-dialog) {
+    --muted: #465e76;
+    --line: #b8cadb;
+    --button-bg: #f2f6fb;
+    --button-text: #20394e;
+    --button-active-bg: #d4e4f5;
+}
+
+.attendance:is(.safety, .overview-safety) .v31-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+}
+
+.attendance:is(.safety, .overview-safety) .v31-table th:has(.v36-sort) {
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.attendance:is(.safety, .overview-safety) .v36-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 2px;
+    min-height: 34px;
+    border: 0;
+    border-radius: 0;
+    color: var(--muted);
+    background: transparent;
+    font: inherit;
+    font-weight: 750;
+    white-space: nowrap;
+}
+
+.attendance:is(.safety, .overview-safety) .v36-sort.active {
+    background: var(--button-active-bg);
+    color: var(--ink);
+}
+
+.attendance:is(.safety, .overview-safety) .v36-sort:hover {
+    color: var(--blue);
+}
+
+.attendance:is(.safety, .overview-safety) .v36-sort span {
+    min-width: 14px;
+    color: var(--blue);
+}
+
+.attendance:is(.safety, .overview-safety) .v31-table tbody tr:last-child td {
+    border-bottom: 0;
+}

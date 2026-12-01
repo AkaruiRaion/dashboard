@@ -40,7 +40,7 @@ defineExpose({list,detail,close});
             <p v-if="loading" role="status">Загрузка строки…</p><p v-else-if="status" role="alert">{{ status }}</p>
             <template v-if="record">
                 <p v-if="record.source==='daily'">Дневной отчёт · {{ dateLabel(record.date) }}<br>План · {{ record.planAuthor || '—' }}<br>Факт · {{ record.factAuthor || '—' }}</p>
-                <p v-else><span class="badge">REAL</span> Лист {{ record.sheet }}, строка {{ record.row }}</p>
+                <p v-else><template v-if="record.file">{{ record.file }} · </template>Лист {{ record.sheet }}, строка {{ record.row }}</p>
                 <dl><dt>План</dt><dd>{{ show(record.plan) }}</dd><dt>Факт</dt><dd>{{ show(record.fact) }}</dd><dt>Расчёт Ф / П</dt><dd>{{ percent(record.fact,record.plan) }}</dd>
                 <template v-if="record.source==='daily'"><dt>Корректировка ПДО</dt><dd>{{ show(record.planCorrection) }}</dd><dt>Корректировка производства</dt><dd>{{ show(record.factCorrection) }}</dd></template>
                 <template v-else><dt>Процент в источнике</dt><dd>{{ show(record.sourcePercent) }}</dd><dt>Скор-но</dt><dd>{{ show(record.correction) }}</dd></template></dl>

@@ -62,9 +62,9 @@ class DailyReportClosureTest extends TestCase
         $this->assertDatabaseCount('published_report_forms', 2);
         $this->assertDatabaseCount('daily_report_requirements', 4);
         $this->assertDatabaseHas('daily_report_requirements', ['assignment_id' => $other->id, 'form_key' => 'equipment_daily_division']);
-        $this->get(route('dashboard.attendance'))->assertInertia(fn (Page $page) => $page->where('totals.plan', 20)->where('totals.actual', 16)
+        $this->get(route('dashboard.attendance', ['period' => 'today']))->assertInertia(fn (Page $page) => $page->where('totals.plan', 20)->where('totals.actual', 16)
             ->where('expected', 3)->has('reportStatuses', 2));
-        $this->get(route('dashboard.attendance', ['division' => $empty->division_id]))
+        $this->get(route('dashboard.attendance', ['period' => 'today', 'division' => $empty->division_id]))
             ->assertInertia(fn (Page $page) => $page->where('totals', null)->where('reportStatuses.0.eligible', 0)->where('reportStatuses.0.required', 1));
         $this->get('/')->assertInertia(fn (Page $page) => $page->has('reportStatuses', 2)->where('represented', 2));
     }
@@ -88,7 +88,7 @@ class DailyReportClosureTest extends TestCase
             $this->assertDatabaseHas('daily_reports', ['division_id' => $other->division_id, 'closure_status' => 'overdue']);
             $this->assertDatabaseCount('daily_report_versions', 0);
             $this->assertNotSame($token, $this->getJson(route('dashboard.changes'))->json('token'));
-            $this->get(route('dashboard.attendance', ['division' => $other->division_id]))
+            $this->get(route('dashboard.attendance', ['period' => 'today', 'division' => $other->division_id]))
                 ->assertInertia(fn (Page $page) => $page->where('totals', null)->where('division', (string) $other->division_id)->where('reportStatuses.0.status', 'overdue'));
 
             $id = $this->fromIngress($scope, $cutoff, fn (): TestResponse => $this->save($first, self::VALUES))->assertOk()->json('id');

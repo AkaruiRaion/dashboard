@@ -17,9 +17,19 @@ class MoonshineUser extends BaseMoonshineUser
 
     public const AUTH_SOURCE_LDAP = 'ldap';
 
+    public const ROLE_ADMIN = 1;
+
+    public const ROLE_MODERATOR = 2;
+
+    public const ROLE_VIEWER = 3;
+
+    public const ROLES = [self::ROLE_ADMIN => 'Администратор', self::ROLE_MODERATOR => 'Модератор', self::ROLE_VIEWER => 'Базовая'];
+
+    public const DASHBOARD_SECTIONS = ['safety' => 'Безопасность', 'attendance' => 'Явка', 'ssz' => 'ССЗ', 'emergency' => 'Аварийные задания', 'quality' => 'Качество', 'equipment' => 'Оборудование', 'fans' => 'Вентиляторы', 'cash_flow' => 'Движение денежных средств', 'kpi' => 'KPI служб', 'opim' => 'ОПиМ', 'map' => 'Карта'];
+
     protected $table = 'moonshine_users';
 
-    protected $attributes = ['auth_source' => self::AUTH_SOURCE_LOCAL];
+    protected $attributes = ['auth_source' => self::AUTH_SOURCE_LOCAL, 'moonshine_user_role_id' => self::ROLE_VIEWER];
 
     protected $fillable = [
         'login',
@@ -60,6 +70,46 @@ class MoonshineUser extends BaseMoonshineUser
     public function canViewAttendance(): bool
     {
         return $this->canViewSection('attendance');
+    }
+
+    public function canEnterEngineRegister(): bool
+    {
+        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('engine_register_entry', true)->exists());
+    }
+
+    public function canEnterFanSchedule(): bool
+    {
+        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('fan_schedule_entry', true)->exists());
+    }
+
+    public function canImportFanSchedule(): bool
+    {
+        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('fan_schedule_import', true)->exists());
+    }
+
+    public function canEnterOpim(): bool
+    {
+        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('opim_entry', true)->exists());
+    }
+
+    public function canImportOpim(): bool
+    {
+        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('opim_import', true)->exists());
+    }
+
+    public function canImportServiceKpi(): bool
+    {
+        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('service_kpi_import', true)->exists());
+    }
+
+    public function canImportCashFlow(): bool
+    {
+        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('cash_flow_import', true)->exists());
+    }
+
+    public function canAccessAdmin(): bool
+    {
+        return $this->isSuperUser() || $this->moonshine_user_role_id === self::ROLE_MODERATOR;
     }
 
     public function canViewSection(string $section): bool

@@ -19,6 +19,24 @@ class DashboardPublicationTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
+    public function test_attendance_filters_can_select_historical_dates_and_normalize_department_names(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(CarbonImmutable::parse('2026-11-30 12:00 Europe/Moscow'));
+        config(['data_entry.launch_date' => '2026-11-30']);
+        DB::table('enterprise_calendar_days')->insert(['date' => '2026-11-27', 'working' => true]);
+        $assignment = DataEntryAssignment::factory()->create();
+        $assignment->division->update(['name' => 'Цех № 18']);
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+
+        $this->get(route('dashboard.attendance'))->assertInertia(fn (Page $page) => $page
+            ->where('period', 'year')->where('from', '2026-01-01')->where('to', '2026-11-30'));
+        $this->get(route('dashboard.attendance', ['period' => 'today']))->assertInertia(fn (Page $page) => $page
+            ->where('from', '2026-11-27')->where('to', '2026-11-27')->where('totals', null));
+        $this->get(route('dashboard.attendance', ['from' => '2026-09-01', 'to' => '2026-09-30', 'division' => $assignment->division_id]))
+            ->assertInertia(fn (Page $page) => $page->where('archiveDivision', 'Цех 18')->where('from', '2026-09-01')->where('to', '2026-09-30'));
+    }
+
     public function test_only_the_completed_daily_publication_is_visible_after_draft_corrections(): void
     {
         $this->withoutVite();
@@ -113,16 +131,20 @@ class DashboardPublicationTest extends TestCase
         $this->assertDatabaseCount('selector_facts', 1046);
         $response = $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')
             ->getJson(route('dashboard.attendance.archive'))->assertOk()
-            ->assertJsonCount(9, 'meetings')->assertJsonCount(189, 'facts');
+            ->assertJsonCount(15, 'meetings')->assertJsonCount(322, 'facts');
         $facts = collect($response->json('facts'));
-        $this->assertCount(164, $facts->where('safe', true));
+        $this->assertCount(314, $facts->where('safe', true));
         $this->assertSame(['Явочная численность'], $facts->pluck('topic')->unique()->values()->all());
         $uncertain = $facts->firstWhere('fact_id', 'fact:2026-09-01:020:001');
-        $this->assertFalse($uncertain['safe']);
+        $this->assertTrue($uncertain['safe']);
+        $this->assertContains('attendance_arithmetic_conflict', $uncertain['quality_flags']);
         $this->assertNotEmpty($uncertain['source_text']);
+        $newUncertain = $facts->firstWhere('fact_id', 'fact:2026-10-27:028:001');
+        $this->assertFalse($newUncertain['safe']);
         $shop = $facts->firstWhere('report_division', 'Цех 18');
         $this->assertSame('Цех № 18 — Цех сборочный', $shop['unit_title']);
         $this->assertArrayHasKey('report_role', $shop);
+        $this->assertSame('04:22', $facts->firstWhere('fact_id', 'fact:2026-10-30:006:001')['block_timecode']);
     }
 
     public function test_attendance_presets_use_moscow_dates_and_custom_ranges_can_cross_years(): void

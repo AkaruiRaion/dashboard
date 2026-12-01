@@ -1,4 +1,4 @@
-/* Attendance components from dashboard_v3_6.html. Class names match the reference blocks. */
+/* Shared production panels and attendance controls. */
 
 .attendance h2 {
     font-weight: 660;
@@ -791,6 +791,50 @@
 .attendance .v36-asr-hatched .asr-recognized {
     opacity: .65;
 }
+
+.dashboard:not(.dark) .personnel {
+    --muted: #465e76;
+    --line: #b8cadb;
+    --button-bg: #f2f6fb;
+    --button-text: #20394e;
+    --button-active-bg: #d4e4f5;
+}
+
+.personnel .v35-overflow, .personnel .v31-table {
+    max-height: 65vh;
+    overflow: auto;
+    isolation: isolate;
+}
+
+.personnel .v36-attendance th:first-child {
+    max-width: 285px;
+}
+
+.personnel .v36-attendance tbody th {
+    top: auto;
+}
+
+.personnel .v36-attendance tbody th button {
+    text-align: left;
+    white-space: normal;
+}
+
+.personnel .v36-attendance thead th { z-index: 4; }
+.personnel .v36-attendance td { min-width: 135px; }
+.personnel { --ssz-amber-soft: transparent; }
+.personnel .v36-attendance thead th:first-child { z-index: 6; }
+.personnel .v36-attendance thead .v36-sort {
+    min-width: 0;
+    min-height: 30px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+}
+.personnel .v31-table :is(td, th):first-child { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+.personnel .v31-table thead th:first-child { z-index: 3; }
+.personnel .v35-paired { gap: 2px; }
 
 .attendance .v36-uncertain-pair small {
     display: block;

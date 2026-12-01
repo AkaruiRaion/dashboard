@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnsureAdminAccess;
 use App\Models\MoonshineUser;
 use App\MoonShine\Layouts\MoonShineLayout;
 use App\MoonShine\Pages\Dashboard;
@@ -78,6 +79,7 @@ return [
         'model' => MoonshineUser::class,
         'middleware' => [
             Authenticate::class,
+            EnsureAdminAccess::class,
         ],
         'pipelines' => [],
     ],

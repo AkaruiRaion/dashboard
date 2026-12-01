@@ -6,13 +6,17 @@ use App\Models\Division;
 use App\Models\MoonshineUser;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class MoonshineUserDivisionTest extends TestCase
 {
     use LazilyRefreshDatabase;
 
-    public function test_admin_can_create_a_local_user_with_a_division(): void
+    #[TestWith([MoonshineUser::ROLE_ADMIN])]
+    #[TestWith([MoonshineUser::ROLE_MODERATOR])]
+    #[TestWith([MoonshineUser::ROLE_VIEWER])]
+    public function test_admin_can_create_a_local_user_with_a_division(int $role): void
     {
         $admin = MoonshineUser::factory()->create();
         $division = Division::query()->create(['name' => 'Производственный отдел']);
@@ -22,7 +26,7 @@ class MoonshineUserDivisionTest extends TestCase
             'login' => 'new-user',
             'name' => 'Новый пользователь',
             'email' => 'new-user@example.test',
-            'moonshine_user_role_id' => 1,
+            'moonshine_user_role_id' => $role,
             'division_id' => $division->id,
             'password' => 'Strong-local-password-42!',
             'password_confirmation' => 'Strong-local-password-42!',
@@ -30,7 +34,7 @@ class MoonshineUserDivisionTest extends TestCase
 
         $user = MoonshineUser::query()->where('login', 'new-user')->firstOrFail();
         $this->assertTrue($user->division->is($division));
-        $this->assertDatabaseHas('moonshine_users', ['id' => $user->id, 'division_id' => $division->id]);
+        $this->assertDatabaseHas('moonshine_users', ['id' => $user->id, 'division_id' => $division->id, 'moonshine_user_role_id' => $role]);
     }
 
     public function test_admin_can_assign_a_division_to_an_ldap_user(): void
@@ -56,22 +60,21 @@ class MoonshineUserDivisionTest extends TestCase
         ]);
     }
 
-    public function test_admin_can_clear_the_optional_division(): void
+    public function test_admin_cannot_clear_the_required_division(): void
     {
         $division = Division::query()->create(['name' => 'Отдел планирования']);
         $admin = MoonshineUser::factory()->create(['division_id' => $division->id]);
         $resource = app(MoonShineUserResource::class);
 
-        $this->actingAs($admin, 'moonshine')->put($resource->getRoute('crud.update', $admin->id), [
+        $this->actingAs($admin, 'moonshine')->putJson($resource->getRoute('crud.update', $admin->id), [
             'login' => $admin->login,
             'name' => $admin->name,
             'email' => $admin->email,
             'moonshine_user_role_id' => $admin->moonshine_user_role_id,
             'division_id' => '',
-        ])->assertRedirect()->assertSessionHasNoErrors();
+        ])->assertUnprocessable()->assertJsonValidationErrors('division_id');
 
-        $this->assertNull($admin->fresh()->division);
-        $this->assertDatabaseHas('moonshine_users', ['id' => $admin->id, 'division_id' => null]);
+        $this->assertDatabaseHas('moonshine_users', ['id' => $admin->id, 'division_id' => $division->id]);
     }
 
     public function test_unknown_division_is_rejected_without_changing_the_user(): void

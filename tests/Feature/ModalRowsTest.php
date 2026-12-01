@@ -7,7 +7,6 @@ use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use App\Services\DataEntry\DataEntryService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use Tests\TestCase;
 
 class ModalRowsTest extends TestCase
@@ -145,8 +144,7 @@ class ModalRowsTest extends TestCase
     private function context(): array
     {
         $assignment = DataEntryAssignment::factory()->create(['form_key' => 'packaging']);
-        $role = MoonshineUserRoleFactory::new()->create(['name' => 'Цех']);
-        $user = MoonshineUser::factory()->create(['moonshine_user_role_id' => $role->id, 'division_id' => $assignment->division_id]);
+        $user = MoonshineUser::factory()->moderator()->create(['division_id' => $assignment->division_id]);
 
         return [$assignment, $user];
     }

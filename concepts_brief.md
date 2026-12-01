@@ -2,10 +2,12 @@
 
 * **Author:** Project owner with Codex
 * **Date:** 2026-10-30
-* **Last updated:** 2026-11-02
-* **Status:** Owner approved Vue with Inertia and the attendance pilot. Second six-lens concept review completed on 2026-11-02; design decisions remain open below. No implementation or dependency changes yet.
+* **Last updated:** 2026-11-30
+* **Status:** Owner-approved concept; second six-lens review completed on 2026-11-02. Historical review findings are retained below. Later owner decisions supersede them where stated; the current design and implementation sequence are maintained in [manufacturing-dashboard.md](./manufacturing-dashboard.md).
 
 ## Overview
+
+**Owner update, 2026-11-30:** The final application must not expose REAL, REAL-ASR or DEMO modes or their switches/labels. All displayed business data must be stored in the application database, with indicators calculated from eligible database records. For each dataset, create or adapt the required input form, or implement a defined Excel import for the selected tables. The HTML prototype specifies the interface and required information, not a runtime data source. No embedded sample arrays, static business-data snapshots or generated demo values may fill missing production data. Previously transferred history remains in the database with its provenance and eligibility rules; remove the source-mode distinction without deleting history or counting uncertain evidence as confirmed figures. This decision supersedes earlier source-mode parity requirements. The implementation sequence and detailed acceptance criteria are recorded in [manufacturing-dashboard.md](./manufacturing-dashboard.md).
 
 Build an authenticated manufacturing analytics dashboard alongside the existing Laravel and MoonShine application. Users sign in, explore permitted sections, and filter charts. Data-entry users follow a link to MoonShine to submit assigned daily forms. Public-facing means a separate user interface, not anonymous access.
 
@@ -39,7 +41,7 @@ MoonShine retains authentication, roles, departments, permissions, form creation
 - Normal dashboard publication occurs when the whole daily report is completed. Draft saves do not change dashboard values. While a completed report is being corrected, the dashboard continues to use its last completed version. Successful completion of the corrected report replaces the published version for all its forms together; a failed completion leaves the prior published version unchanged. Publication of eligible forms in an incomplete report at closure is the explicit exception described above. The storage design for draft and published versions remains to be specified.
 - Open dashboards should refresh automatically almost immediately after report publication (normal completion or eligible closure fallback) or an import completes; draft saves do not trigger publication. A short delay is acceptable. Up to five seconds is a proposed design target, not yet an explicitly approved limit. The refresh mechanism remains undecided and must preserve active filters and interactions.
 - Another person edits the standalone HTML prototype with AI. The owner compares each delivery and manually updates application components. Changes are mainly appearance and interactions.
-- `dashboard_v3_6.html` is the source of dashboard requirements: layout, interactions, filters, and metric behavior. Do not use existing MoonShine attendance, quality, or equipment filters/calculations as a baseline or acceptance criterion. Resolve missing or ambiguous prototype behavior explicitly instead of falling back to old analytics.
+- `dashboard_demo_data1.html` is the current source of dashboard requirements and is fixed until production release. Its REAL, REAL-ASR and DEMO modes are explicitly excluded from the final application. Earlier references to `dashboard_v3_6.html` document the historical transfer baseline. Do not use existing MoonShine attendance, quality, or equipment filters/calculations as a baseline or acceptance criterion. Resolve missing or ambiguous prototype behavior explicitly instead of falling back to old analytics.
 - Embedded prototype records are not automatically production data. Map the prototype's required inputs to actual reports, imports, and reference data. Implement its calculation rules on the server.
 - MoonShine retains authentication, roles, departments, permissions, form creation/assignment, daily input, and reference-data management for forms and the dashboard. Excel import remains part of the input scope.
 - Database tables and input forms may change to meet prototype requirements; the dashboard is not limited to currently collected fields.

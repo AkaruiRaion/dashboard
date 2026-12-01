@@ -15,7 +15,6 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use Tests\TestCase;
 
 class UpdatedApprovedFormsTest extends TestCase
@@ -191,8 +190,7 @@ class UpdatedApprovedFormsTest extends TestCase
     private function assignment(string $key, array $division = []): array
     {
         $assignment = DataEntryAssignment::factory()->create(['form_key' => $key, 'division_id' => Division::query()->create(['name' => fake()->unique()->company(), ...$division])->id]);
-        $role = MoonshineUserRoleFactory::new()->create(['name' => 'Цех']);
-        $user = MoonshineUser::factory()->create(['division_id' => $assignment->division_id, 'moonshine_user_role_id' => $role->id]);
+        $user = MoonshineUser::factory()->moderator()->create(['division_id' => $assignment->division_id]);
 
         return [$assignment, $user];
     }

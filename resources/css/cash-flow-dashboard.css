@@ -1,0 +1,44 @@
+.cash318-home,.cash318-plot,.cash318-rank,.cash318-legend{--cash-in:#008576;--cash-out:#aa5425;--cash-balance:#3d70bb}
+.dashboard.dark :is(.cash318-home,.cash318-plot,.cash318-rank,.cash318-legend){--cash-in:#40d1bc;--cash-out:#f4b873;--cash-balance:#87b9fb}
+.cash318-home-body{display:grid;gap:8px;min-width:0;width:100%}
+.cash318-home-body>strong{font-size:clamp(22px,2.2vw,36px);line-height:1.15}
+.cash318-home-body small{color:var(--muted)}
+.cash318-home-stats{display:flex;flex-wrap:wrap;gap:8px 16px}
+.cash318-home-stats small,.cash318-home-stats b{display:block}
+.cash318-home-stats b,.cash318-totals b{font-variant-numeric:tabular-nums}
+.cash318-plot{max-width:1000px;overflow:auto;margin:8px 0}
+.cash318-plot svg{display:block;width:100%;height:auto;min-width:600px}
+.cash318-plot.mini svg{min-width:0;max-height:150px}
+.cash318-plot svg text{fill:var(--muted);font-size:13px}
+.cash318-plot.mini svg text{font-size:15px}
+.cash318-plot [data-act]:is(:hover,:focus-visible){filter:brightness(1.22);cursor:pointer}
+.cash318-key,.cash318-actions,.cash318-legend,.cash318-totals{display:flex;gap:8px 15px;flex-wrap:wrap;align-items:center}
+.cash318-key{flex-wrap:nowrap;gap:6px}
+.cash318-key i{width:10px;height:10px;border-radius:2px;flex:0 0 10px}
+.cash318-legend{color:var(--muted);font-size:12px;margin:8px 0}
+.cash318-actions,.cash318-totals{margin:8px 0 14px}
+.cash318-actions .v31-back{margin:0}
+.cash318-actions label{display:flex;align-items:center;gap:8px}
+.cash318-totals{background:var(--panel-soft);border-radius:7px;padding:8px 12px}
+.cash318-totals span{color:var(--muted)}
+.cash318-totals b{color:var(--ink)}
+.cash318-rank-scroll{overflow-x:auto;margin:8px 0 13px;padding-top:15px}
+.cash318-rank{display:grid;grid-template-columns:repeat(var(--cash-count),minmax(0,1fr));gap:8px;min-width:calc(var(--cash-count) * 92px)}
+.cash318-rank-item{display:grid;grid-template-rows:200px auto;gap:8px;min-width:0;text-align:center}
+.cash318-column{position:relative;background:repeating-linear-gradient(to top,transparent 0,transparent calc(25% - 1px),var(--line) calc(25% - 1px),var(--line) 25%)}
+.cash318-column::after{content:'';position:absolute;bottom:var(--cash-zero);left:0;right:0;border-bottom:1px solid var(--line);pointer-events:none}
+.cash318-column button{background:var(--cash-color);border:0;border-radius:3px;position:absolute;width:min(66%,48px);height:var(--cash-h);bottom:var(--cash-bottom);left:50%;transform:translateX(-50%);padding:0;min-height:2px}
+.cash318-column button:is(:hover,:focus-visible){filter:brightness(1.25)}
+.cash318-column button span{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;color:var(--ink);font-size:11px}
+.cash318-rank .cash318-rank-label{overflow-wrap:anywhere;white-space:normal;font-size:12px;text-align:center}
+.cash318-home {display:grid;align-content:start;gap:14px;min-width:0;padding:21px;border:1px solid var(--line);border-radius:15px;background:var(--panel);color:var(--ink);text-decoration:none}
+.cash318-home header,.cash-heading {display:flex;align-items:center;gap:10px;justify-content:space-between}
+.cash318-home header {justify-content:flex-start;font-weight:700}.cash318-home header b {margin-left:auto}.cash318-home header svg {color:var(--cash-balance)}
+.cash318-home footer {border-top:1px solid var(--line);color:var(--muted);padding-top:12px}
+.cash318-home:hover {border-color:var(--blue)}.cash-finance-menu {max-width:620px}
+.cash-heading {flex-wrap:wrap;margin-bottom:16px}.cash319-headline {display:grid;text-align:right}.cash319-headline strong {font-size:clamp(22px,3vw,34px)}
+.cash-body {padding:0 24px 24px}.cash-body table {width:100%;border-collapse:collapse}.cash-body th,.cash-body td {padding:9px;text-align:left;border-bottom:1px solid var(--line)}
+.cash318-actions a {padding:7px 12px;border:1px solid var(--line);border-radius:6px;color:var(--button-text);background:var(--button-bg);text-decoration:none}
+.cash318-actions a.selected {background:var(--button-active-bg);color:var(--button-active-text)}
+.cash318-rank-item>a {overflow-wrap:anywhere;font-size:12px}.cash319-bank-guide line {stroke:var(--muted);stroke-dasharray:3 4}.cash319-bank-guide.current line {stroke:var(--ink);stroke-width:2}
+.cash318-plot:not(.mini) :is(rect,polygon,polyline) {cursor:pointer}.cash318-plot:has(.cash319-bank-guide) svg {min-width:770px}

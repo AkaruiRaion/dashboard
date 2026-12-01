@@ -27,7 +27,7 @@ class SafetyQuery
         $reportCount = (clone $reports)->whereBetween('r.report_date', [$from, $to])->count();
         $columns = ['e.id', 'e.event_number', 'e.event_date', 'e.description', 'e.severity', 'e.equipment', 'e.causes',
             'e.measures', 'e.document_number', 'e.document_date', 'e.document_form', 'e.source_label',
-            'e.historical_source', 'e.source_note'];
+            'e.source_note'];
         $historical = DB::table('entry_safety_events as e')->whereNotNull('e.historical_source')
             ->leftJoin('divisions as d', 'd.name', '=', 'e.historical_division')
             ->where('e.event_date', '<=', $to)

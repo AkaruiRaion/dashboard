@@ -42,4 +42,14 @@ class MoonshineUserFactory extends Factory
             'ldap_domain' => 'default',
         ]);
     }
+
+    public function moderator(): static
+    {
+        return $this->state(fn (): array => ['moonshine_user_role_id' => MoonshineUser::ROLE_MODERATOR]);
+    }
+
+    public function viewer(): static
+    {
+        return $this->state(fn (): array => ['moonshine_user_role_id' => MoonshineUser::ROLE_VIEWER]);
+    }
 }

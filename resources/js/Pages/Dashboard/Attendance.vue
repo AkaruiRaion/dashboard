@@ -1,95 +1,65 @@
 <script setup>
-import { computed, nextTick, reactive, ref } from 'vue';
-import { useRemember } from '@inertiajs/vue3';
+import { Link } from '@inertiajs/vue3';
 import DashboardLayout from '../../Components/Dashboard/DashboardLayout.vue';
 import AttendanceArchive from '../../Components/Dashboard/AttendanceArchive.vue';
 import AttendanceFilters from '../../Components/Dashboard/AttendanceFilters.vue';
-import AttendancePair from '../../Components/Dashboard/AttendancePair.vue';
 import AttendancePanel from '../../Components/Dashboard/AttendancePanel.vue';
 import AttendanceRing from '../../Components/Dashboard/AttendanceRing.vue';
-import ReportStatuses from '../../Components/Dashboard/ReportStatuses.vue';
-import { count, dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
+import { dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
 
-const props = defineProps({
-    archiveUrl: String, archiveCount: Number, overviewUrl: String, attendanceUrl: String,
-    from: String, to: String, period: String, today: String, division: [Number, String], divisions: Array,
-    rows: Array, totals: Object, expected: Number, expectedDays: Number, reportStatuses: Array, errors: Object,
+defineOptions({ inheritAttrs: false });
+defineProps({
+    archiveUrl: String, archiveDivision: String, overviewUrl: String, attendanceUrl: String, sszUrl: String, qualityUrl: String, emergencyUrl: String,
+    from: String, to: String, period: String, today: String, division: [Number, String],
+    rows: Array, errors: Object,
 });
-const view = useRemember(reactive({ archive: false, shop: null }), 'Attendance:view');
-const archiveOpened = ref(view.archive);
-const detailTitle = ref(null);
-let trigger;
-const shopRows = computed(() => props.rows.filter(row => row.division_id === view.shop));
-const shopStatuses = computed(() => props.reportStatuses.filter(report => report.division_id === view.shop));
-const representedDays = computed(() => new Set(props.rows.map(row => row.report_date)).size);
-function selectMode(archive) {
-    view.archive = archive;
-    if (archive) archiveOpened.value = true;
-}
-async function openShop(row, event) {
-    trigger = event.currentTarget;
-    view.shop = row.division_id;
-    await nextTick();
-    detailTitle.value?.focus();
-}
-async function closeShop() {
-    view.shop = null;
-    await nextTick();
-    trigger?.focus();
-}
 </script>
 
 <template>
     <DashboardLayout>
-        <div class="attendance">
-            <h1>Персонал / явка</h1>
-            <div v-show="!view.archive && view.shop == null">
-                <AttendanceFilters :url="attendanceUrl" v-bind="{period,today,from,to,division,divisions}" />
-            </div>
-            <p v-for="message in errors" :key="message" role="alert">{{ message }}</p>
-            <nav v-if="view.shop == null" class="v35-tabs" aria-label="Данные явки">
-                <button :class="{active: !view.archive}" :aria-pressed="!view.archive" @click="selectMode(false)">Текущие данные</button>
-                <button :class="{active: view.archive}" :aria-pressed="view.archive" @click="selectMode(true)">Архив селекторов · REAL-ASR</button>
+        <div class="attendance personnel">
+            <h1>Производство</h1>
+            <p class="attendance-subtitle">ССЗ (сменно-суточное задание), результаты цехов и производственные события</p>
+            <AttendanceFilters :url="attendanceUrl" day-label="Сутки" :show-division="false" v-bind="{period,today,from,to,division}">
+                <template #period-summary>
+                    {{ dateLabel(from) }} — {{ dateLabel(to) }} · состояние на дату ДО
+                    <template v-if="division"> · {{ archiveDivision }}
+                        <Link :href="attendanceUrl" :data="period === 'custom' ? { period, from, to } : { period }">Сбросить отбор</Link>
+                    </template>
+                </template>
+            </AttendanceFilters>
+            <nav class="attendance-production-tabs" aria-label="Разделы производства">
+                <Link v-if="sszUrl" :href="sszUrl">ССЗ</Link><Link v-if="qualityUrl" :href="qualityUrl">Качество</Link>
+                <Link v-if="emergencyUrl" :href="emergencyUrl">Аварийные задания</Link><Link :href="attendanceUrl" aria-current="page">Персонал</Link>
             </nav>
-            <AttendanceArchive v-if="archiveOpened" v-show="view.archive" :url="archiveUrl" :overview-url="overviewUrl" />
-            <section v-if="!view.archive && view.shop != null">
-                <button class="source-link" @click="closeShop">← Назад к явке</button>
-                <h2 ref="detailTitle" tabindex="-1">{{ shopRows[0]?.division_name ?? divisions.find(item => item.id === view.shop)?.name }}</h2>
-                <AttendancePanel title="Явка подразделения" :subtitle="dateLabel(from) + ' — ' + dateLabel(to)">
-                    <div class="v35-person-list"><article v-for="row in shopRows" :key="row.report_date" class="v35-person">
-                        <b>{{ dateLabel(row.report_date) }}</b><AttendancePair :plan="row.plan" :fact="row.actual"/>
-                        <small>Отсутствует {{ count(row.absent) }} · Без уважительной причины {{ count(row.unexcused) }}</small>
-                    </article></div>
-                </AttendancePanel>
-                <ReportStatuses :reports="shopStatuses"/>
-            </section>
-            <section v-show="!view.archive && view.shop == null">
-                <AttendancePanel :title="totals ? 'Явка по представленным данным' : 'Персонал / явка'" :subtitle="totals ? 'Высокая общая явка не подтверждает наличие нужного специалиста.' : ''">
-                    <div class="v35-period-ring">
-                        <AttendanceRing :plan="totals?.plan" :actual="totals?.actual" />
-                        <div v-if="totals">
-                            <b>Факт {{ count(totals.actual) }} / План {{ count(totals.plan) }}</b>
-                            <p>Данные: {{ representedDays }} из {{ expectedDays }} отчётных дней</p>
-                            <p>Представлено отчётов: {{ rows.length }} из {{ expected }}</p>
+            <p v-for="message in errors" :key="message" role="alert">{{ message }}</p>
+            <AttendanceArchive :url="archiveUrl" :overview-url="overviewUrl" :from="from" :to="to"
+                :division-name="archiveDivision" :published-rows="rows">
+                <template #empty="{ archiveRange, recordCount }">
+                    <AttendancePanel title="Персонал / явка">
+                        <div class="v35-period-ring">
+                            <AttendanceRing />
+                            <div>
+                                <h3>{{ period === 'today' ? 'Данные за предыдущие сутки не представлены' : 'Данные не представлены' }}</h3>
+                                <template v-if="archiveRange">
+                                    <p>В архиве селекторов доступны {{ recordCount }} записей явки.</p>
+                                    <Link class="primary archive-link" :href="attendanceUrl" :data="{ period: 'custom', ...archiveRange, division: division || undefined }">Открыть архив селекторов</Link>
+                                </template>
+                            </div>
                         </div>
-                        <div v-else><h3>{{ period === 'today' ? 'Данные за предыдущие сутки не представлены' : 'Данные не представлены' }}</h3>
-                            <p v-if="expected">Представлено отчётов: 0 из {{ expected }}</p>
-                            <template v-if="archiveCount"><p>В архиве селекторов доступны записи явки: {{ archiveCount }}.</p>
-                                <button class="primary" @click="selectMode(true)">Открыть архив REAL-ASR</button></template>
-                        </div>
-                    </div>
-                    <div v-if="rows.length" class="v35-person-list">
-                        <button v-for="row in rows" :key="row.report_date + '/' + row.division_id" class="v35-person" @click="openShop(row, $event)">
-                            <b>{{ row.division_name }} · {{ dateLabel(row.report_date).slice(0,5) }}</b>
-                            <AttendancePair :plan="row.plan" :fact="row.actual"/>
-                            <small>Отсутствует {{ count(row.absent) }} · Без уважительной причины {{ count(row.unexcused) }}</small>
-                        </button>
-                    </div>
-                </AttendancePanel>
-                <ReportStatuses :reports="reportStatuses" />
-            </section>
+                    </AttendancePanel>
+                </template>
+            </AttendanceArchive>
         </div>
     </DashboardLayout>
 </template>
 
 <style src="../../../css/attendance-dashboard.css"></style>
+<style scoped>
+.attendance h1 { margin: 0; line-height: 1.2; }
+.attendance-subtitle { color: var(--muted); margin: 8px 0 20px; }
+.attendance-production-tabs { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 18px; }
+.attendance-production-tabs a { border:1px solid var(--line); border-radius:5px; padding:11px 14px; font-size:13px; color:var(--button-text); background:var(--button-bg); text-decoration:none; }
+.attendance-production-tabs a[aria-current=page] { border-color:var(--focus-ring); color:var(--button-active-text); background:var(--button-active-bg); }
+.archive-link { display:inline-block; text-decoration:none; }
+</style>

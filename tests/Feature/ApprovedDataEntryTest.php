@@ -14,7 +14,6 @@ use App\Services\DataEntry\DataEntryService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -282,8 +281,7 @@ class ApprovedDataEntryTest extends TestCase
     private function assignment(string $key): array
     {
         $assignment = DataEntryAssignment::factory()->create(['form_key' => $key]);
-        $role = MoonshineUserRoleFactory::new()->create(['name' => 'Цех']);
-        $user = MoonshineUser::factory()->create(['division_id' => $assignment->division_id, 'moonshine_user_role_id' => $role->id]);
+        $user = MoonshineUser::factory()->moderator()->create(['division_id' => $assignment->division_id]);
 
         return [$assignment, $user];
     }

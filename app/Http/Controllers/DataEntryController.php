@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
+use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\Services\DataEntry\DailyReportPublication;
 use App\Services\DataEntry\DataEntryService;
 use Illuminate\Http\JsonResponse;
@@ -58,7 +59,7 @@ class DataEntryController extends Controller
             return response()->json(['message' => $message]);
         }
 
-        return redirect()->to(app(DataEntryPage::class)->entryUrl(['division_id' => $divisionId]))
+        return redirect()->to(app(DivisionFormAssignmentsPage::class)->divisionUrl($divisionId))
             ->with('data_entry_success', $message);
     }
 

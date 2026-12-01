@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\MoonshineUser;
+
 return [
 
     /*
@@ -15,7 +17,7 @@ return [
 
     'default' => env('LDAP_CONNECTION', 'default'),
 
-    'default_moonshine_role_id' => env('LDAP_DEFAULT_MOONSHINE_ROLE_ID', 2),
+    'default_moonshine_role_id' => env('LDAP_DEFAULT_MOONSHINE_ROLE_ID', MoonshineUser::ROLE_VIEWER),
 
     /*
     |--------------------------------------------------------------------------

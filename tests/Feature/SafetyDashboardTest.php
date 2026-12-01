@@ -31,7 +31,9 @@ class SafetyDashboardTest extends TestCase
         $this->actingAs($user, 'moonshine')->get('/')->assertInertia(fn (Page $p) => $p->where('safetyUrl', route('dashboard.safety'))->where('attendanceUrl', null));
         $this->get($url)->assertInertia(fn (Page $p) => $p->component('Safety', false)
             ->where('safety.days', 26)->where('safety.count', 1)->has('safety.timeline', 1)
-            ->where('safety.events.0.document_date', '2025-12-25')->where('safety.events.0.document_number', '2'));
+            ->where('safety.events.0.document_date', '2025-12-25')->where('safety.events.0.document_number', '2')
+            ->where('safety.events.0.source_label', 'Акт Н-1 № 2 от 25.12.2025')
+            ->missing('safety.events.0.historical_source')->missing('safety.timeline.0.historical_source'));
         $this->get(route('dashboard.safety', ['from' => '2025-12-24', 'to' => '2025-12-26']))->assertInertia(fn (Page $p) => $p
             ->where('safety.count', null)->has('safety.timeline', 0)->has('safety.events', 1));
         $this->actingAs($admin, 'moonshine')->put(route('moonshine.dashboard.grants'), [...$grant, 'safety' => 0])->assertRedirect();
@@ -75,5 +77,48 @@ class SafetyDashboardTest extends TestCase
         $id = $this->postJson($save, [...$input, 'report_date' => '2026-11-12', 'no_events' => ['events' => 1]])->assertOk()->json('id');
         $publish('2026-11-12', $id, 1);
         $this->get($period('2026-11-12'))->assertInertia(fn (Page $p) => $p->where('safety.count', 0)->where('safety.reportCount', 1)->where('safety.days', 2));
+    }
+
+    public function test_all_card_fields_are_published_together_and_draft_corrections_keep_the_visible_version(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(CarbonImmutable::parse('2026-11-10 12:00 Europe/Moscow'));
+        config(['data_entry.launch_date' => '2026-11-10']);
+        DB::table('enterprise_calendar_days')->insert([
+            ['date' => '2026-11-10', 'working' => true], ['date' => '2026-11-11', 'working' => true],
+        ]);
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
+        $this->actingAs(MoonshineUser::factory()->create(['division_id' => $assignment->division_id]), 'moonshine')
+            ->withServerVariables(['DASHBOARD_RECEIVED_AT' => now()->timestamp]);
+        $save = route('moonshine.data-entry.save', $assignment);
+        $page = route('dashboard.safety', ['from' => '2026-11-10', 'to' => '2026-11-10', 'division' => $assignment->division_id]);
+        $event = ['event_number' => 'OT-01', 'event_date' => '2026-11-10', 'description' => "Обстоятельства\nВторая строка",
+            'severity' => 'Лёгкая травма', 'equipment' => 'Станок № 1', 'causes' => "Причина 1\nПричина 2",
+            'measures' => "Проверить ограждение | 2026-11-12\nПроводить контроль | Постоянно",
+            'document_number' => '7', 'document_date' => '2026-11-10', 'document_form' => 'Н-1', 'source_label' => 'Журнал охраны труда'];
+        $input = ['report_date' => '2026-11-10', 'version' => 0, 'intent' => 'completed', 'payload_complete' => 1,
+            'rows' => ['events' => [$event, [...$event, 'event_number' => 'OT-02', 'description' => 'Второе событие за день']]]];
+        $id = $this->postJson($save, $input)->assertOk()->json('id');
+        $publish = ['division_id' => $assignment->division_id, 'report_date' => '2026-11-10', 'forms' => [$assignment->id => "$id:1"]];
+        $this->postJson(route('moonshine.data-entry.publish'), $publish)->assertOk();
+        $this->get($page)->assertInertia(fn (Page $p) => $p->where('safety.count', 2)->where('safety.days', 0)
+            ->has('safety.timeline', 2)->has('safety.events', 2)
+            ->where('safety.events.1.description', $event['description'])->where('safety.events.1.severity', $event['severity'])
+            ->where('safety.events.1.equipment', $event['equipment'])->where('safety.events.1.causes', $event['causes'])
+            ->where('safety.events.1.measures', $event['measures'])->where('safety.events.1.document_form', 'Н-1')
+            ->where('safety.events.1.source_label', 'Журнал охраны труда'));
+        $token = $this->getJson(route('dashboard.changes'))->assertOk()->json('token');
+
+        $input['version'] = 1;
+        $input['intent'] = 'draft';
+        $input['rows']['events'][0]['description'] = 'Уточнённые обстоятельства';
+        $this->postJson($save, $input)->assertOk();
+        $this->get($page)->assertInertia(fn (Page $p) => $p->where('safety.events.1.description', $event['description']));
+        $this->getJson(route('dashboard.changes'))->assertJsonPath('token', $token);
+        $publish['forms'][$assignment->id] = "$id:2";
+        $this->postJson(route('moonshine.data-entry.publish'), $publish)->assertOk();
+        $this->get($page)->assertInertia(fn (Page $p) => $p->where('safety.count', 2)->has('safety.events', 2)
+            ->where('safety.events.1.description', 'Уточнённые обстоятельства'));
+        $this->assertNotSame($token, $this->getJson(route('dashboard.changes'))->assertOk()->json('token'));
     }
 }

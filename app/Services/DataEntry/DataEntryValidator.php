@@ -168,7 +168,7 @@ class DataEntryValidator
             'date' => ['date_format:Y-m-d'],
             'select' => ['string', Rule::in($field['options'])],
             'division' => ['integer', Rule::exists('divisions', 'id')],
-            'quality_act' => ['integer', 'min:1'],
+            'quality_act', 'emergency_task' => ['integer', 'min:1'],
             'product_division' => ['integer', Rule::exists('product_divisions', 'id')],
             'product_type' => ['integer', Rule::exists('product_types', 'id')],
             'nomen_division' => ['integer', Rule::exists('nomen_divisions', 'id')],

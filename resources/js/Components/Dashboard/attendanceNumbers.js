@@ -34,3 +34,14 @@ export function ratioColor(actual, plan) {
 }
 
 export const dateLabel = date => date ? date.split('-').reverse().join('.') : '—';
+
+export function attendanceUnit(name) {
+    if (!name) return name;
+    const label = name.trim().replace(/\s+/gu, ' ');
+    const shop = /^(?:цех\s*№?\s*)?(\d+)$/iu.exec(label);
+    if (shop) return 'Цех ' + Number(shop[1]);
+    const section = /^(?:уч\.|участок)\s*№?\s*(\d+)$/iu.exec(label);
+    if (section) return 'Участок ' + Number(section[1]);
+    if (/^змз$/iu.test(label)) return 'ЗМЗ';
+    return /^(ИЦ|Инструментальный цех)$/iu.test(label) ? 'ИЦ' : label;
+}

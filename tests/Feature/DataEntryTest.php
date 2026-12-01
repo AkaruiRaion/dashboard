@@ -9,10 +9,10 @@ use App\Models\DataEntryReport;
 use App\Models\Division;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
+use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
-use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -497,14 +497,16 @@ class DataEntryTest extends TestCase
         $this->assertDatabaseCount('data_entry_reports', 0);
     }
 
-    public function test_admin_can_open_assignment_controls_on_the_same_data_entry_page(): void
+    public function test_admin_uses_a_separate_assignment_page_and_keeps_data_entry_forms(): void
     {
         $assignment = DataEntryAssignment::factory()->create();
         $admin = MoonshineUser::factory()->create();
 
         $response = $this->actingAs($admin, 'moonshine')->get($this->pageUrl(['division_id' => $assignment->division_id]));
 
-        $response->assertSee('Назначение форм')->assertSee('Сохранить назначения')
+        $response->assertOk()->assertDontSee('Сохранить назначения');
+        $this->get(app(DivisionFormAssignmentsPage::class)->divisionUrl($assignment->division_id))
+            ->assertOk()->assertSee('Сохранить назначения')
             ->assertSee('name="_method"', false)->assertSee('value="PUT"', false);
         $dom = new \DOMDocument;
         @$dom->loadHTML('<?xml encoding="UTF-8">'.$response->getContent());
@@ -514,10 +516,8 @@ class DataEntryTest extends TestCase
 
     private function ordinaryUser(?Division $division = null): MoonshineUser
     {
-        $role = MoonshineUserRoleFactory::new()->create(['name' => 'Внесение данных']);
-
-        return MoonshineUser::factory()->create([
-            'moonshine_user_role_id' => $role->id, 'division_id' => $division?->id,
+        return MoonshineUser::factory()->moderator()->create([
+            'division_id' => $division?->id,
         ]);
     }
 

@@ -16,6 +16,11 @@
                 this.$nextTick(() => { this.entryReady = true; });
             },
 
+            onChangeField(event) {
+                const form = event.target.closest('form');
+                if (form) this.showWhenChange(event.target.getAttribute('name'), form.id);
+            },
+
             entryInputs() {
                 return [...document.getElementById(config.editorId).querySelectorAll('[data-entry-column]')];
             },

@@ -7,10 +7,13 @@ namespace App\Services\DataEntry;
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\Division;
+use App\Models\EmergencyTask;
 use App\Models\NomenDivision;
 use App\Models\ProductDivision;
 use App\Models\ProductType;
 use App\MoonShine\Fields\ModalRows;
+use App\MoonShine\Pages\EmergencyTasksPage;
+use App\Services\Dashboard\EmergencyQuery;
 use App\Services\Dashboard\PublishedSsz;
 use App\Services\Dashboard\QualityQuery;
 use Carbon\CarbonImmutable;
@@ -75,6 +78,14 @@ class DataEntryFormRenderer
             Hidden::make($prefix.'.report_date'),
             Hidden::make($prefix.'.version'),
         ];
+
+        if ($assignment->form_key === 'emergency_updates') {
+            $tasks = app(EmergencyQuery::class)->choices($assignment->division_id, $date);
+            $this->options['emergency_task'] = $tasks->mapWithKeys(fn (EmergencyTask $task): array => [$task->id => '№ '.$task->number.' · '.$task->issue_date.' · '.$task->summary])->all();
+            $fields[] = FlexibleRender::make(view('moonshine.emergency-help', [
+                'tasks' => $tasks, 'registerUrl' => app(EmergencyTasksPage::class)->getUrl(),
+            ]));
+        }
 
         if (in_array($assignment->form_key, ['ssz_plan', 'ssz_fact'], true)) {
             $isPlanner = $assignment->form_key === 'ssz_plan';
@@ -257,6 +268,11 @@ class DataEntryFormRenderer
 
             return $record ? '№ '.$record->act_number.' · '.CarbonImmutable::parse($record->act_date)->format('d.m.Y').' · '.$record->part.' · '.$record->sheet.'!'.$record->source_row : '—';
         }
+        if ($field['type'] === 'emergency_task') {
+            $task = DB::table('emergency_tasks')->where('id', $value)->first();
+
+            return $task ? '№ '.$task->number.' · '.$task->issue_date.' · '.$task->summary : '—';
+        }
         if (in_array($field['type'], ['division', 'product_division', 'product_type', 'nomen_division'], true)) {
             return $this->options($field['type'])[$value] ?? $value;
         }
@@ -275,6 +291,7 @@ class DataEntryFormRenderer
             'date' => Date::make($label, $column),
             'textarea' => Textarea::make($label, $column)->customAttributes(['rows' => 2, 'maxlength' => 5000]),
             'select' => Select::make($label, $column)->options(array_combine($definition['options'], $definition['options']))->nullable(),
+            'emergency_task' => Select::make($label, $column)->options($this->options['emergency_task'] ?? [])->nullable()->searchable(),
             'division', 'product_division', 'product_type', 'nomen_division' => Select::make($label, $column)->options($this->options($definition['type']))->nullable()->searchable(),
             default => Text::make($label, $column)->customAttributes(['maxlength' => 255]),
         };

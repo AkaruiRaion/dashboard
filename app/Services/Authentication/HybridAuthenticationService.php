@@ -178,7 +178,7 @@ class HybridAuthenticationService
     {
         $roleId = (string) config('ldap.default_moonshine_role_id', '');
 
-        if (! ctype_digit($roleId) || (int) $roleId <= MoonshineUserRole::DEFAULT_ROLE_ID
+        if (! ctype_digit($roleId) || ! in_array((int) $roleId, [MoonshineUser::ROLE_MODERATOR, MoonshineUser::ROLE_VIEWER], true)
             || ! MoonshineUserRole::query()->whereKey((int) $roleId)->exists()) {
             throw ValidationException::withMessages([
                 'username' => 'Вход через Active Directory не настроен. Обратитесь к администратору.',

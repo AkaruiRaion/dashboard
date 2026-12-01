@@ -22,14 +22,6 @@ body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Arial, sa
 }
 h1, h2, h3, h4, p { margin: 0; }
 h1 { font-size: clamp(27px,1.85vw,34px); letter-spacing: -.65px; font-weight: 650; margin-bottom: 18px; }
-.topbar, .topbar nav, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.topbar { min-height: 76px; background: #112d42; color: #edf5fc; padding: 13px 30px; gap: 28px; border-bottom: 1px solid #26475b; }
-.brand { font-size: 27px; letter-spacing: 3px; font-weight: 750; line-height: 1; }
-.brand small { display: block; font-size: 9px; letter-spacing: 1.6px; color: #a9c4d5; margin-top: 6px; }
-.topbar a, .actions button { display: inline-block; padding: 8px 12px; border-radius: 7px; background: transparent; color: #d9e6ef; border: 1px solid transparent; text-decoration: none; }
-.topbar [aria-current=page], .topbar a:hover, .actions button:hover { color: white; background: #26475b; }
-.actions { margin-left: auto; }
-.actions .primary { color: white; background: #276eaa; }
 main { max-width: 1920px; margin: auto; padding: clamp(20px,1.65vw,32px); }
 button, select, input, .primary { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px; }
 button, summary { cursor: pointer; }
@@ -52,7 +44,5 @@ a { color: var(--blue); }
 .attendance-dialog form { margin: 0; }
 .attendance .v35-metric { margin-top: 10px; }
 @media (max-width: 760px) {
-    .topbar { gap: 12px; padding: 12px 16px; }
     main { padding: 16px; }
-    .actions { margin-left: 0; }
 }

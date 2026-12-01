@@ -8,12 +8,12 @@ const column = ref('act_date');
 const descending = ref(true);
 const headers = [
     ['act_date', 'Дата'], ['', '№ акта'], ['', 'Цех / виновник'], ['', 'Обозначение / наименование'],
-    ['', 'Изделие'], ['quantity', 'Кол-во'], ['', 'Код / причина'], ['', 'Операция'],
+    ['product', 'Изделие'], ['quantity', 'Кол-во'], ['', 'Код / причина'], ['', 'Операция'],
 ];
 const sorted = computed(() => [...props.rows].sort((a, b) => {
     const left = a[column.value], right = b[column.value];
     if (left == null || right == null) return Number(left == null) - Number(right == null);
-    const difference = column.value === 'act_date' ? left.localeCompare(right) : left - right;
+    const difference = column.value === 'quantity' ? left - right : left.localeCompare(right, 'ru', { numeric: true });
     return (descending.value ? -difference : difference) || a.id - b.id;
 }));
 function sort(key) {
@@ -36,8 +36,8 @@ function sort(key) {
                 <tr v-for="row in sorted" :key="row.id" :data-id="row.id" @click="emit('select', row)">
                     <td>{{ dateLabel(row.act_date) }}</td>
                     <td><button class="source-link" :aria-label="'Открыть строку акта № ' + row.act_number + ' · ' + row.part"
-                        @click.stop="emit('select', row)">{{ row.act_number }}</button> <span class="badge">REAL</span></td>
-                    <td>{{ row.unit_label }}<small>Виновник · {{ row.culprit ?? '—' }}</small></td>
+                        @click.stop="emit('select', row)">{{ row.act_number }}</button></td>
+                    <td>{{ row.unit_label }}<small>Виновник: {{ row.culprit ?? '—' }}</small></td>
                     <td>{{ row.part }}<small>{{ row.part_name ?? '—' }}</small></td>
                     <td>{{ row.product ?? '—' }}</td><td>{{ count(row.quantity) }}</td>
                     <td>{{ row.deviation_code ?? '—' }}<small>{{ row.cause ?? '—' }}</small></td>

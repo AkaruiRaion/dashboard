@@ -13,7 +13,6 @@ use App\MoonShine\Pages\EquipmentStatisticsPage;
 use App\Services\DataEntry\DataEntryService;
 use App\Services\DataEntry\EquipmentStatisticsService;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use MoonShine\Laravel\Database\Factories\MoonshineUserRoleFactory;
 use Tests\TestCase;
 
 class EquipmentStatisticsTest extends TestCase
@@ -94,8 +93,7 @@ class EquipmentStatisticsTest extends TestCase
     public function test_tabular_state_is_carried_without_writes_and_changes_create_independent_history(): void
     {
         $assignment = DataEntryAssignment::factory()->create(['form_key' => 'equipment_daily']);
-        $role = MoonshineUserRoleFactory::new()->create(['name' => 'Ответственный']);
-        $user = MoonshineUser::factory()->create(['moonshine_user_role_id' => $role->id, 'division_id' => $assignment->division_id]);
+        $user = MoonshineUser::factory()->moderator()->create(['division_id' => $assignment->division_id]);
         $other = NomenDivision::query()->create(['name' => 'Другое подразделение']);
         $this->actingAs($user, 'moonshine');
         $url = route('moonshine.data-entry.save', $assignment);

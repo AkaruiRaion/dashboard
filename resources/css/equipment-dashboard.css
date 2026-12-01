@@ -1,0 +1,48 @@
+.equipment { --eq-plan:#2466ba; --eq-fact:#187a4e; --eq-unplanned:#b57424; min-width:0 }
+.dashboard:not(.dark) .equipment { --line:#b8cadb; --muted:#465e76; --button-bg:#f2f6fb; --button-text:#20394e }
+.dark .equipment { --eq-plan:#6eaaff; --eq-fact:#54d198; --eq-unplanned:#eab262 }
+.equipment h1 { margin:0; line-height:1.2 }
+.eq-sub { color:var(--muted); margin:8px 0 18px }
+.eq-back { display:inline-block; margin-bottom:16px; text-decoration:none }
+.equipment .v31-filters { border:0; background:transparent }
+.equipment .source-link { border:0; padding:4px 6px }
+.eq-toggle { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-bottom:14px; color:var(--muted) }
+.eq-toggle label { display:inline-flex; align-items:center; gap:8px; color:var(--ink); padding:6px 10px; min-height:49px; border:1px solid var(--line); border-radius:8px; cursor:pointer }
+.eq-toggle input { margin:0; accent-color:var(--blue) }
+.eq-stats { display:flex; gap:17px; flex-wrap:wrap }
+.eq-stats > div { background:var(--panel); border-left:3px solid var(--blue); border-radius:12px; padding:21px 24px }
+.eq-stats span { display:block; font-size:14px; color:var(--muted) }
+.eq-stats b { display:block; margin-top:10px; font-size:clamp(30px,2.2vw,40px); line-height:1.2 }
+.eq-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:stretch }
+.eq-grid,.eq-mix,.eq-register { margin-top:25px }
+.eq-grid .v31-panel+.v31-panel { margin-top:0 }
+.eq-chart-body { padding:20px 24px }
+.eq-legend { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:13px; margin:9px 0 }
+.eq-legend i { width:13px; height:7px; margin-left:8px }
+.eq-legend .plan { background:var(--eq-plan) }.eq-legend .fact { background:var(--eq-fact) }.eq-legend .unplanned { background:var(--eq-unplanned) }
+.eq-chart-body svg { width:100%; display:block; aspect-ratio:620/245; margin:auto }
+.eq-mix svg { max-width:930px }
+.eq-chart-body svg text { fill:var(--muted); font:12px system-ui }
+.eq-chart-body g[role=button] { cursor:pointer }
+.eq-chart-body .partial { fill-opacity:.5; stroke:var(--eq-unplanned); stroke-dasharray:3 2 }
+.eq-lower { grid-template-columns:minmax(0,2.15fr) minmax(0,1fr) }
+.eq-heatwrap { padding:8px 12px 12px; overflow:auto }
+.eq-heatwrap table { width:100%; table-layout:fixed; border-spacing:3px; font-size:11px }
+.eq-heatwrap th { padding:4px 0; color:var(--muted); text-transform:uppercase }
+.eq-heatwrap th:first-child { width:56px; text-align:left }
+.eq-heatwrap th small { display:block;font-size:9px }
+.eq-heatwrap th button { background:transparent; padding:0; border:0; color:inherit; font:inherit; min-height:30px }
+.eq-heatwrap td { text-align:center; padding:0 }
+.eq-heatwrap td button { min-height:34px; width:100%; border:1px solid transparent; padding:4px 0; font-size:11px; font-weight:650; background:color-mix(in srgb,var(--amber) var(--heat),var(--panel)) }
+.eq-scale { display:flex; align-items:center; gap:10px; padding:5px 24px 22px; color:var(--muted); font-size:12px }
+.eq-scale i { width:85px; height:8px; border-radius:4px; background:linear-gradient(to right,var(--panel),var(--amber)) }
+.eq-rank { display:grid; gap:3px; padding:8px 16px 12px }
+.eq-rank button { display:grid; grid-template-columns:62px minmax(0,1fr) 38px; gap:8px; align-items:center; min-height:34px; padding:4px 0; background:transparent; border:0; text-align:left; font-size:13px }
+.eq-rank button b { text-align:right }.eq-rank button i { background:var(--track); height:10px; border-radius:5px; overflow:hidden }.eq-rank button em { display:block; height:100%; background:var(--amber); border-radius:inherit }
+.eq-register .v36-sort,.equipment dialog .v36-sort { border:0; background:transparent }
+.eq-register tr[tabindex],.equipment dialog tr[tabindex] { cursor:pointer }
+.eq-performance { display:inline-flex; align-items:center; gap:6px; white-space:nowrap }
+.eq-performance small { color:var(--muted) }.eq-performance i { position:relative; width:29px; height:29px; border-radius:50% }.eq-performance i:after { content:''; position:absolute; inset:6px; border-radius:50%; background:var(--panel) }
+.eq-details { display:grid; grid-template-columns:minmax(110px,1fr) 2fr; gap:10px 24px }.eq-details dt { color:var(--muted) }.eq-details dd { margin:0 }
+@media(max-width:1000px){.eq-lower{grid-template-columns:1fr}}
+@media(max-width:760px){.eq-grid{grid-template-columns:1fr}.eq-stats{gap:8px}.eq-stats>div{flex:1;min-width:140px;padding:14px}.eq-chart-body{padding:10px}.eq-heatwrap table{min-width:570px}}

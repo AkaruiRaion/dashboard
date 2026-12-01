@@ -32,7 +32,7 @@ class SszDashboardTest extends TestCase
         $this->put(route('moonshine.dashboard.grants'), ['division_id' => $division->id, 'section' => 'ssz', 'ssz' => 1])->assertForbidden();
         $this->actingAs($admin, 'moonshine')->put(route('moonshine.dashboard.grants'), ['division_id' => $division->id, 'section' => 'ssz', 'ssz' => 1])->assertRedirect();
         $this->actingAs($user, 'moonshine')->get($page)->assertInertia(fn (Page $p) => $p->component('Ssz', false)
-            ->where('ssz.totals.plan', null)->has('ssz.records', 0)->where('fans', null)->where('attendanceUrl', null)->where('safetyUrl', null));
+            ->where('ssz.totals.plan', null)->has('ssz.records', 0)->missing('fans')->where('attendanceUrl', null)->where('safetyUrl', null));
         $this->getJson($record)->assertNotFound();
         $token = $this->getJson(route('dashboard.changes'))->assertJsonPath('ssz', true)->json('token');
         $this->actingAs($admin, 'moonshine')->put(route('moonshine.dashboard.grants'), ['division_id' => $division->id, 'section' => 'ssz', 'ssz' => 0])->assertRedirect();
@@ -44,24 +44,34 @@ class SszDashboardTest extends TestCase
 
     public function test_archive_matches_source_totals_filters_and_separate_historical_period(): void
     {
-        if (! is_file(base_path('dashboard_v3_6.html'))) {
-            $this->markTestSkipped('Требуется исходный HTML-макет v3.6.');
-        }
         $this->withoutVite();
         $this->travelTo(CarbonImmutable::parse('2026-11-10 12:00 Europe/Moscow'));
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        DB::table('ssz_rows')->insert(['id' => 'ssz:563:5', 'report_date' => '2026-10-13', 'unit' => '1', 'canonical_unit' => 'Цех 1',
+            'is_total' => false, 'sheet' => '13.10', 'row_number' => 5, 'plan' => 15, 'fact' => 14,
+            'source_row' => json_encode(['id' => 'ssz:563:5', 'plan' => 15, 'fact' => 14])]);
         $this->artisan('dashboard:import-ssz-archive')->assertSuccessful();
         $this->artisan('dashboard:import-ssz-archive')->assertSuccessful();
-        $this->assertDatabaseCount('ssz_rows', 1651);
+        $this->assertDatabaseCount('ssz_rows', 2686);
+        $this->assertDatabaseHas('ssz_rows', ['id' => 'ssz:563:5', 'superseded' => true]);
+        $this->getJson(route('dashboard.ssz.record', ['id' => 'ssz:563:5']))->assertOk()->assertJsonPath('fact', 14);
+        $this->get(route('dashboard.ssz', ['unit' => 'Участок 27', 'period' => 'year']))->assertInertia(fn (Page $p) => $p
+            ->where('ssz.units.0.unit', 'Участок 27')->where('period', 'year'));
+        $this->get(route('dashboard.ssz.workshop'))->assertInertia(fn (Page $p) => $p->where('fans.snapshot', '2026-10-15'));
+        $this->get(route('dashboard.ssz', ['from' => '2026-01-01', 'to' => '2026-11-20']))->assertInertia(fn (Page $p) => $p
+            ->has('source.files', 3)->where('source.to', '2026-11-20')->has('ssz.records', 2494)->has('ssz.days', 191)->has('ssz.summaries', 191)
+            ->where('ssz.totals.plan', 78547)->where('ssz.totals.fact', 78504));
+        $this->get(route('dashboard.ssz', ['from' => '2026-10-13', 'to' => '2026-10-13']))->assertInertia(fn (Page $p) => $p
+            ->has('ssz.records', 13)->where('ssz.totals.plan', 468)->where('ssz.totals.fact', 468));
         DB::table('enterprise_calendar_days')->insert(['date' => '2026-11-09', 'working' => true]);
-        $this->get('/')->assertInertia(fn (Page $p) => $p->where('sszDate', '2026-11-09')->where('ssz.totals.plan', null)
-            ->has('ssz.history', 7)->where('ssz.history.6.date', '2026-10-13')->where('ssz.history.6.plan', 423)->where('ssz.history.6.fact', 422));
+        $this->get('/')->assertInertia(fn (Page $p) => $p->where('sszDate', '2026-11-09')->where('ssz.totals.plan', 255)
+            ->has('ssz.history', 0)->where('ssz.totals.fact', 255));
         $filters = ['from' => '2026-04-08', 'to' => '2026-04-08'];
         $url = fn (array $more = []): string => route('dashboard.ssz', [...$filters, ...$more]);
         $this->get($url())->assertInertia(fn (Page $p) => $p->where('ssz.totals.plan', 375)->where('ssz.totals.fact', 375)
-            ->has('ssz.summaries', 1)->has('ssz.cells', 13)->has('ssz.records', 13)->where('fans.snapshot', '2026-10-15'));
+            ->has('ssz.summaries', 1)->has('ssz.cells', 13)->has('ssz.records', 13)->missing('fans'));
         $this->get($url(['unit' => 'Цех 1', 'category' => 'Изготовление']))->assertInertia(fn (Page $p) => $p
-            ->where('ssz.totals.plan', 23)->where('ssz.totals.fact', 23)->has('ssz.records', 1)->has('ssz.summaries', 0)->where('fans', null));
+            ->where('ssz.totals.plan', 23)->where('ssz.totals.fact', 23)->has('ssz.records', 1)->has('ssz.summaries', 0)->missing('fans'));
         $this->getJson(route('dashboard.ssz.record', ['id' => 'ssz:507:15']))->assertOk()->assertJsonPath('sourcePercent.error', '#DIV/0!');
         $this->get($url(['category' => 'unknown']))->assertSessionHasErrors('category');
     }

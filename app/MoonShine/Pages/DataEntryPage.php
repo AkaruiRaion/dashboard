@@ -13,7 +13,6 @@ use App\Services\DataEntry\DataEntryService;
 use App\Services\DataEntry\ReportingCalendar;
 use App\Services\DataEntry\ReportWindowLock;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use MoonShine\Contracts\UI\ComponentContract;
 use MoonShine\Laravel\Pages\Page;
 use MoonShine\Support\Enums\FormMethod;
@@ -31,7 +30,6 @@ use MoonShine\UI\Fields\Date;
 use MoonShine\UI\Fields\Hidden;
 use MoonShine\UI\Fields\Number;
 use MoonShine\UI\Fields\Select;
-use MoonShine\UI\Fields\Switcher;
 use MoonShine\UI\Fields\Text;
 
 class DataEntryPage extends Page
@@ -78,20 +76,6 @@ class DataEntryPage extends Page
 
         if ($user->isSuperUser()) {
             $tabs[] = Tab::make('Контроль заполнения', [$this->control($context)])->setId('control');
-            $tabs[] = Tab::make('Назначение форм', [$this->assignments($context)])->setId('assignments');
-            $tabs[] = Tab::make('Дашборд', [
-                ...collect(['safety' => 'Безопасность', 'attendance' => 'Явка', 'ssz' => 'ССЗ', 'quality' => 'Качество'])->map(fn (string $label, string $section) => FormBuilder::make(route('moonshine.dashboard.grants'))->name('grants-'.$section)
-                    ->fields([
-                        Hidden::make('_method')->setValue('PUT'),
-                        Hidden::make('division_id')->setValue($context['division']->id),
-                        Hidden::make('section')->setValue($section),
-                        Switcher::make('Просмотр раздела «'.$label.'»', $section),
-                    ])->fill([$section => DB::table('dashboard_section_grants')->where([
-                        'division_id' => $context['division']->id, 'section' => $section,
-                    ])->exists()])->submit('Сохранить доступ')
-                )->values()->all(),
-                ActionButton::make('Календарь предприятия', app(EnterpriseCalendarPage::class)->getUrl()),
-            ])->setId('dashboard-settings');
         }
 
         $messages = [];
@@ -234,31 +218,6 @@ class DataEntryPage extends Page
     }
 
     /** @param array<string, mixed> $context */
-    private function assignments(array $context): Box
-    {
-        $options = collect(config('data_entry.forms'))->mapWithKeys(
-            static fn (array $form, string $key): array => [$key => $form['number'].' · '.$form['title']],
-        )->all();
-
-        return Box::make('Формы подразделения «'.e($context['division']->name).'»', [
-            Alert::make(icon: 'information-circle')->content(
-                'Выберите формы, которые заполняет это подразделение. Снятие назначения сохраняет прежние записи в журнале. Для другого подразделения измените фильтр вверху страницы.',
-            ),
-            FormBuilder::make(route('moonshine.data-entry.assignments'))->name('data-entry-assignments')
-                ->fields([
-                    Hidden::make('_method')->setValue('PUT'),
-                    Hidden::make('division_id'),
-                    Hidden::make('report_date'),
-                    Select::make('Назначенные формы', 'forms')->options($options)->multiple()->searchable()->nullable(),
-                ])
-                ->fill([
-                    'division_id' => $context['division']->id,
-                    'report_date' => $context['date'],
-                    'forms' => $context['assignments']->pluck('form_key')->all(),
-                ])->submit('Сохранить назначения'),
-        ]);
-    }
-
     private function statusLabel(?string $status): string
     {
         return match ($status) {

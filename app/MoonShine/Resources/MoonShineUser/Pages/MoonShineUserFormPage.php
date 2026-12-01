@@ -55,13 +55,14 @@ final class MoonShineUserFormPage extends FormPage
                             ->canApply(static fn (): bool => ! $isLdap),
 
                         BelongsTo::make(
-                            __('moonshine::ui.resource.role'),
+                            'Роль',
                             'moonshineUserRole',
                             formatted: static fn (MoonshineUserRole $model) => $model->name,
                             resource: MoonShineUserRoleResource::class,
                         )
-                            ->creatable()
-                            ->valuesQuery(static fn (Builder $q) => $q->select(['id', 'name'])),
+                            ->required()
+                            ->default(MoonshineUser::ROLE_VIEWER)
+                            ->valuesQuery(static fn (Builder $q) => $q->select(['id', 'name'])->whereIn('id', array_keys(MoonshineUser::ROLES))),
 
                         Flex::make([
                             Text::make(__('moonshine::ui.resource.name'), 'name')
@@ -82,6 +83,7 @@ final class MoonShineUserFormPage extends FormPage
                             resource: DivisionResource::class,
                         )
                             ->nullable()
+                            ->required()
                             ->searchable()
                             ->valuesQuery(static fn (Builder $query) => $query->select(['id', 'name'])->orderBy('name')),
 
@@ -124,8 +126,8 @@ final class MoonShineUserFormPage extends FormPage
                 Rule::unique($item->getOriginal()::class)->ignoreModel($item->getOriginal()),
             ],
             'name' => 'required',
-            'moonshine_user_role_id' => 'required',
-            'division_id' => ['nullable', 'integer', Rule::exists(Division::class, 'id')],
+            'moonshine_user_role_id' => ['required', 'integer', Rule::in(array_keys(MoonshineUser::ROLES)), Rule::exists(MoonshineUserRole::class, 'id')],
+            'division_id' => ['required', 'integer', Rule::exists(Division::class, 'id')],
             'email' => [
                 'sometimes',
                 'bail',

@@ -10,6 +10,7 @@ use App\Models\DataEntry\LaborMonthlyPlan;
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\Division;
+use App\Models\EmergencyTask;
 use App\Models\MoonshineUser;
 use App\Models\ProductType;
 use Carbon\CarbonImmutable;
@@ -27,12 +28,13 @@ class DataEntryService
 
     public function canAccessDivision(MoonshineUser $user, int $divisionId): bool
     {
-        return $divisionId > 0 && ($user->isSuperUser() || (int) $user->division_id === $divisionId);
+        return $user->canAccessAdmin() && $divisionId > 0 && ($user->isSuperUser() || (int) $user->division_id === $divisionId);
     }
 
     public function scopeAssignments(MoonshineUser $user): Builder
     {
         $query = DataEntryAssignment::query()
+            ->when(! $user->canAccessAdmin(), fn (Builder $query) => $query->whereRaw('1 = 0'))
             ->where('is_active', true)
             ->whereIn('form_key', array_keys(config('data_entry.forms')))
             ->when(! $user->isSuperUser(), fn (Builder $query) => $query->where('division_id', $user->division_id ?? 0));
@@ -42,6 +44,8 @@ class DataEntryService
 
     public function context(MoonshineUser $user, array $query): array
     {
+        abort_unless($user->canAccessAdmin(), 403);
+
         $filters = Validator::make($query, [
             'date' => ['nullable', 'date_format:Y-m-d'],
             'division_id' => ['nullable', 'integer', 'min:1'],
@@ -200,6 +204,11 @@ class DataEntryService
 
         return DB::transaction(function () use ($user, $assignment, $definition, $data, $reportingDate): DataEntryReport {
             Division::query()->lockForUpdate()->findOrFail($assignment->division_id);
+            if ($assignment->form_key === 'emergency_updates') {
+                EmergencyTask::query()->whereIn('id', array_column($data['rows']['updates'] ?? [], 'task_id'))
+                    ->orderBy('id')->lockForUpdate()->get();
+                $this->validateBusinessRules($assignment, $data);
+            }
             $locked = DataEntryAssignment::query()->lockForUpdate()->findOrFail($assignment->id);
             abort_unless($locked->is_active && $this->canAccessDivision($user, (int) $locked->division_id), 403);
             $report = DataEntryReport::query()->where('assignment_id', $locked->id)
@@ -259,6 +268,11 @@ class DataEntryService
         $values = $data['values'] ?? [];
         $completed = $data['intent'] === 'completed';
         $key = $assignment->form_key;
+        $emergencyTasks = $key === 'emergency_updates'
+            ? EmergencyTask::query()->where('division_id', $assignment->division_id)
+                ->where('issue_date', '<=', $data['report_date'])
+                ->whereIn('id', array_column($data['rows']['updates'] ?? [], 'task_id'))->get()->keyBy('id')
+            : collect();
         if ($key === 'equipment_daily_division' && isset($values['total'], $values['repair'], $values['idle'])
             && $values['total'] < $values['repair'] + $values['idle']) {
             $errors['values.total'] = 'Ремонт и простой не могут превышать общее количество оборудования.';
@@ -270,11 +284,30 @@ class DataEntryService
             $identifiers = [];
             foreach ($rows as $index => $row) {
                 $path = "rows.$tableKey.$index";
+                if ($key === 'emergency_updates') {
+                    $task = $emergencyTasks->get($row['task_id'] ?? null);
+                    if (isset($row['task_id']) && ! $task) {
+                        $errors["$path.task_id"] = 'Выберите задание своего подразделения, выданное не позже отчётных суток.';
+                    }
+                    if ($task && isset($row['position_number']) && $row['position_number'] > count($task->positions ?? [])) {
+                        $errors["$path.position_number"] = 'Такой позиции в задании нет.';
+                    }
+                    if ($completed && filled($row['new_due_date'] ?? null) && blank($row['due_basis'] ?? null)) {
+                        $errors["$path.due_basis"] = 'Укажите основание изменения установленного срока.';
+                    }
+                    if ($completed && ($row['state'] ?? null) === 'Выполнено' && blank($row['actual_date'] ?? null)) {
+                        $errors["$path.actual_date"] = 'Укажите дату фактического выполнения.';
+                    }
+                    if (isset($row['actual_date']) && ($row['actual_date'] > $data['report_date'] || ($task && $row['actual_date'] < $task->issue_date))) {
+                        $errors["$path.actual_date"] = 'Фактическая дата должна быть между выдачей задания и отчётными сутками.';
+                    }
+                }
                 if ($key === 'quality_act_link' && isset($row['record_id'])
                     && ! DB::table('quality_act_records')->where('id', $row['record_id'])->where('act_date', '<=', $data['report_date'])->exists()) {
                     $errors["$path.record_id"] = 'Выберите запись реестра с датой акта не позже отчётных суток.';
                 }
                 $identifier = match ($key) {
+                    'emergency_updates' => isset($row['task_id']) ? $row['task_id'].'|'.($row['position_number'] ?? 'task') : null,
                     'safety_events' => isset($row['event_number']) ? mb_strtolower(trim($row['event_number'])) : null,
                     'equipment_daily' => isset($row['nomen_division_id']) ? (int) $row['nomen_division_id'] : null,
                     'shift_output', 'shift_output_pdo' => $row['shift'] ?? null,

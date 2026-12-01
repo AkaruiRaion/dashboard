@@ -3,8 +3,9 @@ import { computed, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { dateLabel } from './attendanceNumbers.js';
 
-const props = defineProps({ url: String, period: String, today: String, from: String, to: String, division: [Number, String], divisions: Array, selection: Object });
-const presets = [['today', 'Сегодня'], ['week', '7 дней'], ['month', 'Месяц'], ['quarter', 'Квартал'], ['year', 'Год']];
+const props = defineProps({ url: String, period: String, today: String, from: String, to: String, division: [Number, String], divisions: Array, selection: Object,
+    dayLabel: { type: String, default: 'Сегодня' }, showDivision: { type: Boolean, default: true } });
+const presets = computed(() => [['today', props.dayLabel], ['week', '7 дней'], ['month', 'Месяц'], ['quarter', 'Квартал'], ['year', 'Год']]);
 const expanded = ref(props.period === 'custom');
 const start = ref(props.from || props.today);
 const end = ref(props.to || props.today);
@@ -31,14 +32,14 @@ function visit(period, division = props.division, from = props.from, to = props.
     <nav class="v31-periods" aria-label="Отчётный период">
         <button v-for="[key, label] in presets" :key="key" :class="{selected: period === key}" :aria-pressed="period === key" @click="expanded = false; visit(key)">{{ label }}</button>
         <button :class="{selected: period === 'custom'}" :aria-expanded="expanded" @click="expanded = !expanded">Выбрать период ▾</button>
-        <span v-if="from && to">{{ dateLabel(from) }} — {{ dateLabel(to) }}</span>
+        <span v-if="from && to"><slot name="period-summary">{{ dateLabel(from) }} — {{ dateLabel(to) }}</slot></span>
     </nav>
     <form v-if="expanded" class="v31-range" @submit.prevent="visit('custom', division, start, end)">
         <label>ОТ<input type="date" v-model="start" :max="today" required></label>
         <label>ДО<input type="date" v-model="end" :min="start" :max="latestEnd" required></label>
         <button class="primary">Применить</button>
     </form>
-    <div class="v31-filters">
+    <div v-if="showDivision" class="v31-filters">
         <slot name="filters">
         <label>Цех / подразделение<select :value="division ?? ''" @change="visit(period, $event.target.value)">
             <option value="">Все</option><option v-for="item in divisions" :key="item.id" :value="item.id">{{ item.name }}</option>
