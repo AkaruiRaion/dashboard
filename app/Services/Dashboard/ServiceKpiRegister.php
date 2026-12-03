@@ -41,7 +41,7 @@ class ServiceKpiRegister
     }
 
     /** @return array{added:array,skipped:array,empty:array} */
-    public function append(int $year, array $book): array
+    public function append(int $year, array $book, bool $replace = false): array
     {
         $filled = [];
         foreach ($book['services'] as $group) {
@@ -64,7 +64,7 @@ class ServiceKpiRegister
         $empty = array_values(array_diff($book['months'], $available));
         $json = fn (array $data): string => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
-        return DB::transaction(function () use ($year, $book, $available, $empty, $json): array {
+        return DB::transaction(function () use ($year, $book, $available, $empty, $json, $replace): array {
             $table = DB::table('service_kpi_registers');
             $created = $table->insertOrIgnore(['year' => $year, 'file' => $book['file'], 'sheet' => $book['sheet'],
                 'months' => $json($available), 'services' => $json($this->selectMonths($book, $available)['services']), 'revision' => (string) Str::uuid()]);
@@ -74,6 +74,27 @@ class ServiceKpiRegister
             $yearRegister = $table->where('year', $year);
             $register = (clone $yearRegister)->lockForUpdate()->firstOrFail();
             $existing = array_merge(...array_column(self::books($register), 'months'));
+            if ($replace) {
+                $books = self::books($register);
+                foreach ($books as &$previous) {
+                    $keep = array_diff($previous['months'], $available);
+                    $columns = array_intersect_key($previous['columns'], $keep);
+                    $previous = $this->selectMonths($previous, $keep);
+                    $previous['columns'] = array_values($columns);
+                }
+                unset($previous);
+                $base = array_shift($books);
+                $baseMonths = [];
+                foreach ($base['months'] as $i => $label) {
+                    $baseMonths[$base['columns'][$i] - 2] = $label;
+                }
+                $books = array_values(array_filter($books, fn (array $old): bool => $old['months'] !== []));
+                $books[] = $this->selectMonths($book, $available);
+                $yearRegister->update(['months' => $json($baseMonths), 'services' => $json($base['services']),
+                    'additional_workbooks' => $json($books), 'revision' => (string) Str::uuid()]);
+
+                return ['added' => array_values($available), 'skipped' => [], 'empty' => $empty];
+            }
             $new = array_diff($available, $existing);
             if ($new) {
                 $extras = json_decode($register->additional_workbooks ?? '[]', true, flags: JSON_THROW_ON_ERROR);

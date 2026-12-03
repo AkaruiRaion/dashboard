@@ -42,11 +42,11 @@ class FanScheduleController extends Controller
     public function import(Request $request, FanScheduleWorkbook $workbook, FanScheduleWriter $writer): RedirectResponse
     {
         abort_unless($request->user()->canImportFanSchedule(), 403);
-        $data = $request->validate(['workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192']]);
-        $result = $writer->import($workbook->read($data['workbook']->getRealPath()));
+        $data = $request->validate(['mode' => ['sometimes', 'required', 'in:skip,replace'], 'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192']]);
+        $result = $writer->import($workbook->read($data['workbook']->getRealPath()), ($data['mode'] ?? 'skip') === 'replace');
 
         return redirect(app(FanSchedulePage::class)->getUrl())
-            ->with('fans_status', "Добавлено записей: {$result['added']}. Пропущено дублей: {$result['duplicates']}.");
+            ->with('fans_status', "Добавлено записей: {$result['added']}. Пропущено дублей: {$result['duplicates']}.".($result['replaced'] ? " Заменено: {$result['replaced']}." : ''));
     }
 
     public function assign(Request $request): RedirectResponse

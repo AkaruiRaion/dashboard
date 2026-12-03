@@ -18,14 +18,13 @@ class ServiceKpiWorkbook extends XlsxWorksheet
 
     public function __construct(private readonly ServiceKpiRegister $register) {}
 
-    public function template(int $year): array
+    public function template(int $year, bool $allMonths = false): array
     {
         $table = DB::table('service_kpi_registers');
         $record = (clone $table)->where('year', $year)->first() ?? $table->orderByDesc('year')->first();
-        $sameYear = $record && (int) $record->year === $year;
         $books = $record ? ServiceKpiRegister::books($record) : [];
-        $available = $sameYear ? array_merge(...array_column($books, 'months')) : [];
-        $months = array_values(array_diff(ServiceKpiRegister::MONTHS, $available)) ?: ServiceKpiRegister::MONTHS;
+        $existing = ! $allMonths && $record && (int) $record->year === $year ? array_merge(...array_column($books, 'months')) : [];
+        $months = array_values(array_diff(ServiceKpiRegister::MONTHS, $existing)) ?: ServiceKpiRegister::MONTHS;
         $latest = $books ? end($books) : [];
         $rows = [['№', 'Наименование показателя', ...$months]];
         foreach ($latest['services'] ?? [] as $group) {
@@ -39,11 +38,17 @@ class ServiceKpiWorkbook extends XlsxWorksheet
         return $rows;
     }
 
-    public function publish(int $year, string $filename, string $path): array
+    public function publish(int $year, string $filename, string $path, bool $replace = false): array
     {
         $record = DB::table('service_kpi_registers')->where('year', $year)->first();
         $existing = $record ? array_merge(...array_column(ServiceKpiRegister::books($record), 'months')) : [];
-        $rows = $this->read($path, array_map('mb_strtolower', $existing));
+        $rows = $this->read($path, $replace ? [] : array_map('mb_strtolower', $existing));
+
+        return $this->publishRows($year, $filename, $rows, $replace);
+    }
+
+    public function publishRows(int $year, string $filename, array $rows, bool $replace): array
+    {
         ksort($rows);
         $header = $rows[1] ?? [];
         unset($rows[1]);
@@ -105,7 +110,7 @@ class ServiceKpiWorkbook extends XlsxWorksheet
             }
         }
 
-        return $this->register->append($year, ['file' => $filename, 'sheet' => self::SHEET, 'months' => $months, 'services' => array_values($groups)]);
+        return $this->register->append($year, ['file' => $filename, 'sheet' => self::SHEET, 'months' => $months, 'services' => array_values($groups)], $replace);
     }
 
     private function percentage(?string $raw, string $cell): ?float

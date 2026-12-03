@@ -7,15 +7,18 @@
     <label>Отчётный год <input name="year" type="number" min="1900" max="9998" required class="form-input" value="{{ old('year', $year) }}"></label>
     <a class="btn" id="kpi-template" href="{{ route('moonshine.kpi.template', ['year'=>$year]) }}">Скачать шаблон для выбранного года</a>
     <label>Книга KPI <input type="file" name="workbook" accept=".xlsx" class="form-input" required></label>
-    <p>Будут добавлены только новые месяцы выбранного года. Месяцы, которые уже опубликованы или полностью пусты, пропускаются. При ошибке загрузка отменяется целиком.</p>
+    @include('moonshine.import-mode')
+    <p>Ежемесячное обновление УТК. Единица замены — заполненный месяц выбранного года. Полностью пустые месяцы пропускаются.</p>
     <button class="btn btn-primary" type="submit">Импортировать и опубликовать</button>
 </form>
 <script>
     (() => {
         const link = document.getElementById('kpi-template');
         const year = link.closest('form').elements.year;
-        const update = () => { const url = new URL(link.href); url.searchParams.set('year', year.value); link.href = url; };
+        const mode = link.closest('form').elements.mode;
+        const update = () => { const url = new URL(link.href); url.searchParams.set('year', year.value); url.searchParams.set('mode', mode.value); link.href = url; };
         year.addEventListener('input', update);
+        mode.addEventListener('change', update);
         update();
     })();
 </script>

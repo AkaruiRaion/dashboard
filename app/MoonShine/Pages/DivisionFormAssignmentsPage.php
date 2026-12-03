@@ -6,6 +6,8 @@ namespace App\MoonShine\Pages;
 
 use App\Models\DataEntryAssignment;
 use App\Models\Division;
+use App\Services\Dashboard\RegisterWorkbook;
+use Illuminate\Support\Facades\DB;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Page;
 use MoonShine\Support\Enums\FormMethod;
@@ -40,6 +42,9 @@ class DivisionFormAssignmentsPage extends Page
         $options = collect(config('data_entry.forms'))->mapWithKeys(
             static fn (array $form, string $key): array => [$key => $form['number'].' · '.$form['title']],
         )->all();
+        if (! config('data_entry.emergency_updates_enabled')) {
+            $options['emergency_updates'] = '11.1 · Аварийные задания — ручное ведение реестра';
+        }
         $assigned = DataEntryAssignment::query()->where('division_id', $division->id)->where('is_active', true)
             ->whereIn('form_key', array_keys($options))->pluck('form_key')->all();
         $components = [];
@@ -71,6 +76,15 @@ class DivisionFormAssignmentsPage extends Page
                     Hidden::make('division_id')->setValue($division->id),
                     Select::make('Ручное заполнение', 'enabled')->options([0 => 'Не назначено', 1 => 'Разрешено']),
                 ])->fill(['enabled' => (int) $division->engine_register_entry])->submit('Сохранить назначение'),
+            ]),
+            Box::make('Ввод и импорт по разделам', [
+                FormBuilder::make(route('moonshine.register.assign'))->name('register-input-assignments')->fields([
+                    Hidden::make('_method')->setValue('PUT'),
+                    Hidden::make('division_id')->setValue($division->id),
+                    Select::make('Назначения подразделения', 'datasets')->multiple()->nullable()->options(
+                        collect(RegisterWorkbook::OPTIONS)->map(fn ($label, $key) => str_ends_with($key, '_entry') ? $label : $label.' · импорт XLSX')->all()
+                    ),
+                ])->fill(['datasets' => DB::table('register_input_grants')->where('division_id', $division->id)->pluck('dataset')->all()])->submit('Сохранить назначения ввода и импорта'),
             ]),
             Box::make('График вентиляторов', [
                 FormBuilder::make(route('moonshine.fans.assign'))->name('fan-schedule-assignment')->fields([

@@ -29,7 +29,7 @@ function exportRows() {
     <section class="em-panel">
         <header><h2>Реестр двигателей</h2><small>{{ rows.length }} записей в отборе</small>
             <details class="em-source"><summary>Источник</summary>
-                <p>Архив из книги «Двигатели в эксплуатации_ (правка).xlsx», лист Sheet1. Дата среза и координаты установок в книге отсутствуют. Номер исходной строки или отметка о ручном вводе доступны в карточке двигателя.</p>
+                <p>Архив из книги «Двигатели в эксплуатации_ (правка).xlsx», лист Sheet1. Дата среза и координаты установок в книге отсутствуют. Источник последующей загрузки, номер строки или отметка о ручном вводе доступны в карточке двигателя.</p>
             </details>
         </header>
         <div class="em-table"><table><thead><tr><th v-for="(label,key) in columns" :key="key" :aria-sort="key==='runtime'?(order===1?'ascending':order===-1?'descending':'none'):undefined">

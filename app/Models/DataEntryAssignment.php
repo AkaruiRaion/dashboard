@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Database\Factories\DataEntryAssignmentFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -20,6 +21,11 @@ class DataEntryAssignment extends Model
     protected function casts(): array
     {
         return ['division_id' => 'integer', 'is_active' => 'boolean'];
+    }
+
+    public function scopeForDailyReport(Builder $query): Builder
+    {
+        return $query->when(! config('data_entry.emergency_updates_enabled'), fn (Builder $builder) => $builder->where('form_key', '!=', 'emergency_updates'));
     }
 
     public function division(): BelongsTo

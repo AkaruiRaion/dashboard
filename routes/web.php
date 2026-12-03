@@ -9,6 +9,7 @@ use App\Http\Controllers\EmergencyTaskController;
 use App\Http\Controllers\EngineRegisterController;
 use App\Http\Controllers\FanScheduleController;
 use App\Http\Controllers\OpimController;
+use App\Http\Controllers\RegisterInputController;
 use App\Http\Controllers\ServiceKpiImportController;
 use App\Http\Middleware\EnsureAdminAccess;
 use Illuminate\Routing\Router;
@@ -43,6 +44,9 @@ Route::middleware([Authenticate::class, 'cache.headers:private;no_store', Middle
 
 Route::moonshine(static function (Router $router): void {
     $router->middleware([Authenticate::class, EnsureAdminAccess::class])->group(function (Router $router): void {
+        $router->put('register-input/assignments', [RegisterInputController::class, 'assign'])->name('register.assign');
+        $router->get('register-input/{dataset}/template', [RegisterInputController::class, 'template'])->name('register.template');
+        $router->post('register-input/{dataset}', [RegisterInputController::class, 'store'])->name('register.store');
         $router->post('engine-register', [EngineRegisterController::class, 'save'])->name('map.create');
         $router->put('engine-register/{id}', [EngineRegisterController::class, 'save'])->whereNumber('id')->name('map.update');
         $router->put('engine-register/assignment', [EngineRegisterController::class, 'assign'])->name('map.assign');

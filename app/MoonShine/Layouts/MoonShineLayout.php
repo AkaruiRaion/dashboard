@@ -13,6 +13,7 @@ use App\MoonShine\Pages\EngineRegisterPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
 use App\MoonShine\Pages\FanSchedulePage;
 use App\MoonShine\Pages\OpimRegistersPage;
+use App\MoonShine\Pages\RegisterInputPage;
 use App\MoonShine\Pages\ServiceKpiImportPage;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
@@ -61,6 +62,8 @@ final class MoonShineLayout extends AppLayout
             MenuItem::make(static fn (): string => route('dashboard.overview'), 'Общий обзор')->icon('home'),
             MenuGroup::make('Отчётность', [
                 MenuItem::make(DataEntryPage::class, 'Внесение данных')->icon('pencil-square'),
+                MenuItem::make(RegisterInputPage::class, 'Ввод и импорт по разделам')->icon('table-cells')
+                    ->canSee(static fn (): bool => ! empty(request()->user()?->registerInputs())),
                 MenuItem::make(EngineRegisterPage::class, 'Реестр двигателей')->icon('map')
                     ->canSee(static fn (): bool => request()->user()?->canEnterEngineRegister() ?? false),
                 MenuItem::make(FanSchedulePage::class, 'График вентиляторов')->icon('calendar-days')

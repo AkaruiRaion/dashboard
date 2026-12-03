@@ -96,10 +96,10 @@ class OpimDashboardTest extends TestCase
             $keys = array_flip(array_column($sheet['fields'], 0));
             $new = [$keys['engine'] => 'Новый двигатель', $keys['base'] => '0,50', $keys['plan'] => 'июнь 2026'];
             $known = [$keys['engine'] => $sheet['rows'][0]['engine'], $keys['base'] => 123456];
-            $submit = function (array $rows) use ($book, $headers, $path) {
+            $submit = function (array $rows, string $mode = 'skip') use ($book, $headers, $path) {
                 $book->write($path, [$headers, ...$rows]);
 
-                return $this->post(route('moonshine.opim.import', 1), ['as_of' => '2026-12-01', 'workbook' => new UploadedFile($path, 'ОПиМ.xlsx', test: true)]);
+                return $this->post(route('moonshine.opim.import', 1), ['mode' => $mode, 'as_of' => '2026-12-01', 'workbook' => new UploadedFile($path, 'ОПиМ.xlsx', test: true)]);
             };
             $submit([$new, [$keys['engine'] => 'Ошибка', $keys['fact'] => '31.02.2026']])->assertSessionHasErrors('workbook');
             $this->assertSame(1, $register->sheet(1)['revision']);
@@ -110,6 +110,9 @@ class OpimDashboardTest extends TestCase
             $this->assertSame($sheet['rows'][0], $result['rows'][0]);
             $this->assertSame(61, $result['rows'][32]['vat']);
             $this->assertCount(45, $register->sheet(2)['rows']);
+            $submit([$known], 'replace')->assertSessionHasNoErrors();
+            $this->assertSame($sheet['rows'][0]['id'], $register->sheet(1)['rows'][0]['id']);
+            $this->assertSame(12345600, $register->sheet(1)['rows'][0]['base']);
         } finally {
             unlink($path);
         }

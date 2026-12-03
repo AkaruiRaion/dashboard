@@ -23,9 +23,9 @@ defineProps({
             <AttendanceFilters :url="attendanceUrl" day-label="Сутки" :show-division="false" v-bind="{period,today,from,to,division}">
                 <template #period-summary>
                     {{ dateLabel(from) }} — {{ dateLabel(to) }} · состояние на дату ДО
-                    <template v-if="division"> · {{ archiveDivision }}
+                </template>
+                <template v-if="division" #selection-summary> · {{ archiveDivision }}
                         <Link :href="attendanceUrl" :data="period === 'custom' ? { period, from, to } : { period }">Сбросить отбор</Link>
-                    </template>
                 </template>
             </AttendanceFilters>
             <nav class="attendance-production-tabs" aria-label="Разделы производства">
@@ -40,7 +40,7 @@ defineProps({
                         <div class="v35-period-ring">
                             <AttendanceRing />
                             <div>
-                                <h3>{{ period === 'today' ? 'Данные за предыдущие сутки не представлены' : 'Данные не представлены' }}</h3>
+                                <h3>{{ period === 'today' ? 'Данные за последние отчётные сутки не представлены' : 'Данные не представлены' }}</h3>
                                 <template v-if="archiveRange">
                                     <p>В архиве селекторов доступны {{ recordCount }} записей явки.</p>
                                     <Link class="primary archive-link" :href="attendanceUrl" :data="{ period: 'custom', ...archiveRange, division: division || undefined }">Открыть архив селекторов</Link>

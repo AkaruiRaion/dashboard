@@ -67,7 +67,7 @@ class PublishedSsz
         $factValue = $number($fact?->fact);
 
         return ['id' => 'daily:'.$base->report_date.':'.$base->division_id.':'.($plan?->id ?? 0), 'date' => $base->report_date,
-            'unit' => $base->division_name, 'divisionId' => $base->division_id, 'source' => 'daily', 'sheet' => 'Дневной отчёт', 'row' => null,
+            'formVersion' => max((int) $plan?->form_version_id, (int) $fact?->form_version_id), 'unit' => $base->division_name, 'divisionId' => $base->division_id, 'source' => 'daily', 'sheet' => 'Дневной отчёт', 'row' => null,
             'plan' => $planValue, 'fact' => $factValue, 'sourcePercent' => null, 'correction' => $number($fact?->correction ?? $plan?->correction),
             'planAuthor' => $plan?->author, 'factAuthor' => $fact?->division_name, 'planCorrection' => $number($plan?->correction), 'factCorrection' => $number($fact?->correction),
             'correctionReason' => $notes('correction_reason'), 'note' => $notes('deviation'), 'oun' => $notes('oun'), 'categories' => $categories];

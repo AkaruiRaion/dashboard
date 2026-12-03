@@ -16,14 +16,19 @@ class ServiceKpiQuery
             return null;
         }
         $groups = $options = $months = $segments = [];
-        foreach (ServiceKpiRegister::books($register) as $edition => $book) {
+        $books = ServiceKpiRegister::books($register);
+        $baseIds = [];
+        foreach ($books[0]['services'] as $original) {
+            $baseIds[mb_strtolower(preg_replace('/\s+/u', ' ', trim($original['name'])))] = $original['id'];
+        }
+        foreach ($books as $book) {
             foreach ($book['months'] as $index => $label) {
                 $m = array_search($label, ServiceKpiRegister::MONTHS, true) + 1;
                 $months[$m] = $label;
                 $segments[$m] ??= [];
                 foreach ($book['services'] as $source) {
                     $name = mb_strtolower(preg_replace('/\s+/u', ' ', trim($source['name'])));
-                    $options[$name] ??= ['id' => $edition === 0 ? $source['id'] : 's'.substr(hash('sha256', $name), 0, 18), 'name' => $source['name']];
+                    $options[$name] ??= ['id' => $baseIds[$name] ?? 's'.substr(hash('sha256', $name), 0, 18), 'name' => $source['name']];
                     $id = $options[$name]['id'];
                     if (($service !== null && $id !== $service) || ($month !== null && $month !== $m)) {
                         continue;

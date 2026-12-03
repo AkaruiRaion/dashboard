@@ -65,37 +65,42 @@ class OpimRegister
         $this->publish($sheet, $rows, $date, $revision);
     }
 
-    /** @return array{added:int,skipped:int} */
-    public function append(int $id, string $date, array $input): array
+    /** @return array{added:int,skipped:int,replaced:int} */
+    public function append(int $id, string $date, array $input, bool $replace = false): array
     {
-        return DB::transaction(function () use ($id, $date, $input): array {
+        return DB::transaction(function () use ($id, $date, $input, $replace): array {
             $sheet = $this->decode(DB::table('opim_registers')->where('id', $id)->lockForUpdate()->firstOrFail());
             $rows = $sheet['rows'];
             $seen = [];
-            foreach ($rows as $row) {
-                $seen[$this->engineKey($row['engine'])] = true;
+            foreach ($rows as $index => $row) {
+                $seen[$this->engineKey($row['engine'])] = $index;
             }
-            $skipped = 0;
+            $skipped = $replaced = 0;
             foreach ($input as $line => $values) {
                 $key = $this->engineKey((string) ($values['engine'] ?? ''));
-                if (isset($seen[$key])) {
+                if (isset($seen[$key]) && ! $replace) {
                     $skipped++;
 
                     continue;
                 }
                 try {
-                    $rows[] = [...$this->position($sheet, $values), 'id' => (string) Str::uuid(), 'row' => $line];
+                    $index = $seen[$key] ?? count($rows);
+                    $position = $this->position($sheet, $values);
+                    if (isset($rows[$index])) {
+                        $replaced++;
+                    }
+                    $rows[$index] = [...$position, 'id' => $rows[$index]['id'] ?? (string) Str::uuid(), 'row' => $line];
                 } catch (ValidationException $e) {
                     throw ValidationException::withMessages(['workbook' => "Строка $line. ".collect($e->errors())->flatten()->first()]);
                 }
-                $seen[$key] = true;
+                $seen[$key] = $index;
             }
             $added = count($rows) - count($sheet['rows']);
-            if ($added > 0) {
+            if ($added + $replaced > 0) {
                 $this->publish($sheet, $rows, $date, $sheet['revision']);
             }
 
-            return compact('added', 'skipped');
+            return compact('added', 'skipped', 'replaced');
         }, 3);
     }
 

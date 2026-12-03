@@ -19,7 +19,7 @@ class SszQuery
         return $metadata ? json_decode($metadata, true, flags: JSON_THROW_ON_ERROR) : ['units' => [], 'categories' => [], 'fans' => null];
     }
 
-    private function unitName(string $name, array $units): string
+    public function unitName(string $name, array $units): string
     {
         $short = Division::dashboardName($name);
         if (isset($units[$short])) {
@@ -51,7 +51,24 @@ class SszQuery
             $source = DB::table('ssz_rows')->where('superseded', false)->whereBetween('report_date', [$from, $to])
                 ->when($unit, fn ($query) => $query->where('canonical_unit', $unit))
                 ->orderBy('report_date')->orderBy('row_number')->get();
+            $published = $this->published->rows($from, $to);
+            $units = $published->isEmpty() ? [] : $this->archiveMetadata()['units'];
+            $latestForms = [];
+            foreach ($published as $raw) {
+                $name = $this->unitName($raw['unit'], $units);
+                $latestForms[$raw['date']][$name] = max($latestForms[$raw['date']][$name] ?? 0, $raw['formVersion']);
+            }
+            $imported = [];
             foreach ($source as $record) {
+                if (str_starts_with($record->id, 'xlsx:')) {
+                    $raw = json_decode($record->source_row, true, flags: JSON_THROW_ON_ERROR);
+                    $imported[$record->report_date][$record->canonical_unit] = ($latestForms[$record->report_date][$record->canonical_unit] ?? 0) <= ($raw['throughFormVersion'] ?? 0);
+                }
+            }
+            foreach ($source as $record) {
+                if (! $record->is_total && isset($imported[$record->report_date][$record->canonical_unit]) && (! str_starts_with($record->id, 'xlsx:') || ! $imported[$record->report_date][$record->canonical_unit])) {
+                    continue;
+                }
                 $raw = json_decode($record->source_row, true, flags: JSON_THROW_ON_ERROR);
                 $raw = [...$raw, 'id' => $record->id, 'date' => $record->report_date, 'unit' => $record->unit,
                     'plan' => $record->plan, 'fact' => $record->fact, 'sheet' => $record->sheet, 'row' => $record->row_number];
@@ -65,10 +82,11 @@ class SszQuery
                     $records->push($row);
                 }
             }
-            $published = $this->published->rows($from, $to);
-            $units = $published->isEmpty() ? [] : $this->archiveMetadata()['units'];
             foreach ($published as $raw) {
                 $name = $this->unitName($raw['unit'], $units);
+                if ($imported[$raw['date']][$name] ?? false) {
+                    continue;
+                }
                 if ($unit === null || $name === $unit) {
                     $row = $this->project($raw, $name, $category);
                     if ($row !== null) {
@@ -149,6 +167,9 @@ class SszQuery
         }
         $row = DB::table('ssz_rows')->where('id', $id)->firstOrFail(['source_row']);
 
-        return json_decode($row->source_row, true, flags: JSON_THROW_ON_ERROR);
+        $record = json_decode($row->source_row, true, flags: JSON_THROW_ON_ERROR);
+        unset($record['throughFormVersion']);
+
+        return $record;
     }
 }

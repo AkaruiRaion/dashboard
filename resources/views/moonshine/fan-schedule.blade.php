@@ -1,6 +1,7 @@
 @if(session('fans_status'))<p role="status">{{ session('fans_status') }}</p>@endif
 @if($errors->any())<ul role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
 @if($entry)
+    <p>Ежедневное обновление графика · ПДО.</p>
     <h2>{{ $edit ? 'Изменить выпуск' : 'Запланировать выпуск' }}</h2>
     <form action="{{ route('moonshine.fans.save') }}" method="POST" class="space-y-4">
         @csrf
@@ -19,7 +20,8 @@
     <form action="{{ route('moonshine.fans.import') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
         @csrf
         <p>Заполните лист «Вентиляторы». Столбцы по порядку — изделие, плановая дата, план, факт и фактическая дата. Для будущего выпуска оставьте оба поля факта пустыми.</p>
-        <p>Строки с существующей парой «изделие и плановая дата» будут пропущены. При ошибке в данных загрузка отменяется целиком.</p>
+        @include('moonshine.import-mode')
+        <p>Ежедневное обновление ПДО. Записи сопоставляются по изделию и плановой дате.</p>
         <a class="btn" href="{{ route('moonshine.fans.template') }}">Скачать шаблон XLSX</a>
         <label>Книга Excel <input type="file" name="workbook" accept=".xlsx" required></label>
         <button class="btn btn-primary" type="submit">Импортировать график</button>

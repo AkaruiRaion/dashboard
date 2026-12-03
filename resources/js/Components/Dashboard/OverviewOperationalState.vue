@@ -28,7 +28,7 @@ const periodLabel = computed(() => rangeLabel(props.from, props.to));
 const attendanceTotals = computed(() => props.totals ?? props.attendanceHistory);
 const plurals = new Intl.PluralRules('ru');
 const withCount = (value, one, few, many) => count(value) + ' ' + ({ one, few }[plurals.select(value)] ?? many);
-const missing = computed(() => props.period === 'today' ? 'Данные за предыдущие сутки не представлены' : 'Данные за выбранный период не представлены');
+const missing = computed(() => props.period === 'today' ? 'Данные за последние отчётные сутки не представлены' : 'Данные за выбранный период не представлены');
 const history = computed(() => {
     const days = props.ssz?.history ?? [];
     const ratios = days.map(day => day.plan > 0 && day.fact != null ? day.fact / day.plan : 0);

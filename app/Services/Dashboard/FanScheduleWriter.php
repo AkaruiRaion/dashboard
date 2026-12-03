@@ -35,8 +35,8 @@ class FanScheduleWriter
         ];
     }
 
-    /** @return array{added:int,duplicates:int} */
-    public function import(array $sheet): array
+    /** @return array{added:int,duplicates:int,replaced:int} */
+    public function import(array $sheet, bool $replace = false): array
     {
         if (array_shift($sheet) !== FanScheduleWorkbook::HEADERS || ! $sheet) {
             throw ValidationException::withMessages(['workbook' => 'Заполните хотя бы одну строку и сохраните заголовки из шаблона «Вентиляторы».']);
@@ -59,14 +59,20 @@ class FanScheduleWriter
         }
         ksort($months);
 
-        return DB::transaction(function () use ($months): array {
-            $added = $duplicates = 0;
+        return DB::transaction(function () use ($months, $replace): array {
+            $added = $duplicates = $replaced = 0;
             foreach ($months as $month => $rows) {
                 $this->lockMonth($month);
                 $changed = false;
                 foreach ($rows as $row) {
                     if ($this->rowQuery($row)->exists()) {
-                        $duplicates++;
+                        if ($replace) {
+                            $this->rowQuery($row)->update($row);
+                            $replaced++;
+                            $changed = true;
+                        } else {
+                            $duplicates++;
+                        }
 
                         continue;
                     }
@@ -79,7 +85,7 @@ class FanScheduleWriter
                 }
             }
 
-            return compact('added', 'duplicates');
+            return compact('added', 'duplicates', 'replaced');
         }, 3);
     }
 

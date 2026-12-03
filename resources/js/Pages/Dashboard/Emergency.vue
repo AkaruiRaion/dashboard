@@ -40,7 +40,7 @@ onUnmounted(() => clearTimeout(timer));
     <DashboardLayout>
         <div class="attendance emergency">
             <h1>Аварийные задания</h1>
-            <p class="emergency-subtitle">Документы выдачи и ежедневные сообщения</p>
+            <p class="emergency-subtitle">Реестр выданных аварийных заданий</p>
             <form class="emergency-filters" @submit.prevent="apply()">
                 <label>Выдано с<input v-model="filters.from" type="date" @change="apply()"></label>
                 <label>По<input v-model="filters.to" type="date" @change="apply()"></label>

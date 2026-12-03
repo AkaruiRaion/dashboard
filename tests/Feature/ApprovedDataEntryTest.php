@@ -249,7 +249,9 @@ class ApprovedDataEntryTest extends TestCase
         }
         $this->actingAs($user, 'moonshine');
         $response = $this->get(app(DataEntryPage::class)->entryUrl(['date' => '2026-10-01']))->assertOk()->assertDontSee('Перечень форм');
-        $this->assertSame(count($formKeys), $this->xpath($response->getContent())->query('//input[contains(@name, "[payload_complete]")]')->length);
+        $response->assertDontSee(config('data_entry.forms.emergency_updates.title'));
+        $dailyFormKeys = array_diff($formKeys, ['emergency_updates']);
+        $this->assertSame(count($dailyFormKeys), $this->xpath($response->getContent())->query('//input[contains(@name, "[payload_complete]")]')->length);
         $this->get(app(AttendanceResource::class)->getFormPageUrl())->assertOk();
     }
 

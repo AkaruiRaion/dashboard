@@ -32,7 +32,7 @@ class DailyReportClosure
             return;
         }
         $following = array_combine($days->slice(0, -1)->all(), $days->slice(1)->all());
-        $divisions = DataEntryAssignment::query()->where('is_active', true)->whereIn('form_key', array_keys(config('data_entry.forms')))
+        $divisions = DataEntryAssignment::query()->forDailyReport()->where('is_active', true)->whereIn('form_key', array_keys(config('data_entry.forms')))
             ->groupBy('division_id')->select('division_id')->selectRaw('MIN(created_at) AS first_assignment')->get();
         foreach ($divisions as $division) {
             $first = CarbonImmutable::parse($division->first_assignment, config('app.timezone'))->timezone(ReportingCalendar::ZONE)->toDateString();
@@ -64,7 +64,7 @@ class DailyReportClosure
         if ($day?->closed_at !== null) {
             return false;
         }
-        $assignments = DataEntryAssignment::query()->where('division_id', $divisionId)->where('is_active', true)
+        $assignments = DataEntryAssignment::query()->forDailyReport()->where('division_id', $divisionId)->where('is_active', true)
             ->whereIn('form_key', array_keys(config('data_entry.forms')))
             ->where('created_at', '<', CarbonImmutable::parse($date, ReportingCalendar::ZONE)->addDay()->timezone(config('app.timezone')))
             ->get();

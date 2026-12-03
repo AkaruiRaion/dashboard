@@ -6,7 +6,8 @@
     <label>Отчётный год <input class="form-input" type="number" name="year" min="1900" max="9998" required value="{{ old('year', $year) }}"></label>
     <a class="btn" href="{{ route('dashboard.cash-flow.workbook', ['year' => $year]) }}" id="cash-template">Скачать таблицу за выбранный год</a>
     <label>Лист «Данные ДДС» <input class="form-input" type="file" name="workbook" accept=".xlsx" required></label>
-    <p>Публикация заменит все данные ДДС за выбранный год.</p>
+    @include('moonshine.import-mode')
+    <p>Ежемесячное обновление ФЭО. При пропуске заполняются только пустые суммы. При замене публикуется лист за выбранный год целиком.</p>
     <button class="btn btn-primary" type="submit">Импортировать и опубликовать</button>
 </form>
 <script>

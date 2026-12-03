@@ -83,10 +83,10 @@ class FanScheduleTest extends TestCase
         try {
             [$headers] = $workbook->read($path);
             $this->assertSame(FanScheduleWorkbook::HEADERS, $headers);
-            $submit = function (array $rows) use ($headers, $path, $workbook) {
+            $submit = function (array $rows, string $mode = 'skip') use ($headers, $path, $workbook) {
                 $workbook->write($path, [$headers, ...$rows]);
 
-                return $this->post(route('moonshine.fans.import'), ['workbook' => new UploadedFile($path, 'График.xlsx', test: true)]);
+                return $this->post(route('moonshine.fans.import'), ['mode' => $mode, 'workbook' => new UploadedFile($path, 'График.xlsx', test: true)]);
             };
             $new = ['А-2', 46357, 4, 0];
             $existing = ['8А-6311-00', '05.10.2026', 99];
@@ -96,6 +96,8 @@ class FanScheduleTest extends TestCase
             $this->assertDatabaseHas('fan_schedule_rows', ['model' => 'А-2', 'planned_date' => '2026-12-01', 'fact' => 0, 'actual_date' => null]);
             $this->assertDatabaseHas('fan_schedule_rows', ['model' => $existing[0], 'planned_date' => '2026-10-05', 'plan' => 5]);
             $submit([$new])->assertSessionHas('fans_status', 'Добавлено записей: 0. Пропущено дублей: 1.');
+            $submit([$existing], 'replace')->assertSessionHasNoErrors();
+            $this->assertDatabaseHas('fan_schedule_rows', ['model' => $existing[0], 'planned_date' => '2026-10-05', 'plan' => 99]);
         } finally {
             unlink($path);
         }

@@ -32,7 +32,11 @@ function visit(period, division = props.division, from = props.from, to = props.
     <nav class="v31-periods" aria-label="Отчётный период">
         <button v-for="[key, label] in presets" :key="key" :class="{selected: period === key}" :aria-pressed="period === key" @click="expanded = false; visit(key)">{{ label }}</button>
         <button :class="{selected: period === 'custom'}" :aria-expanded="expanded" @click="expanded = !expanded">Выбрать период ▾</button>
-        <span v-if="from && to"><slot name="period-summary">{{ dateLabel(from) }} — {{ dateLabel(to) }}</slot></span>
+        <span v-if="period === 'today' || (from && to)">
+            <template v-if="period === 'today'">Сегодня, {{ dateLabel(today) }} · {{ to ? 'данные за ' + dateLabel(to) : 'отчётная дата не определена' }}</template>
+            <slot v-else name="period-summary">{{ dateLabel(from) }} — {{ dateLabel(to) }}</slot>
+            <slot name="selection-summary" />
+        </span>
     </nav>
     <form v-if="expanded" class="v31-range" @submit.prevent="visit('custom', division, start, end)">
         <label>ОТ<input type="date" v-model="start" :max="today" required></label>

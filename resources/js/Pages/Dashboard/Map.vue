@@ -131,7 +131,7 @@ watch(()=>props.engines,()=>dialog.value?.close());
     <dialog ref="dialog" class="em-dialog" aria-labelledby="engine-detail-title" @click.self="dialog.close()">
         <header><h2 id="engine-detail-title">{{ details?.record?'Двигатель '+details.record.engine:details?.bin?'Наработка · '+format(details.bin.low)+'–'+format(details.bin.high):'Состав группы' }}</h2><form method="dialog"><button autofocus aria-label="Закрыть">×</button></form></header>
         <dl v-if="details?.record"><template v-for="(label,key) in fields" :key="key"><dt>{{ label }}</dt><dd>{{ key==='runtime'?format(details.record[key]):display(details.record[key]) }}</dd></template>
-            <dt>Источник</dt><dd>{{ details.record.source_row?'Двигатели в эксплуатации_ (правка).xlsx · Sheet1, строка '+details.record.source_row:'Ручной ввод' }}{{ details.record.source_row && details.record.revision>1?' · изменено вручную':'' }}</dd></dl>
+            <dt>Источник</dt><dd>{{ details.record.source_row?(details.record.import_file ? details.record.import_file+' · Карта' : 'Двигатели в эксплуатации_ (правка).xlsx · Sheet1')+', строка '+details.record.source_row:'Ручной ввод' }}{{ details.record.source_row && details.record.revision>(details.record.import_revision ?? 1)?' · изменено вручную':'' }}</dd></dl>
         <div v-else-if="details?.nodes" class="em-list"><button v-for="n in details.nodes" :key="n.key" @click="drill(n)">{{ n.name }} · {{ n.count }} →</button></div>
         <template v-else-if="details?.bin"><p>От {{ format(details.bin.low) }} включительно до {{ format(details.bin.high) }} исключительно.</p>
             <EngineRegistry :rows="details.bin.rows" @record="show({record:$event})"/></template>

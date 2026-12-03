@@ -18,6 +18,7 @@ class SafetyDashboardTest extends TestCase
     public function test_history_uses_occurrence_date_and_safety_access_is_independent(): void
     {
         $this->withoutVite();
+        $this->travelTo(CarbonImmutable::parse('2026-01-02 00:01 Europe/Moscow'));
         $admin = MoonshineUser::factory()->create();
         $division = DataEntryAssignment::factory()->create()->division;
         $division->update(['name' => 'Цех 2']);

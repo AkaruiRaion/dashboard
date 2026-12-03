@@ -69,7 +69,7 @@ class ServiceKpiDashboardTest extends TestCase
         $download = $this->get(route('moonshine.kpi.template', ['year' => 2026]))->assertDownload();
         $path = $download->baseResponse->getFile()->getPathname();
         $workbook = app(ServiceKpiWorkbook::class);
-        $submit = fn () => $this->post(route('moonshine.kpi.import'), ['year' => 2027, 'workbook' => new UploadedFile($path, 'KPI.xlsx', test: true)]);
+        $submit = fn (string $mode = 'skip') => $this->post(route('moonshine.kpi.import'), ['mode' => $mode, 'year' => 2027, 'workbook' => new UploadedFile($path, 'KPI.xlsx', test: true)]);
         try {
             $this->assertSame('Ноябрь', $workbook->read($path)[1][2]);
             $rows = [['№', 'Показатель', 'Январь', 'Февраль'], ['Служба А'], ['1', 'Выпуск', 0.98, 0],
@@ -104,6 +104,10 @@ class ServiceKpiDashboardTest extends TestCase
             $after = DB::table('service_kpi_registers')->where('year', 2027)->value('revision');
             $submit()->assertSessionHasNoErrors();
             $this->assertDatabaseHas('service_kpi_registers', ['year' => 2027, 'revision' => $after]);
+            $workbook->write($path, [['№', 'Наименование', 'Январь'], ['Служба А'], ['1', 'Выпуск', 55]]);
+            $submit('replace')->assertSessionHasNoErrors();
+            $this->get(route('dashboard.kpi', ['year' => 2027, 'service' => '2']))->assertInertia(fn (Page $p) => $p
+                ->where('kpi.matrix.0.periods.1.rows.0.value', 55)->where('kpi.matrix.0.periods.3.rows.0.value', 100));
             $this->get(route('dashboard.kpi', ['year' => 2026]))->assertInertia(fn (Page $p) => $p->where('kpi.count', 1660));
         } finally {
             unlink($path);

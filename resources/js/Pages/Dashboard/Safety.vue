@@ -23,9 +23,9 @@ function sort(key) {
 </script>
 <template>
     <DashboardLayout><div class="attendance safety">
-        <div class="safety-heading"><h1>Безопасность</h1><p v-if="to">Состояние на {{ dateLabel(to) }}</p></div>
+        <div class="safety-heading"><h1>Безопасность</h1><p v-if="to">Дней без травм на {{ dateLabel(to) }}</p></div>
         <DashboardFilters :url="safetyUrl" v-bind="{period,today,from,to,division,divisions}" day-label="Сутки" :show-division="!!division">
-            <template #period-summary>{{ dateLabel(from) }} — {{ dateLabel(to) }} · состояние на дату ДО</template>
+            <template #period-summary>{{ dateLabel(from) }} — {{ dateLabel(to) }}</template>
         </DashboardFilters>
         <p v-for="error in errors" :key="error" role="alert">{{ error }}</p>
         <a class="safety-back" :href="overviewUrl">← Назад</a>

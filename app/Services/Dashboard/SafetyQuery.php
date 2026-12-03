@@ -9,6 +9,18 @@ use Illuminate\Support\Facades\DB;
 
 class SafetyQuery
 {
+    public function overview(?string $from, ?string $to, ?string $reportDate): array
+    {
+        $summary = $this->period($from, $to);
+        if ($to !== $reportDate) {
+            $current = $this->period($reportDate, $reportDate, withJournal: false);
+            $summary['days'] = $current['days'];
+            $summary['lastDate'] = $current['lastDate'];
+        }
+
+        return $summary;
+    }
+
     /** @return array{days:?int,lastDate:?string,count:?int,reportCount:int,events:array,timeline:array} */
     public function period(?string $from, ?string $to, ?int $division = null, bool $withJournal = true): array
     {

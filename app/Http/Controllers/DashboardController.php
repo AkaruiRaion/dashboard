@@ -54,19 +54,14 @@ class DashboardController extends Controller
         $sszAllowed = isset($sources['ssz']);
         $qualityAllowed = isset($sources['quality']);
         $emergencyAllowed = isset($sources['emergency']);
-        $workingDate = $safetyAllowed || $sszAllowed || $qualityAllowed || $emergencyAllowed ? $calendar->latestWorkingDate() : null;
         $summary = $allowed ? $attendance->period($filters['period'] === 'today' ? $date : $filters['from'], $date) : null;
         $attendanceHistory = $allowed && ! isset($summary['totals']) ? $history->summary($filters['from'], $filters['to']) : null;
         $attendancePeriod = $request->only(['period', 'from', 'to']);
         if ($attendancePeriod === [] && (isset($summary['totals']) || $attendanceHistory !== null)) {
             $attendancePeriod = ['period' => $filters['period']];
         }
-        $safetySummary = $safetyAllowed ? $safety->period($filters['from'], $filters['to']) : null;
-        if ($safetyAllowed && ($filters['from'] !== $workingDate || $filters['to'] !== $workingDate)) {
-            $currentSafety = $safety->period($workingDate, $workingDate, withJournal: false);
-            $safetySummary['days'] = $currentSafety['days'];
-            $safetySummary['lastDate'] = $currentSafety['lastDate'];
-        }
+        $safetyDate = $safetyAllowed ? $calendar->latestWorkingDate() : null;
+        $safetySummary = $safetyAllowed ? $safety->overview($filters['from'], $filters['to'], $safetyDate) : null;
         $qualitySummary = $qualityAllowed ? $quality->overview($filters['from'], $filters['to']) : null;
 
         $sszPeriod = $sszAllowed ? $ssz->period($filters['from'], $filters['to']) : null;
@@ -91,7 +86,7 @@ class DashboardController extends Controller
             'kpi' => $user->canViewSection('kpi') ? app(ServiceKpiQuery::class)->report(overview: true) : null,
             'fanMonth' => $user->canViewSection('fans') ? app(FanScheduleQuery::class)->months(latestOnly: true)->first() : null,
             'cashFlow' => $user->canViewSection('cash_flow') ? app(CashFlowQuery::class)->statement() : null,
-            'safetyDate' => $safetyAllowed ? $workingDate : null, 'safety' => $safetySummary,
+            'safetyDate' => $safetyDate, 'safety' => $safetySummary,
             'sszWorkshopUrl' => $sszAllowed ? route('dashboard.ssz.workshop') : null,
             'sszDate' => $sszAllowed ? $filters['to'] : null, 'ssz' => $sszAllowed ? $ssz->overview($filters['from'], $filters['to'], $filters['today'], $sszPeriod['totals']) : null,
             'qualityDate' => $qualityAllowed ? $filters['to'] : null, 'qualityCount' => $qualitySummary['count'] ?? null,
@@ -466,6 +461,10 @@ class DashboardController extends Controller
         $state[] = $user->canViewSection('opim') ? ['opim', $user->canEnterOpim(), $user->canImportOpim(), DB::table('opim_registers')->orderBy('id')->pluck('revision', 'id')] : null;
         $state[] = $user->canViewSection('map') ? ['map', DB::table('engine_register')->sum('revision')] : null;
         $state[] = $user->canViewSection('equipment');
+        $visibleRegisters = array_keys(array_filter(['equipment' => $user->canViewSection('equipment'), 'emergency' => $emergencyAllowed, 'ssz' => $sszAllowed]));
+        if ($visibleRegisters) {
+            $state[] = DB::table('register_input_revisions')->whereIn('dataset', $visibleRegisters)->orderBy('dataset')->pluck('revision', 'dataset');
+        }
         $state[] = $user->canViewSection('kpi') ? ['kpi', DB::table('service_kpi_registers')->orderBy('year')->pluck('revision', 'year')] : null;
         $state[] = $user->canViewSection('fans') ? ['fans', DB::table('fan_schedule_months')->orderBy('month')->pluck('revision', 'month')] : null;
         $state[] = $user->canViewSection('cash_flow') ? ['cash_flow', $user->canImportCashFlow(), DB::table('cash_flow_statements')->orderBy('year')->pluck('revision', 'year')] : null;

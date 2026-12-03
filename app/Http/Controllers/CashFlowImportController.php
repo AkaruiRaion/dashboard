@@ -35,9 +35,9 @@ class CashFlowImportController extends Controller
     public function store(Request $request, CashFlowImport $import, CashFlowWorkbook $workbook): RedirectResponse
     {
         abort_unless($request->user()->canImportCashFlow(), 403);
-        $data = $request->validate(['year' => ['required', 'integer', 'between:1900,9998'], 'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192']]);
+        $data = $request->validate(['year' => ['required', 'integer', 'between:1900,9998'], 'mode' => ['sometimes', 'required', 'in:skip,replace'], 'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192']]);
         $year = (int) $data['year'];
-        $import->apply($year, $workbook->read($data['workbook']->getRealPath()));
+        $import->apply($year, $workbook->read($data['workbook']->getRealPath()), ($data['mode'] ?? 'replace') === 'skip');
 
         return redirect(app(CashFlowImportPage::class)->getUrl().'?year='.$year)->with('cash_flow_status', "Данные за $year год опубликованы.");
     }

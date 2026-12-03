@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use App\Models\EmergencyTask;
-use App\Services\DataEntry\DataEntryService;
+use App\MoonShine\Pages\EmergencyTasksPage;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -13,26 +13,13 @@ class StoreEmergencyTaskRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        $user = $this->user();
-
-        return $user?->canAccessAdmin() && ($user->isSuperUser()
-            || app(DataEntryService::class)->scopeAssignments($user)->where('form_key', 'emergency_updates')->exists());
+        return EmergencyTasksPage::canRegister($this->user());
     }
 
     protected function prepareForValidation(): void
     {
         if ($this->has('positions_text') && is_string($this->input('positions_text'))) {
-            $positions = [];
-            foreach (preg_split('/\R/u', $this->input('positions_text')) as $line) {
-                if (trim($line) === '') {
-                    continue;
-                }
-                $parts = array_map('trim', explode('|', $line));
-                $positions[] = ['object' => $parts[0], 'qty' => filled($parts[1] ?? null) ? $parts[1] : null,
-                    'unit' => $parts[2] ?? null, 'due' => filled($parts[3] ?? null) ? $parts[3] : null,
-                    ...count($parts) > 4 ? ['invalid_format' => true] : []];
-            }
-            $this->merge(['positions' => $positions]);
+            $this->merge(['positions' => EmergencyTask::parsePositions($this->input('positions_text'))]);
         }
     }
 
@@ -56,18 +43,13 @@ class StoreEmergencyTaskRequest extends FormRequest
             'initial_state' => ['required', Rule::in(EmergencyTask::STATES)],
             'preliminary' => ['nullable', 'boolean'],
             'positions_text' => ['nullable', 'string', 'max:30000'],
-            'positions' => ['nullable', 'array', 'max:200'],
-            'positions.*' => ['array:object,qty,unit,due'],
-            'positions.*.object' => ['required', 'string', 'max:255'],
-            'positions.*.qty' => ['nullable', 'numeric', 'decimal:0,3', 'min:0', 'max:1000000000'],
-            'positions.*.unit' => ['nullable', 'string', 'max:100'],
-            'positions.*.due' => ['nullable', 'date_format:Y-m-d'],
+            ...EmergencyTask::positionRules(),
         ];
     }
 
     public function messages(): array
     {
-        return ['number.unique' => 'Задание с таким номером и датой уже зарегистрировано. Добавьте сообщение об исполнении.',
+        return ['number.unique' => 'Задание с таким номером и датой уже зарегистрировано.',
             'required' => 'Заполните поле «:attribute».', 'date_format' => 'Укажите корректную дату в поле «:attribute».',
             'division_id.in' => 'Можно регистрировать задания только своего подразделения.',
             'positions.*.array' => 'Формат позиции: объект | количество | единица | срок ГГГГ-ММ-ДД.'];

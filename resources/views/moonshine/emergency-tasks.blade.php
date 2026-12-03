@@ -1,7 +1,7 @@
 @if (session('emergency_status'))<p role="status" class="alert alert-success mb-4">{{ session('emergency_status') }}</p>@endif
 @if ($errors->any())<ul role="alert" class="alert alert-error mb-4">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
-<p>Здесь регистрируется документ выдачи. Ежедневные сообщения об исполнении сохраняйте в назначенной форме и завершайте дневной отчёт.</p>
-<a class="btn mt-2 mb-4" href="{{ $entryUrl }}">Перейти к заполнению отчёта</a>
+<p>Ежедневное обновление реестра выданных аварийных заданий · ПДО.</p>
+
 <details @if ($errors->any()) open @endif class="mb-4">
     <summary>Добавить новое аварийное задание</summary>
     <form method="post" action="{{ route('moonshine.emergency.store') }}" class="mt-4">

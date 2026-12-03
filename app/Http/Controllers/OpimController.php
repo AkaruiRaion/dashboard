@@ -28,12 +28,12 @@ class OpimController extends Controller
     public function import(Request $request, int $sheet, OpimRegister $register): RedirectResponse
     {
         abort_unless($request->user()->canImportOpim(), 403);
-        $data = $request->validate(['as_of' => ['required', 'date_format:Y-m-d'], 'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192']]);
+        $data = $request->validate(['as_of' => ['required', 'date_format:Y-m-d'], 'mode' => ['sometimes', 'required', 'in:skip,replace'], 'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192']]);
         $book = new OpimWorkbook($register->sheet($sheet));
-        $result = $register->append($sheet, $data['as_of'], $book->positions($data['workbook']->getRealPath()));
+        $result = $register->append($sheet, $data['as_of'], $book->positions($data['workbook']->getRealPath()), ($data['mode'] ?? 'skip') === 'replace');
 
         return redirect(app(OpimRegistersPage::class)->getUrl().'?sheet='.$sheet)
-            ->with('opim_status', "Добавлено позиций: {$result['added']}. Пропущено дублей: {$result['skipped']}.");
+            ->with('opim_status', "Добавлено позиций: {$result['added']}. Пропущено дублей: {$result['skipped']}.".($result['replaced'] ? " Заменено: {$result['replaced']}." : ''));
     }
 
     public function download(Request $request, int $sheet, OpimRegister $register): BinaryFileResponse

@@ -2,6 +2,7 @@
 @if($errors->any())<ul role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
 <nav class="flex flex-wrap gap-2">@foreach($sheets as $item)<a class="btn" href="{{ $pageUrl }}?sheet={{ $item['id'] }}" @if($item['id'] === $sheet['id']) aria-current="page" @endif>{{ $item['name'] }}</a>@endforeach</nav>
 <h2>{{ $sheet['name'] }}</h2>
+<p>Ежедневное обновление справки · ОПиМ.</p>
 <p>{{ count($sheet['rows']) }} позиций · состояние на {{ $sheet['asOf'] }}</p>
 @if($entry)
     <h3>{{ $edit ? 'Изменить позицию' : 'Добавить позицию' }}</h3>
@@ -33,12 +34,13 @@
 @endif
 @if($import)
     <h3>Импорт Excel</h3>
-    <p>Заполните лист «{{ $sheet['name'] }}». Строки с уже известным обозначением двигателя будут пропущены.</p>
+    <p>Заполните лист «{{ $sheet['name'] }}». Ежедневное обновление ОПиМ. Позиции сопоставляются по обозначению двигателя внутри справки.</p>
     <a class="btn" href="{{ route('dashboard.opim.workbook', $sheet['id']) }}">Скачать таблицу XLSX</a>
     <form action="{{ route('moonshine.opim.import', $sheet['id']) }}" method="POST" enctype="multipart/form-data" class="space-y-4">
         @csrf
         <label>Дата состояния справки <input class="form-input" name="as_of" type="date" required value="{{ old('as_of', $sheet['asOf']) }}"></label>
-        <input class="form-input" name="workbook" type="file" accept=".xlsx" required><button class="btn" type="submit">Импортировать новые позиции</button>
+        @include('moonshine.import-mode')
+        <input class="form-input" name="workbook" type="file" accept=".xlsx" required><button class="btn" type="submit">Импортировать позиции</button>
     </form>
 @endif
 @if($entry)

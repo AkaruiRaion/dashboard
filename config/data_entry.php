@@ -26,6 +26,7 @@ return [
     'timezone' => env('DATA_ENTRY_TIMEZONE', 'Europe/Moscow'),
     'launch_date' => env('REPORTING_LAUNCH_DATE'),
     'ssz_categories' => $sszCategories,
+    'emergency_updates_enabled' => false,
     'forms' => [
         'attendance_daily' => [
             'number' => '01',
@@ -831,7 +832,7 @@ return [
             'number' => '14',
             'title' => 'Журнал событий безопасности',
             'group' => 'Охрана труда',
-            'description' => 'Вносите события своего подразделения. Чтобы дополнить ранее опубликованное событие актом, укажите тот же номер и заполните актуальную карточку целиком.',
+            'description' => 'Ежедневно подтвердите отсутствие происшествий или внесите событие по мере необходимости. Чтобы дополнить ранее опубликованное событие актом, укажите тот же номер и заполните актуальную карточку целиком.',
             'period' => 'day',
             'resource' => SafetyEventsResource::class,
             'fields' => [],

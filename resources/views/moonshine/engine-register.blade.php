@@ -1,5 +1,6 @@
 @if(session('engine_status'))<p role="status">{{ session('engine_status') }}</p>@endif
 @if($errors->any())<ul role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
+<p>Ежемесячное обновление эксплуатационного реестра · ОСО.</p>
 <h2>{{ $edit ? 'Редактировать двигатель' : 'Добавить двигатель' }}</h2>
 <form method="post" action="{{ route($edit ? 'moonshine.map.update' : 'moonshine.map.create', $edit ? [$edit->id] : []) }}">
     @csrf

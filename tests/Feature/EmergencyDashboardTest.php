@@ -81,6 +81,7 @@ class EmergencyDashboardTest extends TestCase
         $this->actingAs(MoonshineUser::factory()->viewer()->create(['division_id' => $assignment->division_id]), 'moonshine')
             ->postJson($url, $payload)->assertForbidden();
         $this->actingAs($moderator, 'moonshine')->get($page)->assertOk();
+        $this->postJson(route('moonshine.data-entry.save', $assignment), [])->assertForbidden();
         $this->postJson($url, [...$payload, 'division_id' => $other->division_id])->assertUnprocessable()->assertJsonValidationErrors('division_id');
         $this->postJson($url, [...$payload, 'positions_text' => 'A | 2 | м | 2026-02-30'])->assertUnprocessable();
         $this->post($url, $payload)->assertRedirect($page)->assertSessionHasNoErrors();
@@ -116,7 +117,7 @@ class EmergencyDashboardTest extends TestCase
         $this->withoutVite();
         $date = '2026-11-26';
         $this->travelTo(CarbonImmutable::parse($date.' 12:00 Europe/Moscow'));
-        config(['data_entry.launch_date' => $date]);
+        config(['data_entry.launch_date' => $date, 'data_entry.emergency_updates_enabled' => true]);
         DB::table('enterprise_calendar_days')->insert([['date' => $date, 'working' => true], ['date' => '2026-11-27', 'working' => true]]);
         $assignment = DataEntryAssignment::factory()->create(['form_key' => 'emergency_updates']);
         $task = EmergencyTask::factory()->create(['division_id' => $assignment->division_id, 'issue_date' => '2026-11-25', 'due_date' => '2026-11-27',

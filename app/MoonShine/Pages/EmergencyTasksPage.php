@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Pages;
 
+use App\Models\DataEntryAssignment;
 use App\Models\Division;
 use App\Models\EmergencyTask;
 use App\Models\MoonshineUser;
-use App\Services\DataEntry\DataEntryService;
 use Illuminate\Database\Eloquent\Builder;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Page;
@@ -24,7 +24,7 @@ class EmergencyTasksPage extends Page
     public static function canRegister(?MoonshineUser $user): bool
     {
         return $user?->canAccessAdmin() && ($user->isSuperUser()
-            || app(DataEntryService::class)->scopeAssignments($user)->where('form_key', 'emergency_updates')->exists());
+            || DataEntryAssignment::query()->where('division_id', $user->division_id)->where('is_active', true)->where('form_key', 'emergency_updates')->exists());
     }
 
     protected function components(): iterable
@@ -38,7 +38,6 @@ class EmergencyTasksPage extends Page
             'divisions' => Division::query()->when(! $user->isSuperUser(), fn (Builder $query): Builder => $query->whereKey($user->division_id))
                 ->orderBy('name')->pluck('name', 'id'),
             'states' => EmergencyTask::STATES, 'user' => $user,
-            'entryUrl' => app(DataEntryPage::class)->entryUrl(),
         ]))])];
     }
 }

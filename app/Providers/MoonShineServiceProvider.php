@@ -18,6 +18,7 @@ use App\MoonShine\Pages\EquipmentStatisticsPage;
 use App\MoonShine\Pages\FanSchedulePage;
 use App\MoonShine\Pages\OpimRegistersPage;
 use App\MoonShine\Pages\QualityStatisticsPage;
+use App\MoonShine\Pages\RegisterInputPage;
 use App\MoonShine\Pages\ServiceKpiImportPage;
 use App\MoonShine\Resources\DataEntry\DataEntryReportResource;
 use App\MoonShine\Resources\Division\DivisionResource;
@@ -71,6 +72,7 @@ class MoonShineServiceProvider extends ServiceProvider
                 CashFlowImportPage::class,
                 OpimRegistersPage::class,
                 ServiceKpiImportPage::class,
+                RegisterInputPage::class,
                 EngineRegisterPage::class,
                 FanSchedulePage::class,
                 DivisionFormAssignmentsPage::class,

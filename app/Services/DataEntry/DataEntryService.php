@@ -33,7 +33,7 @@ class DataEntryService
 
     public function scopeAssignments(MoonshineUser $user): Builder
     {
-        $query = DataEntryAssignment::query()
+        $query = DataEntryAssignment::query()->forDailyReport()
             ->when(! $user->canAccessAdmin(), fn (Builder $query) => $query->whereRaw('1 = 0'))
             ->where('is_active', true)
             ->whereIn('form_key', array_keys(config('data_entry.forms')))
@@ -182,6 +182,7 @@ class DataEntryService
 
     public function save(MoonshineUser $user, DataEntryAssignment $assignment, array $input): DataEntryReport
     {
+        abort_if($assignment->form_key === 'emergency_updates' && ! config('data_entry.emergency_updates_enabled'), 403);
         abort_unless($this->canAccessDivision($user, (int) $assignment->division_id) && $assignment->is_active, 403);
         if (config('data_entry.launch_date')) {
             $date = Validator::make($input, ['report_date' => ['required', 'date_format:Y-m-d']])->validate()['report_date'];

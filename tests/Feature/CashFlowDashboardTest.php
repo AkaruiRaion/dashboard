@@ -79,10 +79,10 @@ class CashFlowDashboardTest extends TestCase
                 }
             }
             unset($row);
-            $submit = function (array $input) use ($path, $workbook) {
+            $submit = function (array $input, string $mode = 'replace') use ($path, $workbook) {
                 $workbook->write($path, $input);
 
-                return $this->post(route('moonshine.cash-flow.import'), ['year' => 2027,
+                return $this->post(route('moonshine.cash-flow.import'), ['year' => 2027, 'mode' => $mode,
                     'workbook' => new UploadedFile($path, 'ДДС.xlsx', test: true)]);
             };
             $submit($rows)->assertSessionHasNoErrors();
@@ -96,6 +96,13 @@ class CashFlowDashboardTest extends TestCase
             $submit([...$rows, $rows[1]])->assertSessionHasErrors('workbook');
             $this->assertDatabaseHas('cash_flow_statements', ['year' => 2027, 'revision' => $record->revision]);
             $this->assertDatabaseCount('cash_flow_statements', 2);
+            $rows[2][4] = 9;
+            $rows[1][5] = 12;
+            $rows[2][5] = 3;
+            $submit($rows, 'skip')->assertSessionHasNoErrors();
+            $periods = json_decode(DB::table('cash_flow_statements')->where('year', 2027)->value('periods'), true);
+            $this->assertEquals(0, $periods[1]['outflow']);
+            $this->assertEquals(3, $periods[2]['outflow']);
         } finally {
             unlink($path);
         }

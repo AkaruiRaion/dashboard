@@ -67,12 +67,21 @@ class CashFlowImport
         return $rows;
     }
 
-    public function apply(int $year, array $rows): void
+    public function apply(int $year, array $rows, bool $skipExisting = false): void
+    {
+        DB::transaction(function () use ($year, $rows, $skipExisting): void {
+            DB::table('cash_flow_statements')->where('year', 2026)->lockForUpdate()->firstOrFail();
+            $this->publish($year, $rows, $skipExisting);
+        }, 3);
+    }
+
+    private function publish(int $year, array $rows, bool $skipExisting): void
     {
         if (array_shift($rows) !== $this->headers()) {
             $this->invalid('Заголовки должны совпадать с листом «Данные ДДС» из шаблона.');
         }
         [$periods, $articles] = $this->structure($year);
+        $addedValues = false;
         $indexed = [];
         foreach ($rows as $row) {
             $key = trim($row[0] ?? '').'|'.trim($row[1] ?? '');
@@ -95,16 +104,27 @@ class CashFlowImport
                 $raw = $row[3 + $i] ?? null;
                 if ($section === 'Остатки') {
                     [$bank, $kind] = explode('-', substr($code, 1));
-                    $periods[$i]['accounts'][$bank - 1]['amounts'][$kind - 1] = $this->number($raw, $key);
+                    $value = &$periods[$i]['accounts'][$bank - 1]['amounts'][$kind - 1];
                 } elseif ($i > 0 && $section === 'Свод') {
-                    $periods[$i][$code === 'IN' ? 'inflow' : 'outflow'] = $this->number($raw, $key);
+                    $value = &$periods[$i][$code === 'IN' ? 'inflow' : 'outflow'];
                 } elseif ($i > 0) {
                     $id = (int) $code;
-                    $articles[$id]['label'] = trim($row[2] ?? '') ?: $label;
-                    if (! $articles[$id]['children'][$i - 1]) {
-                        $articles[$id]['values'][$i - 1] = $this->number($raw, $key);
+                    if (! $skipExisting) {
+                        $articles[$id]['label'] = trim($row[2] ?? '') ?: $label;
                     }
+                    if ($articles[$id]['children'][$i - 1]) {
+                        continue;
+                    }
+                    $value = &$articles[$id]['values'][$i - 1];
+                } else {
+                    continue;
                 }
+                $incoming = $this->number($raw === null ? null : (string) $raw, $key);
+                if (! $skipExisting || $value === null) {
+                    $addedValues = $addedValues || ($value === null && $incoming !== null);
+                    $value = $incoming;
+                }
+                unset($value);
             }
         }
         if ($indexed !== []) {
@@ -118,6 +138,9 @@ class CashFlowImport
             foreach (array_keys($articles) as $id) {
                 $this->rollup($id, $month, $articles, $done);
             }
+        }
+        if ($skipExisting && ! $addedValues) {
+            return;
         }
         $stamp = now();
         DB::table('cash_flow_statements')->upsert([[
