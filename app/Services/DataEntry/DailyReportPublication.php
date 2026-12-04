@@ -17,46 +17,21 @@ class DailyReportPublication
     public function __construct(
         private DataEntryService $entry,
         private DataEntryValidator $validator,
-        private ReportWindowLock $windows,
     ) {}
 
-    /** @param array<int,string> $reviewed Versions shown on the confirmation form, keyed by assignment. */
-    public function publish(MoonshineUser $user, int $divisionId, string $date, array $reviewed): int
+    /** The caller holds the division lock until the saved revision and its publication commit. */
+    public function publishForm(DataEntryAssignment $assignment, DataEntryRevision $revision, string $date, MoonshineUser $user): void
     {
-        abort_unless($this->entry->canAccessDivision($user, $divisionId), 403);
-
-        return $this->windows->write($divisionId, $date,
-            fn (): int => $this->publishReviewed($user, $divisionId, $date, $reviewed));
-    }
-
-    private function publishReviewed(MoonshineUser $user, int $divisionId, string $date, array $reviewed): int
-    {
-        return DB::transaction(function () use ($user, $divisionId, $date, $reviewed): int {
-            $division = Division::query()->lockForUpdate()->findOrFail($divisionId);
-            $context = $this->entry->context($user, ['division_id' => $divisionId, 'date' => $date]);
-            $forms = [];
-            foreach ($context['assignments'] as $assignment) {
-                $report = $context['reports']->get($assignment->id);
-                if (! $report || ($reviewed[$assignment->id] ?? null) !== $report->id.':'.$report->version) {
-                    throw ValidationException::withMessages(['forms' => 'Сохраните все назначенные формы и проверьте их актуальные версии.']);
-                }
-                $forms[] = $this->freezeForm($assignment, $report->revisions()->where('version', $report->version)->firstOrFail(), $date);
-            }
-            if ($forms === []) {
-                throw ValidationException::withMessages(['forms' => 'За этот день нет назначенных форм.']);
-            }
-
-            $key = ['division_id' => $divisionId, 'report_date' => $date];
-            $dailyId = DB::table('daily_reports')->where($key)->value('id') ?? DB::table('daily_reports')->insertGetId($key);
-            $latest = DB::table('daily_report_versions')->where('daily_report_id', $dailyId)->max('id');
-            sort($forms, SORT_NUMERIC);
-            if ($latest && DB::table('published_report_forms')->where('daily_report_version_id', $latest)
-                ->orderBy('form_version_id')->pluck('form_version_id')->map(fn ($id): int => (int) $id)->all() === $forms) {
-                return (int) $latest;
-            }
-
-            return $this->createVersion($dailyId, $division->name, $forms, $user->id);
-        }, 3);
+        $key = ['division_id' => $assignment->division_id, 'report_date' => $date];
+        $dailyId = DB::table('daily_reports')->where($key)->value('id') ?? DB::table('daily_reports')->insertGetId($key);
+        $latest = DB::table('daily_report_versions')->where('daily_report_id', $dailyId)->max('id');
+        $forms = DB::table('published_report_forms as p')->join('form_versions as f', 'f.id', '=', 'p.form_version_id')
+            ->where('p.daily_report_version_id', $latest)->where('f.assignment_id', '!=', $assignment->id)->pluck('f.id')->all();
+        $forms[] = $this->freezeForm($assignment, $revision, $date);
+        $this->createVersion($dailyId, $assignment->division->name, $forms, $user->id);
+        if ($assignment->form_key === 'attendance_daily') {
+            DB::table('daily_reports')->where('id', $dailyId)->whereNotNull('closed_at')->update(['attendance_required' => true]);
+        }
     }
 
     /** @param list<int> $forms */

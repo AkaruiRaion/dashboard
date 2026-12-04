@@ -75,7 +75,7 @@ class OverviewFiltersTest extends TestCase
             ->assertInertia(fn (Page $p) => $p->where('ssz.totals.plan', null)->has('ssz.history', 0));
     }
 
-    public function test_attendance_card_matches_selector_totals_and_opens_the_selected_period(): void
+    public function test_attendance_card_ignores_selector_totals_and_opens_the_selected_period(): void
     {
         $this->withoutVite();
         $this->travelTo(CarbonImmutable::parse('2026-12-01 10:00 Europe/Moscow'));
@@ -84,17 +84,15 @@ class OverviewFiltersTest extends TestCase
         $day = ['from' => '2026-11-10', 'to' => '2026-11-10'];
 
         $this->get(route('dashboard.overview', $year))->assertInertia(fn (Page $p) => $p
-            ->where('attendanceHistory.plan', 29855)->where('attendanceHistory.actual', 28487)
-            ->where('attendanceHistory.unitCount', 20)->where('attendanceHistory.meetingCount', 15)
-            ->where('attendanceHistory.from', '2026-09-01')->where('attendanceHistory.to', '2026-11-10')
-            ->where('attendanceDetailUrl', route('dashboard.attendance', $year)));
+
+            ->where('totals', null)->where('attendanceDetailUrl', route('dashboard.attendance', $year)));
         $this->get(route('dashboard.overview', $day))->assertInertia(fn (Page $p) => $p
-            ->where('attendanceHistory.plan', 1935)->where('attendanceHistory.actual', 1861)
-            ->where('attendanceHistory.meetingCount', 1)->where('attendanceDetailUrl', route('dashboard.attendance', $day)));
+
+            ->where('attendanceDetailUrl', route('dashboard.attendance', $day)));
         $this->get(route('dashboard.overview'))->assertInertia(fn (Page $p) => $p
-            ->where('attendanceHistory', null)->where('attendanceDetailUrl', route('dashboard.attendance')));
+            ->missing('attendanceHistory')->where('attendanceDetailUrl', route('dashboard.attendance')));
         $this->get(route('dashboard.overview', ['period' => 'today']))->assertInertia(fn (Page $p) => $p
-            ->where('attendanceHistory', null)->where('attendanceDetailUrl', route('dashboard.attendance', ['period' => 'today'])));
+            ->missing('attendanceHistory')->where('attendanceDetailUrl', route('dashboard.attendance', ['period' => 'today'])));
     }
 
     public function test_attendance_range_sums_only_published_reports_and_keeps_draft_corrections_hidden(): void
@@ -113,10 +111,8 @@ class OverviewFiltersTest extends TestCase
             $base = ['report_date' => $date, 'version' => 0, 'intent' => 'completed', 'payload_complete' => 1];
             $values = ['plan' => $plan, 'actual' => $actual, 'absent' => $plan - $actual, 'unexcused' => 0];
             $id = $this->postJson(route('moonshine.data-entry.save', $assignment), [...$base, 'values' => $values])->assertOk()->json('id');
-            $this->postJson(route('moonshine.data-entry.publish'), ['report_date' => $date,
-                'division_id' => $assignment->division_id, 'forms' => [$assignment->id => "$id:1"]])->assertOk();
         }
-        $this->postJson(route('moonshine.data-entry.save', $assignment), [...$base, 'version' => 1,
+        $this->postJson(route('moonshine.data-entry.save', $assignment), [...$base, 'version' => 1, 'intent' => 'draft',
             'values' => [...$values, 'actual' => 20, 'absent' => 0]])->assertOk();
 
         $this->get(route('dashboard.overview', ['from' => '2026-11-26', 'to' => '2026-11-27']))
@@ -124,7 +120,7 @@ class OverviewFiltersTest extends TestCase
         $this->get(route('dashboard.overview', ['from' => '2026-11-26', 'to' => '2026-11-26']))
             ->assertInertia(fn (Page $p) => $p->where('totals.plan', 10)->where('totals.actual', 8)->where('represented', 1));
         $this->get(route('dashboard.overview', ['period' => 'year']))->assertInertia(fn (Page $p) => $p
-            ->where('totals.plan', 30)->where('totals.actual', 27)->where('attendanceHistory', null));
+            ->where('totals.plan', 30)->where('totals.actual', 27)->missing('attendanceHistory'));
     }
 
     public function test_range_validation_and_section_grants_apply_to_overview_requests(): void
@@ -136,7 +132,7 @@ class OverviewFiltersTest extends TestCase
         $viewer = MoonshineUser::factory()->viewer()->create(['division_id' => $division->id]);
         DB::table('dashboard_section_grants')->insert(['division_id' => $division->id, 'section' => 'quality']);
         $this->actingAs($viewer, 'moonshine')->get(route('dashboard.overview', ['period' => 'year']))
-            ->assertInertia(fn (Page $p) => $p->where('qualityCount', 32)->where('totals', null)->where('attendanceHistory', null)->where('attendanceDetailUrl', null)
+            ->assertInertia(fn (Page $p) => $p->where('qualityCount', 32)->where('totals', null)->missing('attendanceHistory')->where('attendanceDetailUrl', null)
                 ->where('ssz', null)->where('safety', null)->where('emergency', null));
         DB::table('dashboard_section_grants')->where('division_id', $division->id)->delete();
         $this->get(route('dashboard.overview', ['period' => 'year']))->assertInertia(fn (Page $p) => $p

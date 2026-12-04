@@ -8,12 +8,12 @@ use App\MoonShine\Pages\CashFlowImportPage;
 use App\MoonShine\Pages\DashboardAccessPage;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
-use App\MoonShine\Pages\EmergencyTasksPage;
 use App\MoonShine\Pages\EngineRegisterPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
 use App\MoonShine\Pages\FanSchedulePage;
 use App\MoonShine\Pages\OpimRegistersPage;
 use App\MoonShine\Pages\RegisterInputPage;
+use App\MoonShine\Pages\ReportJournalPage;
 use App\MoonShine\Pages\ServiceKpiImportPage;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
@@ -62,6 +62,8 @@ final class MoonShineLayout extends AppLayout
             MenuItem::make(static fn (): string => route('dashboard.overview'), 'Общий обзор')->icon('home'),
             MenuGroup::make('Отчётность', [
                 MenuItem::make(DataEntryPage::class, 'Внесение данных')->icon('pencil-square'),
+                MenuItem::make(ReportJournalPage::class, 'Журнал и контроль заполнения')->icon('clipboard-document-list')
+                    ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
                 MenuItem::make(RegisterInputPage::class, 'Ввод и импорт по разделам')->icon('table-cells')
                     ->canSee(static fn (): bool => ! empty(request()->user()?->registerInputs())),
                 MenuItem::make(EngineRegisterPage::class, 'Реестр двигателей')->icon('map')
@@ -74,19 +76,15 @@ final class MoonShineLayout extends AppLayout
                     ->canSee(static fn (): bool => request()->user()?->canImportServiceKpi() ?? false),
                 MenuItem::make(CashFlowImportPage::class, 'Импорт ДДС')->icon('document-arrow-up')
                     ->canSee(static fn (): bool => request()->user()?->canImportCashFlow() ?? false),
-                MenuItem::make(EmergencyTasksPage::class, 'Аварийные задания')->icon('clipboard-document-list')
-                    ->canSee(static fn (): bool => EmergencyTasksPage::canRegister(request()->user())),
                 MenuItem::make(EnterpriseCalendarPage::class, 'Календарь предприятия')->icon('calendar-days')
                     ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             ], 'clipboard-document-list'),
-            MenuGroup::make('Подразделения', [
+            MenuGroup::make('Пользователи и подразделения', [
+                MenuItem::make(MoonShineUserResource::class, 'Пользователи')->icon('users'),
+                MenuItem::make(MoonShineUserRoleResource::class, 'Роли')->icon('identification'),
                 MenuItem::make(DivisionResource::class, 'Список подразделений')->icon('building-office'),
                 MenuItem::make(DashboardAccessPage::class, 'Доступ подразделений')->icon('lock-closed'),
                 MenuItem::make(DivisionFormAssignmentsPage::class, 'Назначение форм')->icon('clipboard-document-list'),
-            ], 'building-office')->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
-            MenuGroup::make('Пользователи и роли', [
-                MenuItem::make(MoonShineUserResource::class, 'Пользователи')->icon('users'),
-                MenuItem::make(MoonShineUserRoleResource::class, 'Роли')->icon('identification'),
             ], 'users')->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             MenuGroup::make('Справочники', [
                 MenuItem::make(ProductDivisionResource::class, 'Подразделения продукции'),

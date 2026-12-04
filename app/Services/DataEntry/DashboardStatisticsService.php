@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\DataEntry;
 
-use App\Models\DataEntryReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -37,15 +36,8 @@ class DashboardStatisticsService
 
     public function summary(array $filters): array
     {
-        $quality = app(QualityStatisticsService::class)->summary($filters + ['status' => 'completed']);
-        $quality['reports'] = DataEntryReport::query()->where('status', 'completed')
-            ->where('report_date', '>=', $filters['from'])
-            ->where('report_date', '<', CarbonImmutable::parse($filters['to'])->addDay()->toDateString())
-            ->whereHas('assignment', fn ($query) => $query->where('form_key', 'quality_daily'))->count();
-
         return [
             'attendance' => app(AttendanceStatisticsService::class)->summary($filters),
-            'quality' => $quality,
         ];
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Pages;
 
+use App\Services\Dashboard\FanScheduleQuery;
 use Illuminate\Support\Facades\DB;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Page;
@@ -23,18 +24,13 @@ class FanSchedulePage extends Page
         $entry = $user?->canEnterFanSchedule();
         $import = $user?->canImportFanSchedule();
         abort_unless($entry || $import, 403);
-        $filter = request()->validate(['month' => ['sometimes', 'date_format:Y-m'],
-            'planned_date' => ['sometimes', 'required_with:model', 'date_format:Y-m-d'], 'model' => ['required_with:planned_date', 'string', 'max:255']]);
-        $months = DB::table('fan_schedule_months')->orderByDesc('month')->pluck('month');
-        $month = $filter['month'] ?? $months->first();
-        $revision = DB::table('fan_schedule_months')->where('month', $month)->value('revision');
-        $rows = DB::table('fan_schedule_rows')->where('month', $month)->orderBy('planned_date')->orderBy('model')->get();
-        $edit = isset($filter['planned_date'], $filter['model'])
-            ? $rows->first(fn (object $row): bool => $row->planned_date === $filter['planned_date'] && $row->model === $filter['model'])
-            : null;
+        $filter = request()->validate(['month' => ['sometimes', 'date_format:Y-m']]);
+        $month = $filter['month'] ?? now('Europe/Moscow')->format('Y-m');
+        $revision = DB::table('fan_schedule_months')->where('month', $month)->value('revision') ?? 0;
+        $rows = app(FanScheduleQuery::class)->months(selectedMonth: $month)->first()['rows'] ?? collect();
 
         return [Box::make([FlexibleRender::make(view('moonshine.fan-schedule', [
-            ...compact('entry', 'import', 'month', 'months', 'rows', 'edit', 'revision'), 'pageUrl' => $this->getUrl(),
+            ...compact('entry', 'import', 'month', 'rows', 'revision'), 'pageUrl' => $this->getUrl(),
         ]))])];
     }
 }

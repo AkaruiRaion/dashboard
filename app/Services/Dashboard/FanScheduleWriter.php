@@ -89,28 +89,24 @@ class FanScheduleWriter
         }, 3);
     }
 
-    public function save(array $input, ?int $revision): string
+    public function savePlan(string $month, array $rows, int $revision): void
     {
-        $row = $this->validateRow($input);
-        $month = substr($row['planned_date'], 0, 7);
-        DB::transaction(function () use ($row, $month, $revision): void {
-            $currentRevision = $this->lockMonth($month);
-            $query = $this->rowQuery($row);
-            if ($revision !== null) {
-                if ($currentRevision !== $revision || ! $query->exists()) {
-                    throw ValidationException::withMessages(['revision' => 'График изменился. Откройте запись заново.']);
+        DB::transaction(function () use ($month, $rows, $revision): void {
+            if ($this->lockMonth($month) !== $revision) {
+                throw ValidationException::withMessages(['revision' => 'План изменился. Откройте месяц заново.']);
+            }
+            $seen = [];
+            foreach ($rows as $input) {
+                $row = $this->validateRow($input);
+                $key = mb_strtolower($row['model']).'|'.$row['planned_date'];
+                if (isset($seen[$key]) || substr($row['planned_date'], 0, 7) !== $month) {
+                    throw ValidationException::withMessages(['rows' => 'Проверьте месяц плановых дат и исключите повтор изделия на одну дату.']);
                 }
-                $query->update($row);
-            } else {
-                if ($query->exists()) {
-                    throw ValidationException::withMessages(['model' => 'Выпуск этого изделия уже запланирован на выбранную дату. Откройте запись для изменения.']);
-                }
-                DB::table('fan_schedule_rows')->insert(['month' => $month, ...$row]);
+                $seen[$key] = true;
+                DB::table('fan_schedule_rows')->updateOrInsert(['month' => $month, 'model' => $row['model'], 'planned_date' => $row['planned_date']], ['plan' => $row['plan']]);
             }
             $this->publish($month);
         }, 3);
-
-        return $month;
     }
 
     private function rowQuery(array $row): Builder

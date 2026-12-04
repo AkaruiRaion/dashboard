@@ -78,7 +78,7 @@ async function openSeries(name) {
         </div>
     </AttendancePanel>
     <div v-if="series" ref="seriesHeading" tabindex="-1" class="v31-sectiongap">
-        <AttendancePanel :title="'Динамика · ' + series.name" subtitle="Неоднозначные значения доступны как распознанный текст, без числового сравнения">
+        <AttendancePanel :title="'Динамика · ' + series.name">
             <div class="v35-person-list">
                 <article v-for="cell in series.cells" :key="cell.date" class="v35-person">
                     <b>{{ dateLabel(cell.date) }}</b>

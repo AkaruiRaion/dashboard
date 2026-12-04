@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Middleware\EnsureAdminAccess;
 use App\Models\MoonshineUser;
+use App\MoonShine\Layouts\DashboardPalette;
 use App\MoonShine\Layouts\MoonShineLayout;
 use App\MoonShine\Pages\Dashboard;
 use App\MoonShine\Pages\DataEntryPage;
@@ -15,7 +16,6 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
-use MoonShine\ColorManager\Palettes\SkyPalette;
 use MoonShine\Crud\Forms\FiltersForm;
 use MoonShine\Crud\Forms\LoginForm;
 use MoonShine\Laravel\Exceptions\MoonShineNotFoundException;
@@ -94,7 +94,7 @@ return [
 
     // Layout, palette, pages, forms
     'layout' => MoonShineLayout::class,
-    'palette' => SkyPalette::class,
+    'palette' => DashboardPalette::class,
 
     'forms' => [
         'login' => LoginForm::class,

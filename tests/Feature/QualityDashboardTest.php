@@ -115,6 +115,8 @@ class QualityDashboardTest extends TestCase
 
     public function test_daily_report_links_one_existing_record_without_creating_another_quality_event(): void
     {
+        // Recreate reports published with the former catalogue.
+        config(['data_entry.forms' => config('data_entry.forms') + config('data_entry.archived_forms')]);
         $this->withoutVite();
         $date = '2026-09-16';
         $this->travelTo(CarbonImmutable::parse($date.' 12:00 Europe/Moscow'));
@@ -133,15 +135,9 @@ class QualityDashboardTest extends TestCase
         $this->postJson($save, [...$base, 'rows' => ['acts' => [$row, $row]]])->assertUnprocessable();
         $this->postJson($save, $base)->assertUnprocessable();
         $reportId = $this->postJson($save, [...$base, 'rows' => ['acts' => [$row]]])->assertOk()->json('id');
-        $publish = fn (int $version) => $this->postJson(route('moonshine.data-entry.publish'), ['report_date' => $date,
-            'division_id' => $assignment->division_id, 'forms' => [$assignment->id => "$reportId:$version"]])->assertOk();
         $detail = route('dashboard.quality.record', $row['record_id']);
-        $this->getJson($detail)->assertOk()->assertJsonCount(0, 'mentions');
-        $publish(1);
         $this->getJson($detail)->assertOk()->assertJsonCount(1, 'mentions')->assertJsonPath('mentions.0.report_date', $date);
         $this->postJson($save, [...$base, 'version' => 1, 'no_events' => ['acts' => 1]])->assertOk();
-        $this->getJson($detail)->assertJsonCount(1, 'mentions');
-        $publish(2);
         $this->getJson($detail)->assertJsonCount(0, 'mentions');
         $this->assertDatabaseCount('quality_act_records', 32);
     }

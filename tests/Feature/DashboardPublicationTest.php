@@ -6,8 +6,6 @@ use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\AttendanceEntryStatisticsPage;
 use App\MoonShine\Pages\DataEntryPage;
-use App\MoonShine\Pages\EquipmentStatisticsPage;
-use App\MoonShine\Pages\QualityStatisticsPage;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -54,30 +52,30 @@ class DashboardPublicationTest extends TestCase
         $save = route('moonshine.data-entry.save', $assignment);
         $id = $this->postJson($save, $request)->assertOk()->json('id');
         $this->get(app(DataEntryPage::class)->entryUrl(['division_id' => $assignment->division_id, 'date' => '2026-11-06']))
-            ->assertOk()->assertSee('Подтвердить все формы и завершить отчёт')
-            ->assertSee('name="forms['.$assignment->id.']"', false)->assertSee('value="'.$id.':1"', false);
+            ->assertOk()->assertDontSee('Подтвердить все формы и завершить отчёт')
+            ->assertSee('Сохранить форму');
         $url = route('dashboard.attendance', ['from' => '2026-11-06', 'to' => '2026-11-06']);
         $this->get($url)->assertInertia(fn (Page $page) => $page->component('Attendance', false)->where('totals', null));
-        $publish = ['report_date' => '2026-11-06', 'division_id' => $assignment->division_id, 'forms' => [$assignment->id => "$id:1"]];
-        $this->postJson(route('moonshine.data-entry.publish'), $publish)->assertOk();
-        $this->postJson(route('moonshine.data-entry.publish'), $publish)->assertOk();
-        $this->assertDatabaseCount('daily_report_versions', 1);
+        $request['intent'] = 'completed';
         $request['version'] = 1;
+        $this->postJson($save, $request)->assertOk();
+        $this->assertDatabaseCount('daily_report_versions', 1);
+        $request['version'] = 2;
+        $request['intent'] = 'draft';
         $request['values']['actual'] = 9;
         $request['values']['absent'] = 1;
         $this->postJson($save, $request)->assertOk();
-        $this->postJson(route('moonshine.data-entry.publish'), $publish)->assertUnprocessable();
         $this->get($url)->assertInertia(fn (Page $page) => $page->where('totals.actual', 8)->where('expected', 1));
-        $publish['forms'][$assignment->id] = "$id:2";
-        $this->postJson(route('moonshine.data-entry.publish'), $publish)->assertOk();
+        $request['version'] = 3;
+        $request['intent'] = 'completed';
+        $this->postJson($save, $request)->assertOk();
         $this->get($url)->assertInertia(fn (Page $page) => $page->where('totals.actual', 9)->has('rows', 1));
         $this->assertDatabaseCount('form_versions', 2);
 
-        $this->withServerVariables(['DASHBOARD_RECEIVED_AT' => CarbonImmutable::parse('2026-11-09 09:00 Europe/Moscow')->timestamp])
-            ->postJson(route('moonshine.data-entry.publish'), $publish)->assertUnprocessable()->assertJsonValidationErrors('report_date');
+        $this->assertDatabaseCount('form_versions', 2);
     }
 
-    public function test_another_required_form_blocks_the_entire_publication_until_it_is_ready(): void
+    public function test_saving_one_form_publishes_it_while_another_remains_a_draft(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-11-09 12:00 Europe/Moscow'));
         config(['data_entry.launch_date' => '2026-11-09']);
@@ -93,17 +91,19 @@ class DashboardPublicationTest extends TestCase
         ])->assertOk()->json('id');
         DataEntryAssignment::factory()->create(['division_id' => $attendance->division_id, 'form_key' => 'injury_free_days']);
         $second = DataEntryAssignment::factory()->create(['division_id' => $attendance->division_id, 'form_key' => 'safety_events']);
-        $submission = ['report_date' => '2026-11-09', 'division_id' => $attendance->division_id, 'forms' => [$attendance->id => "$id:1"]];
-        $this->postJson(route('moonshine.data-entry.publish'), $submission)->assertUnprocessable();
         $this->assertDatabaseCount('form_versions', 0);
         $this->assertDatabaseCount('daily_report_versions', 0);
-        $secondId = $this->postJson(route('moonshine.data-entry.save', $second), [...$draft, 'rows' => ['events' => [[
-            'event_number' => 'Ж-15', 'event_date' => '2026-11-09', 'description' => 'Событие цеха',
+        $secondId = $this->postJson(route('moonshine.data-entry.save', $second), [...$draft, 'intent' => 'completed', 'rows' => ['events' => [[
+            'severity' => 'Лёгкая', 'equipment' => 'Станок', 'causes' => 'Износ', 'measures' => 'Заменить деталь', 'source_label' => 'Акт осмотра', 'event_number' => 'Ж-15', 'event_date' => '2026-11-09', 'description' => 'Событие цеха',
         ]]]])->assertOk()->json('id');
-        $submission['forms'][$second->id] = "$secondId:1";
-        $this->postJson(route('moonshine.data-entry.publish'), $submission)->assertOk();
-        $this->assertDatabaseCount('published_report_forms', 2);
-        $this->assertDatabaseHas('entry_safety_events', ['report_id' => null, 'event_number' => 'Ж-15']);
+        $this->assertDatabaseCount('published_report_forms', 1);
+        $this->postJson(route('moonshine.data-entry.save', $attendance), [
+            ...$draft, 'version' => 1, 'intent' => 'completed',
+            'values' => ['plan' => 1, 'actual' => 1, 'unexcused' => 0],
+        ])->assertOk();
+        $latest = DB::table('daily_report_versions')->max('id');
+        $this->assertSame(2, DB::table('published_report_forms')->where('daily_report_version_id', $latest)->count());
+        $this->assertDatabaseHas('entry_safety_events', ['report_id' => null, 'severity' => 'Лёгкая', 'equipment' => 'Станок', 'causes' => 'Износ', 'measures' => 'Заменить деталь', 'source_label' => 'Акт осмотра', 'event_number' => 'Ж-15']);
     }
 
     public function test_calendar_records_explicit_working_days_once_per_year_and_only_admin_can_fill_it(): void
@@ -123,12 +123,8 @@ class DashboardPublicationTest extends TestCase
         $this->postJson($url, $input)->assertUnprocessable()->assertJsonValidationErrors('year');
     }
 
-    public function test_archive_import_is_repeatable_and_attendance_only_exposes_its_own_facts(): void
+    public function test_attendance_archive_only_exposes_its_own_facts(): void
     {
-        $this->artisan('dashboard:import-selector-archive')->assertSuccessful();
-        $this->artisan('dashboard:import-selector-archive')->assertSuccessful();
-        $this->assertDatabaseCount('selector_reports', 755);
-        $this->assertDatabaseCount('selector_facts', 1046);
         $response = $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')
             ->getJson(route('dashboard.attendance.archive'))->assertOk()
             ->assertJsonCount(15, 'meetings')->assertJsonCount(322, 'facts');
@@ -181,9 +177,7 @@ class DashboardPublicationTest extends TestCase
         $this->get(route('dashboard.attendance'))->assertRedirect(route('dashboard.overview'));
         $this->getJson(route('dashboard.attendance.archive'))->assertForbidden();
         $this->get(route('moonshine.index'))->assertForbidden();
-        foreach ([AttendanceEntryStatisticsPage::class, QualityStatisticsPage::class, EquipmentStatisticsPage::class] as $legacy) {
-            $this->get(app($legacy)->getUrl())->assertForbidden();
-        }
+        $this->get(app(AttendanceEntryStatisticsPage::class)->getUrl())->assertForbidden();
         $this->put(route('moonshine.dashboard.grants'), ['division_id' => $assignment->division_id, 'attendance' => 1])->assertForbidden();
     }
 }

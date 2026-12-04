@@ -43,10 +43,11 @@ class DivisionFormAssignmentsPage extends Page
             static fn (array $form, string $key): array => [$key => $form['number'].' · '.$form['title']],
         )->all();
         if (! config('data_entry.emergency_updates_enabled')) {
-            $options['emergency_updates'] = '11.1 · Аварийные задания — ручное ведение реестра';
+            $options['emergency_updates'] = config('data_entry.forms.emergency_updates.number').' · Аварийные задания';
         }
         $assigned = DataEntryAssignment::query()->where('division_id', $division->id)->where('is_active', true)
             ->whereIn('form_key', array_keys($options))->pluck('form_key')->all();
+        asort($options);
         $components = [];
         if ($message = session('data_entry_success')) {
             $components[] = Alert::make(type: 'success')->content(e($message));
@@ -90,7 +91,7 @@ class DivisionFormAssignmentsPage extends Page
                 FormBuilder::make(route('moonshine.fans.assign'))->name('fan-schedule-assignment')->fields([
                     Hidden::make('_method')->setValue('PUT'),
                     Hidden::make('division_id')->setValue($division->id),
-                    Select::make('Ввод плана и факта', 'fan_schedule_entry')->options([0 => 'Не назначен', 1 => 'Разрешить модераторам подразделения']),
+                    Select::make('Месячный план выпуска', 'fan_schedule_entry')->options([0 => 'Не назначен', 1 => 'Разрешить модераторам подразделения']),
                     Select::make('Импорт графика из Excel', 'fan_schedule_import')->options([0 => 'Не назначен', 1 => 'Разрешить модераторам подразделения']),
                 ])->fill(['fan_schedule_entry' => (int) $division->fan_schedule_entry, 'fan_schedule_import' => (int) $division->fan_schedule_import])->submit('Сохранить назначения графика'),
             ]),

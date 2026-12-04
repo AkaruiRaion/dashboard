@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use App\Models\EmergencyTask;
-use App\MoonShine\Pages\EmergencyTasksPage;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -13,11 +12,19 @@ class StoreEmergencyTaskRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return EmergencyTasksPage::canRegister($this->user());
+        return $this->user()?->canRegisterEmergencyTasks() ?? false;
     }
 
     protected function prepareForValidation(): void
     {
+        if (is_array($rows = $this->input('tasks'))) {
+            foreach ($rows as $index => $row) {
+                if ($this->input('intent') !== 'draft' && is_array($row) && is_string($row['positions_text'] ?? null)) {
+                    $rows[$index]['positions'] = EmergencyTask::parsePositions($row['positions_text']);
+                }
+            }
+            $this->merge(['tasks' => $rows]);
+        }
         if ($this->has('positions_text') && is_string($this->input('positions_text'))) {
             $this->merge(['positions' => EmergencyTask::parsePositions($this->input('positions_text'))]);
         }
@@ -25,7 +32,7 @@ class StoreEmergencyTaskRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
+        $rules = [
             'number' => ['required', 'string', 'max:100', Rule::unique('emergency_tasks')->where('issue_date', $this->input('issue_date'))],
             'issue_date' => ['required', 'date_format:Y-m-d'],
             'recipient' => ['required', 'string', 'max:255'],
@@ -45,6 +52,32 @@ class StoreEmergencyTaskRequest extends FormRequest
             'positions_text' => ['nullable', 'string', 'max:30000'],
             ...EmergencyTask::positionRules(),
         ];
+        if (! $this->hasAny(['tasks', 'intent'])) {
+            return $rules;
+        }
+        $rules['number'] = ['required', 'string', 'max:100'];
+        if ($this->has('intent')) {
+            $rules['task_id'] = ['nullable', 'integer', 'min:1', 'distinct'];
+        }
+        $batch = ['batch_complete' => ['required', 'accepted'], 'tasks' => ['required', 'array', 'list', 'min:1', 'max:100'], 'tasks.*' => ['array:'.implode(',', array_filter(array_keys($rules), fn ($key) => ! str_contains($key, '.')))]];
+        if ($this->has('intent')) {
+            $batch += [
+                'intent' => ['required', Rule::in(['draft', 'completed'])],
+                'scope_division' => $rules['division_id'],
+                'report_date' => ['required', 'date_format:Y-m-d'],
+                'revision' => ['nullable', 'integer', 'min:0'],
+                'task_editor_ready' => ['required', 'accepted'],
+            ];
+            $batch['scope_division'][0] = 'required';
+        }
+        foreach ($rules as $key => $constraints) {
+            if ($this->input('intent') === 'draft' && $constraints[0] === 'required') {
+                $constraints[0] = 'nullable';
+            }
+            $batch['tasks.*.'.$key] = $constraints;
+        }
+
+        return $batch;
     }
 
     public function messages(): array

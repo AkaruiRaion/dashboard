@@ -121,6 +121,12 @@ class MoonshineUser extends BaseMoonshineUser
         return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('cash_flow_import', true)->exists());
     }
 
+    public function canRegisterEmergencyTasks(): bool
+    {
+        return $this->isSuperUser() || ($this->canAccessAdmin() && DataEntryAssignment::query()->where('division_id', $this->division_id)
+            ->where('is_active', true)->where('form_key', 'emergency_updates')->exists());
+    }
+
     public function canAccessAdmin(): bool
     {
         return $this->isSuperUser() || $this->moonshine_user_role_id === self::ROLE_MODERATOR;

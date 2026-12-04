@@ -11,8 +11,6 @@ class Division extends Model
 
     protected $guarded = [];
 
-    protected $attributes = ['shift_has_repair' => true];
-
     public static function dashboardName(string $name): string
     {
         $name = trim(preg_replace('/\s+/u', ' ', $name));
@@ -24,10 +22,5 @@ class Division extends Model
         }
 
         return mb_strtolower($name) === 'змз' ? 'ЗМЗ' : $name;
-    }
-
-    protected function casts(): array
-    {
-        return ['shift_has_repair' => 'boolean'];
     }
 }

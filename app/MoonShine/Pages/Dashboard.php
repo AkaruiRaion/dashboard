@@ -54,7 +54,6 @@ class Dashboard extends BaseDashboard
                 'injury' => app(SafetyQuery::class)->period($filters['to'], $filters['to'], withJournal: false),
                 'filters' => $filters,
                 'attendanceUrl' => app(AttendanceEntryStatisticsPage::class)->statisticsUrl($this->detailQuery($filters)),
-                'qualityUrl' => app(QualityStatisticsPage::class)->statisticsUrl($this->detailQuery($filters) + ['status' => 'completed']),
             ])),
         ];
     }

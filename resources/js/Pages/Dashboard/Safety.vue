@@ -48,7 +48,7 @@ function sort(key) {
                     @click="dialog.open([row])" @keydown.enter.prevent="dialog.open([row])" @keydown.space.prevent="dialog.open([row])">
                     <td>{{ dateLabel(row.event_date) }}</td><td>{{ row.division_name }}</td>
                     <td>{{ row.description }}</td>
-                    <td>{{ row.document_number ? 'Акт № ' + row.document_number + ' от ' + dateLabel(row.document_date) : '—' }}</td>
+                    <td>{{ row.source_label || '—' }}</td>
                 </tr></tbody></table></div>
             <p v-else class="empty-selection">В этом отборе нет событий.</p>
         </DashboardPanel>

@@ -11,14 +11,12 @@ use App\MoonShine\Pages\CashFlowImportPage;
 use App\MoonShine\Pages\DashboardAccessPage;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
-use App\MoonShine\Pages\EmergencyTasksPage;
 use App\MoonShine\Pages\EngineRegisterPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
-use App\MoonShine\Pages\EquipmentStatisticsPage;
 use App\MoonShine\Pages\FanSchedulePage;
 use App\MoonShine\Pages\OpimRegistersPage;
-use App\MoonShine\Pages\QualityStatisticsPage;
 use App\MoonShine\Pages\RegisterInputPage;
+use App\MoonShine\Pages\ReportJournalPage;
 use App\MoonShine\Pages\ServiceKpiImportPage;
 use App\MoonShine\Resources\DataEntry\DataEntryReportResource;
 use App\MoonShine\Resources\Division\DivisionResource;
@@ -68,6 +66,7 @@ class MoonShineServiceProvider extends ServiceProvider
             ->pages([
                 ...$core->getConfig()->getPages(),
                 DataEntryPage::class,
+                ReportJournalPage::class,
                 DashboardAccessPage::class,
                 CashFlowImportPage::class,
                 OpimRegistersPage::class,
@@ -77,10 +76,7 @@ class MoonShineServiceProvider extends ServiceProvider
                 FanSchedulePage::class,
                 DivisionFormAssignmentsPage::class,
                 EnterpriseCalendarPage::class,
-                EmergencyTasksPage::class,
-                QualityStatisticsPage::class,
                 AttendanceEntryStatisticsPage::class,
-                EquipmentStatisticsPage::class,
             ]);
     }
 }

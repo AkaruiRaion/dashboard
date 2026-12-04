@@ -12,6 +12,7 @@ use MoonShine\Contracts\UI\TableRowContract;
 use MoonShine\UI\Components\ActionButton;
 use MoonShine\UI\Components\Alert;
 use MoonShine\UI\Components\FieldsGroup;
+use MoonShine\UI\Components\FlexibleRender;
 use MoonShine\UI\Components\Layout\Div;
 use MoonShine\UI\Components\Layout\Flex;
 use MoonShine\UI\Components\Modal;
@@ -26,6 +27,24 @@ class ModalRows extends Json
     protected string $view = 'moonshine.fields.modal-rows';
 
     protected bool $withWrapper = false;
+
+    private bool $safetyJournal = false;
+
+    private array $newRowDefaults = [];
+
+    public function emergencyTasks(string $date, int $divisionId): static
+    {
+        $this->newRowDefaults = ['issue_date' => $date, 'division_id' => $divisionId, 'initial_state' => 'Нет сведений', 'preliminary' => 0];
+
+        return $this;
+    }
+
+    public function safetyJournal(): static
+    {
+        $this->safetyJournal = true;
+
+        return $this;
+    }
 
     protected function assets(): array
     {
@@ -43,14 +62,14 @@ class ModalRows extends Json
         $columns = $fields['columns'];
         $rows = $this->getValue() ?? [];
         $rows = is_array($rows) ? array_values($rows) : [];
-        $rows = array_map(static fn (array $row): array => Arr::only($row, $columns), $rows);
+        $rows = array_values(array_map(static fn (array $row): array => Arr::only($row, $columns), array_filter($rows, 'is_array')));
         $inputName = preg_replace('/\\[\\]$/', '', $this->getNameAttribute());
 
         return [
             'groupLabel' => $this->getLabel(),
             'hint' => $this->getHint(),
             'rowConfig' => [
-                'rows' => $rows, 'columns' => $columns, 'labels' => $fields['labels'],
+                'defaults' => $this->newRowDefaults, 'rows' => $rows, 'columns' => $columns, 'labels' => $fields['labels'],
                 'limit' => $this->getCreateLimit() ?? 200, 'modalName' => $id,
                 'editorId' => $editorId, 'inputName' => $inputName,
             ],
@@ -58,7 +77,7 @@ class ModalRows extends Json
             'modal' => $this->buildEditorModal($id, $editorId, $fields['editor']),
             'columns' => $columns,
             'readyName' => str_replace('[rows]', '[row_editors]', $inputName),
-            'addButton' => ActionButton::make('Добавить строку')->icon('plus')->customAttributes([
+            'addButton' => ActionButton::make($this->safetyJournal ? 'Добавить происшествие' : ($this->newRowDefaults ? 'Добавить задание' : 'Добавить строку'))->icon('plus')->customAttributes([
                 'type' => 'button', '@click.prevent' => 'beginEntryRow()',
                 'x-bind:disabled' => 'entryRows.length >= entryLimit',
             ]),
@@ -99,7 +118,24 @@ class ModalRows extends Json
                     'data-entry-column' => $column,
                     'form' => $editorId.'-detached',
                 ]);
+            if ($this->safetyJournal) {
+                $heading = match ($column) {
+                    'event_number' => 'Сведения о происшествии',
+                    'causes' => 'Результаты расследования',
+                    'source_label' => 'Документ-основание',
+                    default => null,
+                };
+                if ($heading !== null) {
+                    $editorFields[] = FlexibleRender::make('<h3>'.e($heading).'</h3>');
+                }
+            }
             $editorFields[] = $editor;
+            if ($this->safetyJournal && ! in_array($column, ['event_number', 'event_date', 'description', 'severity'], true)) {
+                continue;
+            }
+            if ($this->newRowDefaults && ! in_array($column, ['number', 'issue_date', 'summary', 'recipient'], true)) {
+                continue;
+            }
             $expression = 'entryDisplay(entryRow, '.json_encode($column, JSON_THROW_ON_ERROR).')';
             $previewFields[] = Preview::make($field->getLabel(), $column,
                 static fn (): string => '<span x-text="'.e($expression).'"></span>');
@@ -126,6 +162,7 @@ class ModalRows extends Json
                 ]),
                 ActionButton::make('Удалить')->error()->icon('trash')->customAttributes([
                     'type' => 'button', '@click.prevent' => 'removeEntryRow(entryIndex)',
+                    ...($this->newRowDefaults ? ['x-bind:disabled' => '!!entryRow.task_id'] : []),
                 ]),
                 ActionButton::make()->icon('arrow-up')->customAttributes([
                     'type' => 'button', '@click.prevent' => 'moveEntryRow(entryIndex, -1)', 'x-bind:disabled' => 'entryIndex === 0',

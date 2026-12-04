@@ -5,7 +5,7 @@ import { count, dateLabel } from './attendanceNumbers.js';
 defineEmits(['fact']);
 const props = defineProps({ records: Array });
 const fields = [
-    ['display_name', 'Подразделение / роль'], ['selector_date', 'Дата селектора'], ['reported_period_text', 'Период показателя'],
+    ['display_name', 'Подразделение / роль'], ['selector_date', 'Отчётная дата'], ['reported_period_text', 'Период показателя'],
     ['plan', 'План'], ['fact', 'Факт'], ['ratio', 'План/Факт'], ['absent', 'Отсутствует'], ['absent_without_valid_reason', 'Отсутствующих без уважительных причин'],
 ];
 const sortable = new Set(['display_name', 'selector_date', 'plan', 'fact', 'ratio', 'absent']);

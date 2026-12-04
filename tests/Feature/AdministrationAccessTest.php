@@ -36,7 +36,6 @@ class AdministrationAccessTest extends TestCase
         $this->get(app(DataEntryPage::class)->entryUrl())->assertForbidden();
         $this->get(app(MoonShineUserResource::class)->getIndexPageUrl())->assertForbidden();
         $this->postJson(route('moonshine.data-entry.save', $assignment), [])->assertForbidden();
-        $this->postJson(route('moonshine.data-entry.publish'), [])->assertForbidden();
         $this->assertFalse(app(DataEntryService::class)->canAccessDivision($user, $assignment->division_id));
         $this->assertFalse(app(DataEntryService::class)->scopeAssignments($user)->exists());
         $this->delete(route('moonshine.logout'))->assertRedirect();
@@ -108,9 +107,9 @@ class AdministrationAccessTest extends TestCase
         $this->assertDatabaseHas('dashboard_section_grants', ['division_id' => $assignment->division_id, 'section' => 'quality']);
         $this->assertNotSame($token, $this->actingAs($moderator, 'moonshine')->getJson(route('dashboard.changes'))->json('token'));
         $this->actingAs($admin, 'moonshine')->put(route('moonshine.data-entry.assignments'), [
-            'division_id' => $assignment->division_id, 'forms' => ['attendance_daily', 'quality_act_link'],
+            'division_id' => $assignment->division_id, 'forms' => ['attendance_daily', 'fan_daily_fact'],
         ])->assertRedirect($formsUrl)->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('data_entry_assignments', ['division_id' => $assignment->division_id, 'form_key' => 'quality_act_link', 'is_active' => true]);
+        $this->assertDatabaseHas('data_entry_assignments', ['division_id' => $assignment->division_id, 'form_key' => 'fan_daily_fact', 'is_active' => true]);
         $this->assertDatabaseHas('dashboard_section_grants', ['division_id' => $assignment->division_id, 'section' => 'quality']);
     }
 

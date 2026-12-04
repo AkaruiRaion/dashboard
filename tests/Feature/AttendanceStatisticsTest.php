@@ -47,7 +47,7 @@ class AttendanceStatisticsTest extends TestCase
         $this->entry('2026-10-01', 10, 20, 0);
         $this->entry('2026-10-01', 10, 9, 2);
         $other = $this->entry('2026-10-01', 1000, 999, 0);
-        $other->report->assignment->update(['form_key' => 'equipment_daily']);
+        $other->report->assignment->update(['form_key' => 'safety_events']);
         $this->entry('2026-09-30', 1000, 999, 0);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
 

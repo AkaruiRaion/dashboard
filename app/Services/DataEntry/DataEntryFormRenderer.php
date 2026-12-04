@@ -12,7 +12,7 @@ use App\Models\NomenDivision;
 use App\Models\ProductDivision;
 use App\Models\ProductType;
 use App\MoonShine\Fields\ModalRows;
-use App\MoonShine\Pages\EmergencyTasksPage;
+use App\MoonShine\Pages\DataEntryPage;
 use App\Services\Dashboard\EmergencyQuery;
 use App\Services\Dashboard\PublishedSsz;
 use App\Services\Dashboard\QualityQuery;
@@ -21,10 +21,8 @@ use Illuminate\Support\Facades\DB;
 use MoonShine\UI\Components\ActionButton;
 use MoonShine\UI\Components\Alert;
 use MoonShine\UI\Components\Badge;
-use MoonShine\UI\Components\Collapse;
 use MoonShine\UI\Components\FlexibleRender;
 use MoonShine\UI\Components\FormBuilder;
-use MoonShine\UI\Components\Heading;
 use MoonShine\UI\Components\Layout\Box;
 use MoonShine\UI\Components\Layout\Column;
 use MoonShine\UI\Components\Layout\Flex;
@@ -67,23 +65,17 @@ class DataEntryFormRenderer
             'assignment_id' => $assignment->id, 'report_date' => $date,
             'version' => old($prefix.'.version', $carried ? 0 : ($report?->version ?? 0)),
         ];
-        $isLaborForm = in_array($assignment->form_key, ['labor_monthly', 'labor_daily'], true);
-        if ($isLaborForm) {
-            $values['rows']['divisions'] = $this->laborRows(
-                old($prefix.'.rows.divisions', $values['rows']['divisions'] ?? []),
-            );
-        }
         $fields = [
             Hidden::make($prefix.'.assignment_id'),
             Hidden::make($prefix.'.report_date'),
             Hidden::make($prefix.'.version'),
         ];
 
-        if ($assignment->form_key === 'emergency_updates') {
+        if ($assignment->form_key === 'emergency_updates' && ! $assignment->isEmergencyRegister()) {
             $tasks = app(EmergencyQuery::class)->choices($assignment->division_id, $date);
             $this->options['emergency_task'] = $tasks->mapWithKeys(fn (EmergencyTask $task): array => [$task->id => '№ '.$task->number.' · '.$task->issue_date.' · '.$task->summary])->all();
             $fields[] = FlexibleRender::make(view('moonshine.emergency-help', [
-                'tasks' => $tasks, 'registerUrl' => app(EmergencyTasksPage::class)->getUrl(),
+                'tasks' => $tasks, 'registerUrl' => app(DataEntryPage::class)->getUrl().'#emergency-entry',
             ]));
         }
 
@@ -95,7 +87,16 @@ class DataEntryFormRenderer
                 'fact' => old($prefix.'.values.fact', $values['values']['fact'] ?? null),
             ]));
         }
-        if ($definition['fields'] !== []) {
+        if ($assignment->form_key === 'attendance_daily') {
+            $numbers = [];
+            foreach (['plan', 'actual', 'unexcused'] as $key) {
+                $numbers[] = $this->field($definition['fields'][$key], $prefix.'.values.'.$key);
+            }
+            $fields[] = Grid::make([
+                Column::make($numbers, 6, 12),
+                Column::make([$this->field($definition['fields']['comment'], $prefix.'.values.comment')], 6, 12),
+            ]);
+        } elseif ($definition['fields'] !== []) {
             $fields[] = Grid::make(collect($definition['fields'])->map(
                 fn (array $field, string $key): Column => Column::make([$this->field($field, $prefix.'.values.'.$key)], 6),
             )->values()->all());
@@ -109,13 +110,19 @@ class DataEntryFormRenderer
 
                 continue;
             }
-            if ($isLaborForm && $key === 'divisions') {
-                array_push($fields, ...$this->laborFields($prefix, $table, $values['rows']['divisions']));
+            $rowFields = collect($table['fields'])->map(fn (array $field, string $column): Field => $this->field($field, $column))->values()->all();
+            if ($assignment->isEmergencyRegister()) {
+                $fields[] = ModalRows::make($table['title'], $prefix.'.rows.'.$key)->emergencyTasks($date, $assignment->division_id)
+                    ->fields($rowFields)->creatable(limit: $table['max_rows']);
 
                 continue;
             }
-            $rowFields = collect($table['fields'])->map(fn (array $field, string $column): Field => $this->field($field, $column))->values()->all();
             array_unshift($rowFields, Hidden::make('_row_id'));
+            if ($assignment->form_key === 'safety_events') {
+                $fields[] = ModalRows::make('Карточка происшествия', $prefix.'.rows.'.$key)->safetyJournal()->fields($rowFields)->creatable(limit: 200);
+
+                continue;
+            }
             $fields[] = Box::make(e($table['title']), [
                 Switcher::make('Нет данных', $prefix.'.no_events.'.$key)
                     ->hint('Отметьте отсутствие событий, если строк нет.'),
@@ -124,7 +131,7 @@ class DataEntryFormRenderer
                     ->hint('Подтверждённые строки сохраняются в базу вместе с формой.'),
             ]);
         }
-        if ($definition['tables'] !== [] && ! $isLaborForm) {
+        if ($definition['tables'] !== []) {
             $fields[] = Hidden::make($prefix.'.modal_rows')->setValue(1);
         }
         $fields[] = Hidden::make($prefix.'.payload_complete')->setValue(1);
@@ -136,11 +143,11 @@ class DataEntryFormRenderer
             Flex::make([
                 // Badge::make(e($assignment->division->name), 'gray'),
                 Badge::make($period, 'gray'),
-                $this->statusBadge($report?->status),
+                ...($definition['period'] === 'event' && ! $report ? [Badge::make('По мере необходимости', 'gray')] : [$this->statusBadge($report?->status)]),
             ])->justifyAlign('start'),
         ];
         if ($window && in_array($definition['period'], ['state', 'month'], true)) {
-            $components[] = Alert::make()->content('Проверьте значения за '.CarbonImmutable::parse($date)->format('d.m.Y').'. Для ежедневного подтверждения сохраните форму или завершите дневной отчёт.');
+            $components[] = Alert::make()->content('Проверьте значения за '.CarbonImmutable::parse($date)->format('d.m.Y').'. Для ежедневного подтверждения сохраните форму.');
         } elseif ($carried) {
             $components[] = Alert::make()->content('Действуют данные от '.$report->report_date->format('d.m.Y').'. Повторное заполнение не требуется. Сохраняйте форму только при изменении состояния.');
         }
@@ -153,7 +160,7 @@ class DataEntryFormRenderer
             ->fields($fields)->fill(['entries' => [$assignment->id => $values]])
             ->submit('Сохранить черновик', ['name' => 'entries['.$assignment->id.'][intent]', 'value' => 'draft', 'formnovalidate' => true])
             ->buttons([
-                ActionButton::make('Завершить заполнение')->primary()->customAttributes([
+                ActionButton::make('Сохранить форму')->primary()->customAttributes([
                     'type' => 'submit', 'name' => 'entries['.$assignment->id.'][intent]', 'value' => 'completed',
                 ]),
             ]);
@@ -161,78 +168,38 @@ class DataEntryFormRenderer
             $components[] = ActionButton::make('Журнал этой формы', app($definition['resource'])->getIndexPageUrl());
         }
 
-        if ($isLaborForm) {
-            $components = [
-                $components[0],
-                Collapse::make('Показатели по подразделениям', array_slice($components, 1))->persist(false),
-            ];
+        if ($assignment->isEmergencyRegister()) {
+            array_unshift($components, FlexibleRender::make('<span id="emergency-entry"></span>'));
+        }
+        if ($assignment->isEmergencyRegister() && request()->user()?->isSuperUser()) {
+            $user = request()->user();
+            $tasks = EmergencyTask::query()->where('division_id', $assignment->division_id)->whereDate('issue_date', $date)->orderBy('number')->get();
+            if ($tasks->isNotEmpty()) {
+                $components[] = FlexibleRender::make(view('moonshine.emergency-entry', [
+                    'tasks' => $tasks, 'user' => $user, 'divisions' => $this->options('division'),
+                ]));
+            }
         }
 
         return Box::make(e($definition['title']), $components)->customAttributes(['id' => 'entry-'.$assignment->id]);
     }
 
-    private function laborRows(array $rows): array
-    {
-        $present = array_column($rows, 'nomen_division_id');
-        foreach ($this->options('nomen_division') as $id => $name) {
-            if (! in_array($id, $present)) {
-                $rows[] = ['nomen_division_id' => $id];
-            }
-        }
-
-        return $rows;
-    }
-
-    private function laborFields(string $prefix, array $table, array $rows): array
-    {
-        if ($rows === []) {
-            return [Alert::make()->content('В справочнике пока нет подразделений номенклатурного плана. Добавьте их, чтобы заполнить форму.')];
-        }
-
-        $fields = [];
-        $reasons = [];
-        $names = $this->options('nomen_division');
-        foreach ($rows as $index => $row) {
-            $path = $prefix.'.rows.divisions.'.$index;
-            $name = $names[$row['nomen_division_id'] ?? null] ?? null;
-            $fields[] = Hidden::make($path.'._row_id');
-            if ($name !== null) {
-                $fields[] = Hidden::make($path.'.nomen_division_id');
-                $label = Heading::make($name, 6);
-            } else {
-                $label = $this->field($table['fields']['nomen_division_id'], $path.'.nomen_division_id')
-                    ->hint('Выберите подразделение для ранее сохранённых показателей.');
-            }
-            $columns = [Column::make([$label], 4)];
-            foreach (['planned_hours', 'actual_hours'] as $column) {
-                if (isset($table['fields'][$column])) {
-                    $columns[] = Column::make([$this->field($table['fields'][$column], $path.'.'.$column)], 4);
-                }
-            }
-            $fields[] = Grid::make($columns, 2)->customAttributes([
-                'class' => 'items-center',
-                'data-labor-division' => $row['nomen_division_id'] ?? 'unassigned',
-            ]);
-
-            if (isset($table['fields']['reason'])) {
-                $reasons[] = $this->field([
-                    ...$table['fields']['reason'],
-                    'label' => $name ?? 'Ранее сохранённая строка',
-                ], $path.'.reason');
-            }
-        }
-        if ($reasons !== []) {
-            $fields[] = Collapse::make('Причины отклонений (при необходимости)', $reasons)
-                ->open(old($prefix.'.rows') !== null)->persist(false);
-        }
-
-        return $fields;
-    }
-
     public function archive(DataEntryReport $report): Box
     {
         $definition = $this->service->definition($report->assignment);
+        if ($report->assignment->form_key === 'emergency_updates') {
+            $batches = $report->revisions()->get()->filter(fn ($revision) => isset($revision->snapshot['registered_tasks']));
+            if ($batches->isNotEmpty()) {
+                return Box::make('Аварийные задания · '.$report->report_date->format('d.m.Y'), [
+                    FlexibleRender::make(view('moonshine.emergency-history', ['batches' => $batches])),
+                ]);
+            }
+        }
         $payload = $this->service->payload($report);
+        if ($report->assignment->isEmergencyRegister() && isset($report->revisions()->first()?->snapshot['rows']['updates'])) {
+            $definition = config('data_entry.emergency_execution');
+            $payload = $report->revisions()->first()->snapshot;
+        }
         $components = [
             Alert::make()->content('Сохранённый отчёт · '.$report->report_date->format('d.m.Y').' · '.e($report->assignment->division->name)),
             $this->statusBadge($report->status),
@@ -284,16 +251,24 @@ class DataEntryFormRenderer
     {
         $label = $definition['label'].(($definition['required'] ?? false) ? ' *' : '');
         $field = match ($definition['type']) {
+            'hidden_id' => Hidden::make($column),
+            'task_division' => Select::make($label, $column)->options(request()->user()?->isSuperUser() ? $this->options('division')
+                : Division::query()->whereKey(request()->user()?->division_id)->pluck('name', 'id')->all())->native()->nullable(),
+            'boolean' => Select::make($label, $column)->options([0 => 'Нет', 1 => 'Да'])->native(),
             'number' => Number::make($label, $column)->min($definition['min'] ?? 0)->step(1),
             'decimal' => Number::make($label, $column)->min($definition['min'] ?? 0)->step(10 ** -($definition['scale'] ?? 2)),
             'hours' => Number::make($label, $column)->min(0)->step(0.001),
             'percent' => Number::make($label, $column)->min(0)->max(100)->step(1),
             'date' => Date::make($label, $column),
-            'textarea' => Textarea::make($label, $column)->customAttributes(['rows' => 2, 'maxlength' => 5000]),
+            'textarea' => Textarea::make($label, $column)->customAttributes(['rows' => 2, 'maxlength' => $definition['max'] ?? 5000]),
             'select' => Select::make($label, $column)->options(array_combine($definition['options'], $definition['options']))->nullable(),
+            'fan_release' => Select::make($label, $column)->options($this->options['fan_release'] ??= DB::table('fan_schedule_rows')
+                ->orderByDesc('planned_date')->orderBy('model')->get(['planned_date', 'model'])->mapWithKeys(fn ($row) => [
+                    $row->planned_date.' | '.$row->model => $row->planned_date.' · '.$row->model,
+                ])->all())->nullable()->searchable(),
             'emergency_task' => Select::make($label, $column)->options($this->options['emergency_task'] ?? [])->nullable()->searchable(),
             'division', 'product_division', 'product_type', 'nomen_division' => Select::make($label, $column)->options($this->options($definition['type']))->nullable()->searchable(),
-            default => Text::make($label, $column)->customAttributes(['maxlength' => 255]),
+            default => Text::make($label, $column)->customAttributes(['maxlength' => $definition['max'] ?? 255]),
         };
 
         return $field->nullable();

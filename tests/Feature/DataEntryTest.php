@@ -3,16 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\DataEntry\AttendanceEntry;
-use App\Models\DataEntry\PackagingEntry;
+use App\Models\DataEntry\SafetyEvent;
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\Division;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
+use App\MoonShine\Pages\ReportJournalPage;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -94,14 +94,14 @@ class DataEntryTest extends TestCase
         $user = $this->ordinaryUser($assignment->division);
 
         $this->actingAs($user, 'moonshine')->postJson($this->saveUrl($assignment), $this->payload([
-            'intent' => 'completed', 'values' => ['plan' => 10, 'actual' => 8, 'absent' => 2, 'unexcused' => 1],
+            'intent' => 'completed', 'values' => ['plan' => 10, 'actual' => 8, 'unexcused' => 1, 'comment' => 'Проверено'],
         ]))->assertSuccessful()->assertJsonPath('status', 'completed')->assertJsonPath('version', 1);
 
         $report = DataEntryReport::query()->sole();
         $this->assertSame('completed', $report->status);
         $this->assertTrue($report->completed_at->equalTo(now()));
-        $this->assertSame(['plan' => 10, 'actual' => 8, 'absent' => 2, 'unexcused' => 1], AttendanceEntry::query()->sole()->only(['plan', 'actual', 'absent', 'unexcused']));
-        $this->assertSame('completed', $report->revisions->sole()->status);
+        $this->assertSame(['plan' => 10, 'actual' => 8, 'absent' => 2, 'unexcused' => 1], AttendanceEntry::query()->where('report_id', $report->id)->sole()->only(['plan', 'actual', 'absent', 'unexcused']));
+        $this->assertSame('Проверено', $report->revisions->sole()->snapshot['values']['comment']);
     }
 
     public function test_completed_report_can_be_corrected_as_a_draft_with_a_new_revision(): void
@@ -165,7 +165,7 @@ class DataEntryTest extends TestCase
         $this->actingAs($user, 'moonshine')->postJson($this->saveUrl($assignment), $this->payload([
             'intent' => 'completed',
         ]))->assertUnprocessable()->assertJsonValidationErrors([
-            'values.plan', 'values.actual', 'values.absent', 'values.unexcused',
+            'values.plan', 'values.actual', 'values.unexcused',
         ]);
 
         $this->assertDatabaseCount('data_entry_reports', 0);
@@ -213,50 +213,47 @@ class DataEntryTest extends TestCase
         $this->assertDatabaseCount('data_entry_reports', 0);
     }
 
-    public function test_tables_can_be_completed_with_explicit_no_events_marks(): void
+    public function test_safety_journal_does_not_accept_empty_confirmations(): void
     {
-        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'quality_daily']);
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
         $user = $this->ordinaryUser($assignment->division);
 
         $this->actingAs($user, 'moonshine')->post($this->saveUrl($assignment), $this->payload([
             'intent' => 'completed',
-            'no_events' => ['defects' => true, 'removals' => true, 'stoppages' => true, 'withdrawals' => true, 'measures' => true],
-        ]))->assertRedirect()->assertSessionHasNoErrors();
+            'no_events' => ['events' => true],
+        ]))->assertRedirect()->assertSessionHasErrors('rows.events');
 
-        $report = DataEntryReport::query()->sole();
-        $this->assertSame('completed', $report->status);
-        $this->assertSame(['defects' => true, 'removals' => true, 'stoppages' => true, 'withdrawals' => true, 'measures' => true], $report->no_events);
-        $this->assertFalse(Schema::hasTable('data_entry_rows'));
+        $this->assertDatabaseCount('data_entry_reports', 0);
     }
 
     public function test_every_empty_table_requires_its_own_no_events_mark_before_completion(): void
     {
-        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'quality_daily']);
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
         $user = $this->ordinaryUser($assignment->division);
 
         $this->actingAs($user, 'moonshine')->postJson($this->saveUrl($assignment), $this->payload([
             'intent' => 'completed',
-            'no_events' => ['defects' => true, 'removals' => true],
-        ]))->assertUnprocessable()->assertJsonValidationErrors('rows.measures');
+            'no_events' => [],
+        ]))->assertUnprocessable()->assertJsonValidationErrors('rows.events');
 
         $this->assertDatabaseCount('data_entry_reports', 0);
     }
 
     public function test_completed_report_saves_typed_rows_and_revision_snapshot(): void
     {
-        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'packaging']);
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
         $user = $this->ordinaryUser($assignment->division);
-        $row = ['station' => 'Заказ 12', 'plan' => 10, 'fact' => 8, 'total' => 20, 'remaining' => 12];
+        $row = ['severity' => 'Лёгкая', 'equipment' => 'Станок', 'causes' => 'Износ', 'measures' => 'Заменить деталь', 'source_label' => 'Акт осмотра', 'event_number' => 'Заказ 12', 'event_date' => '2026-10-01', 'description' => 'Проверка'];
 
         $this->actingAs($user, 'moonshine')->post($this->saveUrl($assignment), $this->payload([
-            'intent' => 'completed', 'rows' => ['packages' => [$row]],
+            'intent' => 'completed', 'rows' => ['events' => [$row]],
         ]))->assertRedirect()->assertSessionHasNoErrors();
 
         $report = DataEntryReport::query()->sole();
-        $entry = PackagingEntry::query()->sole();
-        $this->assertDatabaseHas('entry_packaging', ['report_id' => $report->id, ...$row]);
+        $entry = SafetyEvent::query()->where('report_id', $report->id)->sole();
+        $this->assertDatabaseHas('entry_safety_events', ['report_id' => $report->id, ...$row]);
         $this->assertSame('completed', $report->status);
-        $this->assertSame(['_row_id' => $entry->id, ...$row], $report->revisions->sole()->snapshot['rows']['packages'][0]);
+        $this->assertEquals(['_row_id' => $entry->id, ...$row], array_filter($report->revisions->sole()->snapshot['rows']['events'][0], fn ($value) => $value !== null));
     }
 
     #[DataProvider('invalidTableValues')]
@@ -278,9 +275,7 @@ class DataEntryTest extends TestCase
     public static function invalidTableValues(): array
     {
         return [
-            'negative quantity' => ['packaging', 'packages', ['plan' => -1], 'rows.packages.0.plan'],
-            'fractional quantity' => ['packaging', 'packages', ['fact' => 0.5], 'rows.packages.0.fact'],
-            'unknown shift' => ['shift_output', 'shifts', ['shift' => '3'], 'rows.shifts.0.shift'],
+            'invalid date' => ['safety_events', 'events', ['event_date' => 'invalid'], 'rows.events.0.event_date'],
         ];
     }
 
@@ -291,14 +286,29 @@ class DataEntryTest extends TestCase
         $report = $this->report($assignment, $admin);
 
         $this->actingAs($admin, 'moonshine')->put(route('moonshine.data-entry.assignments'), [
-            'division_id' => $assignment->division_id, 'forms' => ['production_plan'],
+            'division_id' => $assignment->division_id, 'forms' => ['fan_daily_fact'],
         ])->assertRedirect()->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('data_entry_assignments', ['id' => $assignment->id, 'is_active' => false]);
         $this->assertDatabaseHas('data_entry_assignments', [
-            'division_id' => $assignment->division_id, 'form_key' => 'production_plan', 'is_active' => true,
+            'division_id' => $assignment->division_id, 'form_key' => 'fan_daily_fact', 'is_active' => true,
         ]);
         $this->assertModelExists($report);
+    }
+
+    public function test_retired_forms_cannot_be_assigned_or_saved_and_archived_reports_remain_readable(): void
+    {
+        $admin = MoonshineUser::factory()->create();
+        $this->actingAs($admin, 'moonshine');
+        foreach (['ssz_plan', 'ssz_fact', 'quality_act_link'] as $key) {
+            $assignment = DataEntryAssignment::factory()->create(['form_key' => $key]);
+            $report = $this->report($assignment, $admin);
+            $this->putJson(route('moonshine.data-entry.assignments'), ['division_id' => $assignment->division_id, 'forms' => [$key]])
+                ->assertUnprocessable()->assertJsonValidationErrors('forms.0');
+            $this->postJson($this->saveUrl($assignment), $this->payload())->assertNotFound();
+            $this->get(app(ReportJournalPage::class)->entryUrl(['archive' => $report->id, 'division_id' => $assignment->division_id]))
+                ->assertOk()->assertSee(config("data_entry.archived_forms.$key.title"));
+        }
     }
 
     public function test_non_admin_cannot_change_form_assignments(): void
@@ -307,7 +317,7 @@ class DataEntryTest extends TestCase
         $user = $this->ordinaryUser($assignment->division);
 
         $this->actingAs($user, 'moonshine')->put(route('moonshine.data-entry.assignments'), [
-            'division_id' => $assignment->division_id, 'forms' => ['production_plan'],
+            'division_id' => $assignment->division_id, 'forms' => ['fan_daily_fact'],
         ])->assertForbidden();
 
         $this->assertDatabaseHas('data_entry_assignments', ['id' => $assignment->id, 'is_active' => true]);
@@ -359,12 +369,12 @@ class DataEntryTest extends TestCase
     public function test_data_entry_page_shows_only_assigned_forms_and_does_not_create_empty_reports(): void
     {
         $assignment = DataEntryAssignment::factory()->create();
-        DataEntryAssignment::factory()->create(['form_key' => 'engine_tests']);
+        DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
         $user = $this->ordinaryUser($assignment->division);
 
         $this->actingAs($user, 'moonshine')->get($this->pageUrl())
             ->assertSee('Явочная численность')->assertSee('Не заполнено')
-            ->assertDontSee('Двигатели на испытании');
+            ->assertDontSee('Журнал происшествий');
 
         $this->assertDatabaseCount('data_entry_reports', 0);
     }
@@ -373,7 +383,7 @@ class DataEntryTest extends TestCase
     {
         $assignment = DataEntryAssignment::factory()->create();
         $user = $this->ordinaryUser($assignment->division);
-        $foreign = DataEntryAssignment::factory()->create(['form_key' => 'packaging']);
+        $foreign = DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
         $foreignUser = $this->ordinaryUser($foreign->division);
         $this->report($foreign, $foreignUser);
 
@@ -429,12 +439,12 @@ class DataEntryTest extends TestCase
 
     public function test_no_events_mark_cannot_hide_existing_rows(): void
     {
-        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'packaging']);
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
         $user = $this->ordinaryUser($assignment->division);
 
         $this->actingAs($user, 'moonshine')->postJson($this->saveUrl($assignment), $this->payload([
-            'rows' => ['packages' => [['station' => 'Изделие']]], 'no_events' => ['packages' => true],
-        ]))->assertUnprocessable()->assertJsonValidationErrors('rows.packages');
+            'rows' => ['events' => [['event_number' => 'Изделие']]], 'no_events' => ['events' => true],
+        ]))->assertUnprocessable()->assertJsonValidationErrors('rows.events');
 
         $this->assertDatabaseCount('data_entry_reports', 0);
     }
@@ -442,17 +452,17 @@ class DataEntryTest extends TestCase
     public function test_page_restores_saved_report_when_assignment_and_report_ids_differ(): void
     {
         DataEntryAssignment::factory()->create();
-        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'packaging']);
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
         $user = $this->ordinaryUser($assignment->division);
         $report = $this->report($assignment, $user);
-        PackagingEntry::query()->create([
-            'report_id' => $report->id, 'position' => 0, 'station' => 'НК-86', 'plan' => 12, 'fact' => 12,
+        SafetyEvent::query()->create([
+            'report_id' => $report->id, 'position' => 0, 'event_number' => 'НК-86',
         ]);
 
         $response = $this->actingAs($user, 'moonshine')->get($this->pageUrl());
 
         $response->assertOk()->assertSee('НК-86')->assertSee('Черновик')
-            ->assertSee('data-entry-column="station"', false)
+            ->assertSee('data-entry-column="event_number"', false)
             ->assertSee('value="draft"', false)->assertSee('value="completed"', false)
             ->assertDontSee('name="note"', false)->assertDontSee('name="attachments[]"', false);
         $this->assertNotSame($assignment->id, $report->id);
@@ -460,26 +470,26 @@ class DataEntryTest extends TestCase
 
     public function test_moonshine_one_based_row_indexes_are_normalized_in_saved_order(): void
     {
-        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'packaging']);
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
         $user = $this->ordinaryUser($assignment->division);
 
         $this->actingAs($user, 'moonshine')->post($this->saveUrl($assignment), $this->payload([
-            'rows' => ['packages' => [1 => ['station' => 'Первое изделие'], 3 => ['station' => 'Второе изделие']]],
+            'rows' => ['events' => [1 => ['event_number' => 'Первое изделие'], 3 => ['event_number' => 'Второе изделие']]],
         ]))->assertRedirect()->assertSessionHasNoErrors();
 
-        $rows = PackagingEntry::query()->orderBy('position')->get();
+        $rows = SafetyEvent::query()->whereNotNull('report_id')->orderBy('position')->get();
         $this->assertSame([0, 1], $rows->pluck('position')->all());
-        $this->assertSame(['Первое изделие', 'Второе изделие'], $rows->pluck('station')->all());
+        $this->assertSame(['Первое изделие', 'Второе изделие'], $rows->pluck('event_number')->all());
     }
 
     public function test_named_row_indexes_are_rejected(): void
     {
-        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'packaging']);
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'safety_events']);
         $user = $this->ordinaryUser($assignment->division);
 
         $this->actingAs($user, 'moonshine')->postJson($this->saveUrl($assignment), $this->payload([
-            'rows' => ['packages' => ['foo' => ['station' => 'Изделие']]],
-        ]))->assertUnprocessable()->assertJsonValidationErrors('rows.packages');
+            'rows' => ['events' => ['foo' => ['event_number' => 'Изделие']]],
+        ]))->assertUnprocessable()->assertJsonValidationErrors('rows.events');
 
         $this->assertDatabaseCount('data_entry_reports', 0);
     }

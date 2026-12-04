@@ -1,7 +1,6 @@
 @php
     $attendance = $statistics['attendance'];
     $totals = $attendance['totals'];
-    $quality = $statistics['quality'];
     $number = static fn ($value) => number_format($value, 0, ',', ' ');
     $unit = $filters['from'] === $filters['to'] ? 'чел.' : 'чел.-дн.';
 @endphp
@@ -27,22 +26,6 @@
             <p class="home-caption">Вне расчёта: черновиков — {{ $attendance['drafts'] }}, некорректных отчётов — {{ $attendance['invalid'] }}.</p>
         @endif
         <x-moonshine::link-button :href="$attendanceUrl">Подробнее о явке</x-moonshine::link-button>
-    </x-moonshine::layout.box>
-    <x-moonshine::layout.box title="Качество" class="home-panel">
-        <div class="home-headline">
-            <div>
-                <p class="home-caption">Записей в формах</p>
-                <strong class="home-number">{{ $quality['reports'] ? $number($quality['total']) : '—' }}</strong>
-            </div>
-            <p class="home-caption">{{ $quality['with_records'] }} дней с записями<br>{{ $quality['reports'] }} заполненных отчётов</p>
-        </div>
-        <dl class="home-stats">
-            @foreach($quality['categories'] as $key => $count)
-                <div><dt>{{ config('data_entry.forms.quality_daily.tables.'.$key.'.title') }}</dt><dd>{{ $quality['reports'] ? $number($count) : '—' }}</dd></div>
-            @endforeach
-        </dl>
-        <p class="home-caption">{{ $quality['reports'] ? 'Число строк в заполненных отчётах, включая мероприятия; не количество изделий.' : 'Отсутствие данных не означает отсутствие проблем.' }}</p>
-        <x-moonshine::link-button :href="$qualityUrl">Подробнее о качестве</x-moonshine::link-button>
     </x-moonshine::layout.box>
     <x-moonshine::layout.box title="Охрана труда — всё предприятие" class="home-safety">
         <div class="home-headline">

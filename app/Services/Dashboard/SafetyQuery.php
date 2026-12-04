@@ -38,7 +38,7 @@ class SafetyQuery
             ->join('form_versions as f', 'f.id', '=', 'p.form_version_id')->where('f.form_key', 'safety_events');
         $reportCount = (clone $reports)->whereBetween('r.report_date', [$from, $to])->count();
         $columns = ['e.id', 'e.event_number', 'e.event_date', 'e.description', 'e.severity', 'e.equipment', 'e.causes',
-            'e.measures', 'e.document_number', 'e.document_date', 'e.document_form', 'e.source_label',
+            'e.measures', 'e.source_label',
             'e.source_note'];
         $historical = DB::table('entry_safety_events as e')->whereNotNull('e.historical_source')
             ->leftJoin('divisions as d', 'd.name', '=', 'e.historical_division')
@@ -57,7 +57,7 @@ class SafetyQuery
 
         return [
             'lastDate' => $last, 'days' => $last ? (int) CarbonImmutable::parse($last, 'UTC')->diffInDays(CarbonImmutable::parse($to, 'UTC')) : null,
-            'count' => $reportCount || $timeline->isNotEmpty() ? $timeline->count() : null, 'reportCount' => $reportCount,
+            'count' => $timeline->count(), 'reportCount' => $reportCount,
             'timeline' => $timeline->all(), 'events' => $withJournal ? $events->all() : [],
         ];
     }

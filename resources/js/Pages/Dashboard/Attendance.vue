@@ -9,7 +9,7 @@ import { dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
 
 defineOptions({ inheritAttrs: false });
 defineProps({
-    archiveUrl: String, archiveDivision: String, overviewUrl: String, attendanceUrl: String, sszUrl: String, qualityUrl: String, emergencyUrl: String,
+    archiveDivision: String, overviewUrl: String, attendanceUrl: String, sszUrl: String, qualityUrl: String, emergencyUrl: String,
     from: String, to: String, period: String, today: String, division: [Number, String],
     rows: Array, errors: Object,
 });
@@ -33,18 +33,13 @@ defineProps({
                 <Link v-if="emergencyUrl" :href="emergencyUrl">Аварийные задания</Link><Link :href="attendanceUrl" aria-current="page">Персонал</Link>
             </nav>
             <p v-for="message in errors" :key="message" role="alert">{{ message }}</p>
-            <AttendanceArchive :url="archiveUrl" :overview-url="overviewUrl" :from="from" :to="to"
-                :division-name="archiveDivision" :published-rows="rows">
-                <template #empty="{ archiveRange, recordCount }">
+            <AttendanceArchive :published-rows="rows">
+                <template #empty>
                     <AttendancePanel title="Персонал / явка">
                         <div class="v35-period-ring">
                             <AttendanceRing />
                             <div>
                                 <h3>{{ period === 'today' ? 'Данные за последние отчётные сутки не представлены' : 'Данные не представлены' }}</h3>
-                                <template v-if="archiveRange">
-                                    <p>В архиве селекторов доступны {{ recordCount }} записей явки.</p>
-                                    <Link class="primary archive-link" :href="attendanceUrl" :data="{ period: 'custom', ...archiveRange, division: division || undefined }">Открыть архив селекторов</Link>
-                                </template>
                             </div>
                         </div>
                     </AttendancePanel>

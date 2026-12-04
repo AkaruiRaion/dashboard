@@ -14,7 +14,6 @@ use MoonShine\Support\ListOf;
 use MoonShine\UI\Components\FormBuilder;
 use MoonShine\UI\Components\Layout\Box;
 use MoonShine\UI\Fields\ID;
-use MoonShine\UI\Fields\Switcher;
 use MoonShine\UI\Fields\Text;
 use Throwable;
 
@@ -32,8 +31,6 @@ class DivisionFormPage extends FormPage
             Box::make([
                 ID::make(),
                 Text::make('Название', 'name')->required(),
-                Switcher::make('Учитывать ремонт в суточном задании по сменам', 'shift_has_repair')
-                    ->hint('Отключите, если подразделение заполняет только план и факт новых изделий.'),
             ]),
         ];
     }
@@ -52,7 +49,6 @@ class DivisionFormPage extends FormPage
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'shift_has_repair' => ['required', 'boolean'],
         ];
     }
 

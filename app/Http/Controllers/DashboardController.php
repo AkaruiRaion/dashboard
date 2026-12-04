@@ -10,9 +10,7 @@ use App\Models\EmergencyTask;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\CashFlowImportPage;
 use App\MoonShine\Pages\DataEntryPage;
-use App\MoonShine\Pages\EmergencyTasksPage;
 use App\MoonShine\Pages\OpimRegistersPage;
-use App\Services\Dashboard\AttendanceHistoryQuery;
 use App\Services\Dashboard\AttentionQuery;
 use App\Services\Dashboard\CashFlowQuery;
 use App\Services\Dashboard\EmergencyQuery;
@@ -38,7 +36,7 @@ use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function overview(Request $request, ReportingCalendar $calendar, PublishedAttendance $attendance, AttendanceHistoryQuery $history, SafetyQuery $safety, SszQuery $ssz, QualityQuery $quality, EmergencyQuery $emergency, EquipmentQuery $equipment, AttentionQuery $attention): Response
+    public function overview(Request $request, ReportingCalendar $calendar, PublishedAttendance $attendance, SafetyQuery $safety, SszQuery $ssz, QualityQuery $quality, EmergencyQuery $emergency, EquipmentQuery $equipment, AttentionQuery $attention): Response
     {
         $user = $request->user();
         $filters = $this->filters($request, $calendar, includeHistory: true);
@@ -55,9 +53,8 @@ class DashboardController extends Controller
         $qualityAllowed = isset($sources['quality']);
         $emergencyAllowed = isset($sources['emergency']);
         $summary = $allowed ? $attendance->period($filters['period'] === 'today' ? $date : $filters['from'], $date) : null;
-        $attendanceHistory = $allowed && ! isset($summary['totals']) ? $history->summary($filters['from'], $filters['to']) : null;
         $attendancePeriod = $request->only(['period', 'from', 'to']);
-        if ($attendancePeriod === [] && (isset($summary['totals']) || $attendanceHistory !== null)) {
+        if ($attendancePeriod === [] && isset($summary['totals'])) {
             $attendancePeriod = ['period' => $filters['period']];
         }
         $safetyDate = $safetyAllowed ? $calendar->latestWorkingDate() : null;
@@ -78,7 +75,6 @@ class DashboardController extends Controller
             'refreshToken' => $token, 'reportDate' => $date, 'totals' => $summary['totals'] ?? null,
             'reportStatuses' => $summary['reportStatuses'] ?? [], 'expected' => $summary['expected'] ?? 0,
             'represented' => isset($summary['rows']) ? $summary['rows']->count() : 0,
-            'attendanceHistory' => $attendanceHistory,
             'attendanceDetailUrl' => $allowed ? route('dashboard.attendance', $attendancePeriod) : null,
             ...$this->navigation($user),
             'equipment' => $user->canViewSection('equipment') ? $equipment->period(overview: true) : null,
@@ -135,7 +131,6 @@ class DashboardController extends Controller
             'refreshToken' => $this->refreshToken($user, true, $user->canViewSection('safety')),
             ...$attendance->period($filters['from'], $filters['to'], isset($filters['division']) ? (int) $filters['division'] : null),
             'archiveDivision' => isset($filters['division']) ? Division::dashboardName(Division::query()->findOrFail($filters['division'])->name) : null,
-            'archiveUrl' => route('dashboard.attendance.archive'),
         ]);
     }
 
@@ -263,7 +258,7 @@ class DashboardController extends Controller
             'emergency' => $emergency->period($filters['from'], $filters['to'], $recipient, $state, $search, $day),
             'recipients' => $emergency->recipients(), 'states' => EmergencyTask::STATES,
             'recordUrl' => route('dashboard.emergency.record', ['id' => '__id__']),
-            'registerUrl' => EmergencyTasksPage::canRegister($user) ? app(EmergencyTasksPage::class)->getUrl() : null,
+            'registerUrl' => $user->canRegisterEmergencyTasks() ? app(DataEntryPage::class)->getUrl().'#emergency-entry' : null,
         ]);
     }
 
@@ -466,7 +461,7 @@ class DashboardController extends Controller
             $state[] = DB::table('register_input_revisions')->whereIn('dataset', $visibleRegisters)->orderBy('dataset')->pluck('revision', 'dataset');
         }
         $state[] = $user->canViewSection('kpi') ? ['kpi', DB::table('service_kpi_registers')->orderBy('year')->pluck('revision', 'year')] : null;
-        $state[] = $user->canViewSection('fans') ? ['fans', DB::table('fan_schedule_months')->orderBy('month')->pluck('revision', 'month')] : null;
+        $state[] = $user->canViewSection('fans') ? ['fans', DB::table('published_report_forms as p')->join('form_versions as f', 'f.id', '=', 'p.form_version_id')->where('f.form_key', 'fan_daily_fact')->max('p.daily_report_version_id'), DB::table('fan_schedule_months')->orderBy('month')->pluck('revision', 'month')] : null;
         $state[] = $user->canViewSection('cash_flow') ? ['cash_flow', $user->canImportCashFlow(), DB::table('cash_flow_statements')->orderBy('year')->pluck('revision', 'year')] : null;
         if ($qualityAllowed) {
             $state[] = DB::table('quality_act_records')->max('id');
@@ -475,7 +470,10 @@ class DashboardController extends Controller
         }
         if ($emergencyAllowed) {
             $state[] = DB::table('emergency_tasks')->orderBy('id')->pluck('division_id', 'id');
-            $state[] = EmergencyTasksPage::canRegister($user);
+            $state[] = $user->canRegisterEmergencyTasks();
+            $state[] = DB::table('data_entry_revisions as v')->join('data_entry_reports as r', 'r.id', '=', 'v.report_id')
+                ->join('data_entry_assignments as a', 'a.id', '=', 'r.assignment_id')
+                ->where('a.form_key', 'emergency_updates')->where('v.status', 'completed')->max('v.id');
             $state[] = DB::table('published_report_forms as p')->join('form_versions as f', 'f.id', '=', 'p.form_version_id')
                 ->where('f.form_key', 'emergency_updates')->max('p.daily_report_version_id');
         }

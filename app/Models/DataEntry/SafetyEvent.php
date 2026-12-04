@@ -12,5 +12,5 @@ class SafetyEvent extends ReportEntry
 
     protected $table = 'entry_safety_events';
 
-    protected $fillable = ['report_id', 'position', 'event_number', 'event_date', 'description', 'severity', 'equipment', 'causes', 'measures', 'document_number', 'document_date', 'document_form', 'source_label'];
+    protected $fillable = ['report_id', 'position', 'event_number', 'event_date', 'description', 'severity', 'equipment', 'causes', 'measures', 'source_label'];
 }

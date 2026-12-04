@@ -12,8 +12,9 @@ class DataEntryValidator
 {
     public function validate(array $input, array $definition, string $formKey): array
     {
-        if (in_array($formKey, ['labor_monthly', 'labor_daily'], true) && is_array($input['rows']['divisions'] ?? null)) {
-            $input['rows']['divisions'] = $this->mergeLaborPlaceholders($input['rows']['divisions']);
+        $legacyAbsent = $input['values']['absent'] ?? null;
+        if ($formKey === 'attendance_daily' && is_array($input['values'] ?? null)) {
+            unset($input['values']['absent']);
         }
         $completed = ($input['intent'] ?? null) === 'completed';
         $fields = $definition['fields'];
@@ -52,11 +53,10 @@ class DataEntryValidator
             $attributes["rows.$key"] = $table['title'];
             foreach ($table['fields'] as $fieldKey => $field) {
                 $rules["rows.$key.*.$fieldKey"] = $this->fieldRules($field, $completed);
-                if ($formKey === 'ssz_plan' && $fieldKey === 'target_division_id') {
+                if ($field['type'] === 'fan_release') {
                     $rules["rows.$key.*.$fieldKey"][] = 'distinct';
                 }
-                if ($fieldKey === 'nomen_division_id' && (in_array($formKey, ['labor_monthly', 'labor_daily'], true)
-                    || ($formKey === 'quality_daily' && $key === 'measures'))) {
+                if ($formKey === 'ssz_plan' && $fieldKey === 'target_division_id') {
                     $rules["rows.$key.*.$fieldKey"][] = 'distinct';
                 }
                 $attributes["rows.$key.*.$fieldKey"] = $field['label'];
@@ -82,7 +82,7 @@ class DataEntryValidator
             'exists' => 'Выбранное подразделение не существует.',
         ], $attributes);
 
-        $validator->after(function (LaravelValidator $validator) use ($input, $tables, $completed, $formKey): void {
+        $validator->after(function (LaravelValidator $validator) use ($input, $tables, $completed, $formKey, $legacyAbsent): void {
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
@@ -90,7 +90,11 @@ class DataEntryValidator
             foreach ($tables as $key => $table) {
                 $rows = $input['rows'][$key] ?? [];
                 $noEvents = (bool) ($input['no_events'][$key] ?? false);
-                if ($noEvents && count($rows) > 0) {
+                if ($key === 'tasks' && ($noEvents || ($completed && count($rows) === 0))) {
+                    $validator->errors()->add("rows.$key", 'Добавьте аварийное задание. Если заданий нет, форму заполнять не требуется.');
+                } elseif ($formKey === 'safety_events' && ($noEvents || ($completed && count($rows) === 0))) {
+                    $validator->errors()->add("rows.$key", 'Добавьте происшествие. Если событий нет, журнал заполнять не требуется.');
+                } elseif ($noEvents && count($rows) > 0) {
                     $validator->errors()->add("rows.$key", 'Удалите строки или снимите отметку «Нет данных за период».');
                 } elseif ($completed && ! $noEvents && count($rows) === 0) {
                     $validator->errors()->add("rows.$key", 'Добавьте хотя бы одну строку или отметьте «Нет данных за период».');
@@ -110,10 +114,10 @@ class DataEntryValidator
                 $values = $input['values'] ?? [];
                 if (isset($values['plan'], $values['actual']) && $values['actual'] > $values['plan']) {
                     $validator->errors()->add('values.actual', 'Явочная численность не может превышать плановую.');
-                } elseif (isset($values['plan'], $values['actual'], $values['absent']) && (int) $values['actual'] + (int) $values['absent'] !== (int) $values['plan']) {
+                } elseif (isset($values['plan'], $values['actual'], $legacyAbsent) && (int) $values['actual'] + (int) $legacyAbsent !== (int) $values['plan']) {
                     $validator->errors()->add('values.absent', 'Сумма фактической численности и отсутствующих должна равняться плану.');
                 }
-                if (isset($values['absent'], $values['unexcused']) && $values['unexcused'] > $values['absent']) {
+                if (isset($values['plan'], $values['actual'], $values['unexcused']) && $values['unexcused'] > $values['plan'] - $values['actual']) {
                     $validator->errors()->add('values.unexcused', 'Неявок без причины не может быть больше общего числа отсутствующих.');
                 }
             }
@@ -124,31 +128,12 @@ class DataEntryValidator
             $validated['rows'][$key] = array_values($validated['rows'][$key] ?? []);
         }
 
-        return $validated;
-    }
-
-    private function mergeLaborPlaceholders(array $rows): array
-    {
-        $assigned = [];
-        foreach ($rows as $row) {
-            if (is_array($row) && filled($row['_row_id'] ?? null) && filled($row['nomen_division_id'] ?? null)) {
-                $assigned[] = (string) $row['nomen_division_id'];
-            }
+        if ($formKey === 'attendance_daily') {
+            $values = $validated['values'] ?? [];
+            $validated['values']['absent'] = isset($values['plan'], $values['actual']) ? (int) $values['plan'] - (int) $values['actual'] : null;
         }
 
-        // A historical row can be assigned to a division already displayed as an empty input row.
-        return array_filter($rows, static function ($row) use ($assigned): bool {
-            if (! is_array($row) || ! in_array((string) ($row['nomen_division_id'] ?? ''), $assigned, true)) {
-                return true;
-            }
-            foreach ($row as $key => $value) {
-                if ($key !== 'nomen_division_id' && (filled($value) || ! in_array($key, ['_row_id', 'planned_hours', 'actual_hours', 'reason'], true))) {
-                    return true;
-                }
-            }
-
-            return false;
-        });
+        return $validated;
     }
 
     private function arrayRules(array $keys): array
@@ -167,13 +152,16 @@ class DataEntryValidator
             'percent' => ['integer', 'min:0', 'max:100'],
             'date' => ['date_format:Y-m-d'],
             'select' => ['string', Rule::in($field['options'])],
-            'division' => ['integer', Rule::exists('divisions', 'id')],
+            'hidden_id' => ['integer', 'min:1', 'distinct'],
+            'boolean' => ['boolean'],
+            'task_division', 'division' => ['integer', Rule::exists('divisions', 'id')],
+            'fan_release' => ['string', 'max:270'],
             'quality_act', 'emergency_task' => ['integer', 'min:1'],
             'product_division' => ['integer', Rule::exists('product_divisions', 'id')],
             'product_type' => ['integer', Rule::exists('product_types', 'id')],
             'nomen_division' => ['integer', Rule::exists('nomen_divisions', 'id')],
-            'textarea' => ['string', 'max:5000'],
-            default => ['string', 'max:255'],
+            'textarea' => ['string', 'max:'.($field['max'] ?? 5000)],
+            default => ['string', 'max:'.($field['max'] ?? 255)],
         });
     }
 }

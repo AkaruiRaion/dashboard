@@ -16,21 +16,13 @@ use Carbon\CarbonImmutable;
 use MoonShine\Contracts\UI\ComponentContract;
 use MoonShine\Laravel\Pages\Page;
 use MoonShine\Support\Enums\FormMethod;
-use MoonShine\UI\Components\ActionButton;
 use MoonShine\UI\Components\Alert;
 use MoonShine\UI\Components\FormBuilder;
 use MoonShine\UI\Components\Layout\Box;
 use MoonShine\UI\Components\Layout\Column;
 use MoonShine\UI\Components\Layout\Grid;
-use MoonShine\UI\Components\Metrics\Wrapped\ValueMetric;
-use MoonShine\UI\Components\Table\TableBuilder;
-use MoonShine\UI\Components\Tabs;
-use MoonShine\UI\Components\Tabs\Tab;
 use MoonShine\UI\Fields\Date;
-use MoonShine\UI\Fields\Hidden;
-use MoonShine\UI\Fields\Number;
 use MoonShine\UI\Fields\Select;
-use MoonShine\UI\Fields\Text;
 
 class DataEntryPage extends Page
 {
@@ -58,7 +50,11 @@ class DataEntryPage extends Page
             abort(403);
         }
 
-        $context = app(DataEntryService::class)->context($user, request()->query());
+        $query = request()->query();
+        if (! $user->isSuperUser() && config('data_entry.launch_date')) {
+            unset($query['date']);
+        }
+        $context = app(DataEntryService::class)->context($user, $query);
 
         if ($context['division'] === null) {
             return [Alert::make(type: 'warning')->content(
@@ -68,23 +64,8 @@ class DataEntryPage extends Page
             )];
         }
 
-        $tabs = [
-            Tab::make('Формы заполнения', $this->formComponents($context))->setId('forms')->active(),
-            Tab::make('Журнал записей', [$this->journal($context)])->setId('journal'),
-
-        ];
-
-        if ($user->isSuperUser()) {
-            $tabs[] = Tab::make('Контроль заполнения', [$this->control($context)])->setId('control');
-        }
-
         $messages = [];
-        if (request()->filled('archive')) {
-            $validated = request()->validate(['archive' => ['required', 'integer', 'min:1']]);
-            $archived = DataEntryReport::query()->with(['assignment.division'])->whereHas('assignment', fn ($query) => $query->whereIn('form_key', array_keys(config('data_entry.forms'))))->findOrFail($validated['archive']);
-            abort_unless(app(DataEntryService::class)->canAccessDivision($user, (int) $archived->assignment->division_id), 403);
-            $messages[] = app(DataEntryFormRenderer::class)->archive($archived);
-        }
+        abort_if(request()->has('archive'), 403);
         if ($message = session('data_entry_success')) {
             $messages[] = Alert::make(type: 'success')->content(e($message));
         }
@@ -94,21 +75,12 @@ class DataEntryPage extends Page
 
         return [
             ...$messages,
-            Grid::make([
-                Column::make([
-                    $this->filters($context, $user),
-                ], 6, 12),
-                Column::make([
-                    ValueMetric::make('Всего форм')->value($context['stats']['total']),
-                    ValueMetric::make('Заполнено')->value($context['stats']['completed']),
-                ], 6, 12),
-            ]),
-            Tabs::make($tabs),
+            ...($user->isSuperUser() ? [$this->filters($context, $user)] : []),
+            ...$this->formComponents($context, $user),
         ];
     }
 
-    /** @param array<string, mixed> $context */
-    private function filters(array $context, MoonshineUser $user): Box
+    protected function filters(array $context, MoonshineUser $user): Box
     {
         $fields = [Column::make([Date::make('Отчётная дата', 'date')->required()], 4)];
         if ($user->isSuperUser()) {
@@ -132,7 +104,7 @@ class DataEntryPage extends Page
      * @param  array<string, mixed>  $context
      * @return list<ComponentContract>
      */
-    private function formComponents(array $context): array
+    private function formComponents(array $context, MoonshineUser $user): array
     {
         if ($context['assignments']->isEmpty()) {
             return [Alert::make(type: 'warning')->content(
@@ -142,88 +114,31 @@ class DataEntryPage extends Page
 
         $renderer = app(DataEntryFormRenderer::class);
         $window = [];
-        if (config('data_entry.launch_date')) {
+        $eventKeys = DataEntryAssignment::eventKeys();
+        $daily = $context['assignments']->whereNotIn('form_key', $eventKeys);
+        $eventForms = [];
+        foreach ($context['assignments']->whereIn('form_key', $eventKeys) as $assignment) {
+            $date = ! $user->isSuperUser() && config('data_entry.launch_date')
+                ? now(ReportingCalendar::ZONE)->toDateString() : $context['date'];
+            $report = $date === $context['date'] ? $context['reports']->get($assignment->id)
+                : DataEntryReport::query()->where('assignment_id', $assignment->id)->whereDate('report_date', $date)->first();
+            $eventForms[] = $renderer->render($assignment, $report, $date);
+        }
+        if ($daily->isEmpty()) {
+            return $eventForms;
+        }
+        if (! $user->isSuperUser() && config('data_entry.launch_date')) {
             $cutoff = app(ReportingCalendar::class)->cutoff($context['date']);
             $now = CarbonImmutable::now(ReportingCalendar::ZONE);
             if (! $cutoff || $now->gte($cutoff) || $context['date'] > $now->toDateString()) {
-                return [Alert::make(type: 'info')->content('Ввод за выбранные отчётные сутки закрыт. Сохранённые формы доступны в журнале.')];
+                return [Alert::make(type: 'info')->content('Ввод за выбранные отчётные сутки закрыт.'), ...$eventForms];
             }
             $window['report_window'] = app(ReportWindowLock::class)->prepare($context['division']->id, $context['date'], $cutoff);
         }
-        $forms = $context['assignments']->map(
+        $forms = $daily->map(
             fn (DataEntryAssignment $assignment): Box => $renderer->render($assignment, $context['reports']->get($assignment->id), $context['date'], $window),
         )->all();
-        if (config('data_entry.launch_date')) {
-            $fields = [
-                Hidden::make('division_id')->setValue($context['division']->id),
-                Hidden::make('report_date')->setValue($context['date']),
-            ];
-            foreach ($context['reports'] as $id => $report) {
-                $fields[] = Hidden::make('forms.'.$id)->setValue($report->id.':'.$report->version);
-            }
-            $forms[] = Box::make('Дневной отчёт', [
-                FormBuilder::make(route('moonshine.data-entry.publish', $window))->name('publish-daily-report')
-                    ->fields($fields)->submit('Подтвердить все формы и завершить отчёт'),
-            ]);
-        }
 
-        return $forms;
-    }
-
-    /** @param array<string, mixed> $context */
-    private function journal(array $context): Box
-    {
-        $items = $context['journal']->map(fn (DataEntryReport $report): array => [
-            'date' => $report->report_date->format('d.m.Y'),
-            'title' => config('data_entry.forms.'.$report->assignment->form_key.'.title', $report->assignment->form_key)
-                .($report->assignment->is_active ? '' : ' (назначение снято)'),
-            'division' => $report->assignment->division->name,
-            'status' => $this->statusLabel($report->status),
-            'updated_at' => $report->updated_at->format('d.m.Y H:i'),
-            'user' => $report->updater?->name ?? '—',
-            'is_active' => $report->assignment->is_active,
-            'url' => $this->entryUrl([
-                'date' => $report->report_date->format('Y-m-d'),
-                'division_id' => $report->assignment->division_id,
-                'archive' => $report->id,
-            ]),
-        ])->all();
-
-        return Box::make('Последние 100 записей подразделения', [
-            TableBuilder::make([
-                Text::make('Дата', 'date'),
-                Text::make('Форма', 'title'),
-                Text::make('Подразделение', 'division'),
-                Text::make('Статус', 'status')->badge(),
-                Text::make('Сохранено', 'updated_at'),
-                Text::make('Пользователь', 'user'),
-            ], $items)->buttons([
-                ActionButton::make('Просмотр', static fn (array $item): string => $item['url']),
-            ])->searchable(),
-        ]);
-    }
-
-    /** @param array<string, mixed> $context */
-    private function control(array $context): Box
-    {
-        return Box::make('Заполнение по подразделениям · '.$context['date'], [
-            TableBuilder::make([
-                Text::make('Подразделение', 'division'),
-                Number::make('Всего форм', 'total'),
-                Number::make('Не заполнено', 'empty'),
-                Number::make('Черновик', 'draft'),
-                Number::make('Заполнено', 'completed'),
-            ], $context['control'])->searchable(),
-        ]);
-    }
-
-    /** @param array<string, mixed> $context */
-    private function statusLabel(?string $status): string
-    {
-        return match ($status) {
-            'draft' => 'Черновик',
-            'completed' => 'Заполнено',
-            default => 'Не заполнено',
-        };
+        return [...$forms, ...$eventForms];
     }
 }

@@ -18,11 +18,16 @@ class FanScheduleController extends Controller
     public function save(Request $request, FanScheduleWriter $writer): RedirectResponse
     {
         abort_unless($request->user()->canEnterFanSchedule(), 403);
-        $data = $request->validate(['revision' => ['sometimes', 'required', 'integer', 'min:0']]);
-        $month = $writer->save($request->only(FanScheduleWorkbook::HEADERS), isset($data['revision']) ? (int) $data['revision'] : null);
+        $data = $request->validate([
+            'month' => ['required', 'date_format:Y-m'], 'revision' => ['required', 'integer', 'min:0'],
+            'rows' => ['required', 'array', 'min:1', 'max:200'], 'rows.*' => ['array:model,planned_date,plan'],
+            'complete' => ['required', 'accepted'],
+        ]);
+        $month = $data['month'];
+        $writer->savePlan($month, $data['rows'], (int) $data['revision']);
 
         return redirect(app(FanSchedulePage::class)->getUrl().'?month='.$month)
-            ->with('fans_status', 'Запись графика опубликована.');
+            ->with('fans_status', 'Месячный план сохранён.');
     }
 
     public function download(Request $request, FanScheduleWorkbook $workbook): BinaryFileResponse

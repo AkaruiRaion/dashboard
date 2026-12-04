@@ -25,7 +25,7 @@ class PublishedAttendance
             ->join('daily_report_versions as v', 'v.id', '=', 'f.daily_report_version_id')
             ->join('daily_reports as d', 'd.id', '=', 'v.daily_report_id')
             ->orderBy('d.report_date')->orderBy('v.division_name')
-            ->get(['d.division_id', 'd.report_date', 'v.division_name', 'a.plan', 'a.actual', 'a.absent', 'a.unexcused']);
+            ->get(['d.division_id', 'd.report_date', 'v.division_name', 'a.plan', 'a.actual', 'a.absent', 'a.unexcused', 'a.comment']);
 
         $expected = 0;
         $expectedDates = [];
@@ -41,7 +41,7 @@ class PublishedAttendance
                 }
                 $expected++;
                 $expectedDates[$report->report_date] = true;
-                if ($report->closure_status !== 'completed') {
+                if ($report->closure_status !== 'completed' && ! $represented->has($report->division_id.'.'.$report->report_date)) {
                     $statuses[] = [
                         'division_id' => $report->division_id, 'division_name' => $report->division_name, 'date' => $report->report_date,
                         'status' => $report->closure_status, 'eligible' => $report->eligible_forms, 'required' => $report->expected_forms,
@@ -58,12 +58,12 @@ class PublishedAttendance
                 foreach ($days as $day) {
                     $key = $assignment->division_id.'.'.$day;
                     $report = $reports->get($key);
-                    if ($day < $first || $report?->closed_at !== null || ($report && ! $represented->has($key))) {
+                    if ($day < $first || $report?->closed_at !== null) {
                         continue;
                     }
                     $expected++;
                     $expectedDates[$day] = true;
-                    if (! $report) {
+                    if (! $represented->has($key)) {
                         $statuses[] = ['division_id' => $assignment->division_id, 'division_name' => $assignment->division->name,
                             'date' => $day, 'status' => 'pending'];
                     }

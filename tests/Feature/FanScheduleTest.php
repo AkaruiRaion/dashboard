@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\FanSchedulePage;
+use App\Services\Dashboard\FanScheduleQuery;
 use App\Services\Dashboard\FanScheduleWorkbook;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -52,20 +53,27 @@ class FanScheduleTest extends TestCase
         $assign = ['division_id' => $division->id, 'fan_schedule_entry' => 1, 'fan_schedule_import' => 0];
         $this->put(route('moonshine.fans.assign'), $assign)->assertForbidden();
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')->put(route('moonshine.fans.assign'), $assign)->assertSessionHasNoErrors();
-        $this->actingAs($moderator, 'moonshine')->get($page)->assertOk()->assertSee('Запланировать выпуск')->assertDontSee('Импортировать график');
+        $this->actingAs($moderator, 'moonshine')->get($page)->assertOk()->assertSee('Сохранить месячный план')->assertDontSee('Импортировать график');
         $this->post(route('moonshine.fans.import'))->assertForbidden();
         $this->get(route('moonshine.fans.template'))->assertForbidden();
         $token = $this->getJson(route('dashboard.changes'))->json('token');
-        $this->post($url, $row)->assertSessionHasNoErrors();
+        $plan = ['month' => '2027-01', 'revision' => 0, 'rows' => [$row], 'complete' => 1];
+        $this->post($url, $plan)->assertSessionHasNoErrors();
         $this->assertDatabaseHas('fan_schedule_rows', [...$row, 'fact' => null]);
         $this->assertNotSame($token, $this->getJson(route('dashboard.changes'))->json('token'));
-        $this->post($url, $row)->assertSessionHasErrors('model');
-        $edit = $page.'?'.http_build_query(['month' => '2027-01', 'model' => $row['model'], 'planned_date' => $row['planned_date']]);
-        $this->get($edit)->assertOk()->assertSee('Изменить выпуск');
-        $this->post($url, [...$row, 'revision' => 1, 'fact' => 3])->assertSessionHasErrors('actual_date');
-        $this->post($url, [...$row, 'revision' => 1, 'fact' => 3, 'actual_date' => '2027-01-07'])->assertSessionHasNoErrors();
-        $this->post($url, [...$row, 'revision' => 1, 'fact' => 0])->assertSessionHasErrors('revision');
-        $this->assertDatabaseHas('fan_schedule_rows', [...$row, 'fact' => 3, 'actual_date' => '2027-01-07']);
+        $this->post($url, $plan)->assertSessionHasErrors('revision');
+        $this->post($url, [...$plan, 'revision' => 1, 'rows' => [[...$row, 'fact' => 3]]])->assertSessionHasErrors('rows.0');
+        $assignment = DataEntryAssignment::factory()->create(['division_id' => $division->id, 'form_key' => 'fan_daily_fact']);
+        $input = ['version' => 0, 'report_date' => '2027-01-07', 'intent' => 'draft', 'payload_complete' => 1,
+            'rows' => ['releases' => [['release_key' => '2027-01-08 | Т-01', 'quantity' => 2]]]];
+        $save = route('moonshine.data-entry.save', $assignment);
+        $this->postJson($save, $input)->assertOk();
+        $read = fn () => app(FanScheduleQuery::class)->months(true)->first()['rows']->first()->fact;
+        $this->assertNull($read());
+        $this->postJson($save, [...$input, 'version' => 1, 'intent' => 'completed'])->assertOk();
+        $this->assertSame(2, $read());
+        $this->postJson($save, [...$input, 'version' => 2, 'intent' => 'completed'])->assertOk();
+        $this->assertSame(2, $read());
         $this->actingAs(MoonshineUser::factory()->viewer()->create(['division_id' => $division->id]), 'moonshine')->post($url, $row)->assertForbidden();
     }
 

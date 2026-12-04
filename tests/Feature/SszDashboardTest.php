@@ -78,6 +78,8 @@ class SszDashboardTest extends TestCase
 
     public function test_plan_and_fact_from_assigned_forms_meet_only_after_their_daily_reports_are_published(): void
     {
+        // Recreate reports published with the former catalogue.
+        config(['data_entry.forms' => config('data_entry.forms') + config('data_entry.archived_forms')]);
         $this->withoutVite();
         $this->travelTo(CarbonImmutable::parse('2026-11-10 12:00 Europe/Moscow'));
         config(['data_entry.launch_date' => '2026-11-10']);
@@ -90,8 +92,6 @@ class SszDashboardTest extends TestCase
         $day = '2026-11-10';
         $url = route('dashboard.ssz', ['from' => $day, 'to' => $day, 'unit' => 'Цех 18']);
         $base = ['report_date' => $day, 'version' => 0, 'intent' => 'completed', 'payload_complete' => 1];
-        $publish = fn ($assignment, $id, $version) => $this->postJson(route('moonshine.data-entry.publish'), ['division_id' => $assignment->division_id,
-            'report_date' => $day, 'forms' => [$assignment->id => "$id:$version"]])->assertOk();
         $shop = ['target_division_id' => $fact->division_id, 'plan' => 10000, 'fan' => 3];
         $planUrl = route('moonshine.data-entry.save', $plan);
         $factUrl = route('moonshine.data-entry.save', $fact);
@@ -100,14 +100,11 @@ class SszDashboardTest extends TestCase
         $planId = $this->postJson($planUrl, [...$base, 'rows' => ['shops' => [$shop]]])->assertOk()->json('id');
         $this->postJson($factUrl, [...$base, 'values' => ['plan' => 123, 'fact' => 456]])->assertUnprocessable();
         $values = ['fact' => 9999, 'fan' => 0, 'correction' => -1, 'correction_reason' => 'Корректировка цеха'];
-        $factId = $this->postJson($factUrl, [...$base, 'values' => $values])->assertOk()->json('id');
-        $this->get($url)->assertInertia(fn (Page $p) => $p->has('ssz.records', 0));
-        $publish($plan, $planId, 1);
         $entry = app(DataEntryPage::class);
         $this->get($entry->entryUrl(['division_id' => $fact->division_id, 'date' => $day]))
             ->assertOk()->assertSee('План ПДО')->assertSee('План по категориям')->assertSee('10000');
         $this->get($url)->assertInertia(fn (Page $p) => $p->where('ssz.records.0.plan', 10000)->where('ssz.records.0.fact', null)->where('ssz.totals.plan', null));
-        $publish($fact, $factId, 1);
+        $this->postJson($factUrl, [...$base, 'values' => $values])->assertOk();
         $this->get($entry->entryUrl(['division_id' => $plan->division_id, 'date' => $day]))
             ->assertOk()->assertSee('Свод ПДО')->assertSee('9999');
         $this->get($url)->assertInertia(fn (Page $p) => $p->has('ssz.records', 1)->where('ssz.totals.plan', 10000)
@@ -116,8 +113,6 @@ class SszDashboardTest extends TestCase
         $record = DB::table('entry_ssz_plans')->whereNotNull('form_version_id')->value('id');
         $this->getJson(route('dashboard.ssz.record', ['id' => "daily:$day:$fact->division_id:$record"]))->assertOk()->assertJsonPath('correctionReason', 'Корректировка цеха');
         $this->postJson($factUrl, [...$base, 'version' => 1, 'values' => [...$values, 'fact' => 10000]])->assertOk();
-        $this->get($url)->assertInertia(fn (Page $p) => $p->where('ssz.totals.fact', 9999));
-        $publish($fact, $factId, 2);
         $this->get($url)->assertInertia(fn (Page $p) => $p->has('ssz.records', 1)->where('ssz.totals.fact', 10000));
     }
 

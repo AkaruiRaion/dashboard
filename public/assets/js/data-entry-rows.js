@@ -27,7 +27,7 @@
 
             beginEntryRow(index = null) {
                 if (index === null && this.entryRows.length >= this.entryLimit) return false;
-                const row = index === null ? {} : this.entryRows[index];
+                const row = index === null ? (config.defaults ?? {}) : this.entryRows[index];
                 if (!row) return false;
                 this.entryDraft = copyValues(row);
                 this.entryEditing = row._key ?? null;

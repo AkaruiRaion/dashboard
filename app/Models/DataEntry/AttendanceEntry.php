@@ -10,6 +10,7 @@ class AttendanceEntry extends ReportEntry
 
     protected $fillable = [
         'report_id',
+        'comment',
         'plan',
         'actual',
         'absent',

@@ -65,7 +65,6 @@ Route::moonshine(static function (Router $router): void {
     $router->put('cash-flow/assignment', [CashFlowImportController::class, 'assign'])->middleware([Authenticate::class, EnsureAdminAccess::class])->name('cash-flow.assign');
     $router->post('emergency-tasks', [EmergencyTaskController::class, 'store'])->middleware([Authenticate::class, EnsureAdminAccess::class])->name('emergency.store');
     $router->put('emergency-tasks/{id}/division', [EmergencyTaskController::class, 'map'])->whereNumber('id')->middleware([Authenticate::class, EnsureAdminAccess::class])->name('emergency.map');
-    $router->post('daily-reports/publish', [DataEntryController::class, 'publish'])->middleware([Authenticate::class, EnsureAdminAccess::class])->name('data-entry.publish');
     $router->put('dashboard/grants', [DashboardSettingsController::class, 'grant'])->middleware([Authenticate::class, EnsureAdminAccess::class])->name('dashboard.grants');
     $router->post('dashboard/calendar', [DashboardSettingsController::class, 'calendar'])->middleware([Authenticate::class, EnsureAdminAccess::class])->name('dashboard.calendar');
     $router->put('data-entry/assignments', [DataEntryController::class, 'assignments'])->middleware([Authenticate::class, EnsureAdminAccess::class])->name('data-entry.assignments');

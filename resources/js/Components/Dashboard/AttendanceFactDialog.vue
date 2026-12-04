@@ -31,7 +31,7 @@ const timecode = computed(() => {
                 <span v-if="fact.quality_flags?.includes('attendance_arithmetic_conflict')" class="v35-asr-uncertain">Указанное число отсутствующих не совпадает с разницей плана и факта; исходные значения сохранены.</span>
                 <small>Отсутствует {{ count(fact.absent) }} · Отсутствующих без уважительных причин {{ count(fact.absent_without_valid_reason) }}</small>
                 <div v-if="fact.reason" class="v35-deviation">{{ fact.reason }}</div>
-                <details class="v35-source"><summary>Показать исходный фрагмент</summary>
+                <details v-if="!fact.published" class="v35-source"><summary>Показать исходный фрагмент</summary>
                     <blockquote>{{ fact.source_text }}</blockquote><small>{{ fact.source_file }} · селектор {{ dateLabel(fact.selector_date) }}</small><small>{{ timecode }}</small>
                     <small v-if="fact.block_timecode">Таймкод объединённого блока: {{ fact.block_timecode }}</small>
                     <p v-if="fact.candidate_values">Распознано: план {{ count(fact.candidate_values.plan) }} / факт {{ count(fact.candidate_values.fact) }}</p>

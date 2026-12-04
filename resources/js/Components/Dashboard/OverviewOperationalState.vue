@@ -11,7 +11,7 @@ import { count, dateLabel, percent } from './attendanceNumbers.js';
 defineOptions({ inheritAttrs: false });
 const props = defineProps({ attendanceUrl: String, safetyUrl: String, safetyDate: String, safety: Object, sszUrl: String, sszDate: String, ssz: Object,
     qualityUrl: String, qualityDate: String, qualityCount: Number, emergencyUrl: String, emergencyDate: String, emergency: Object,
-    totals: Object, attendanceHistory: Object, attendanceDetailUrl: String, reportDate: String, expected: Number, represented: Number, qualityDays: Array,
+    totals: Object, attendanceDetailUrl: String, reportDate: String, expected: Number, represented: Number, qualityDays: Array,
     period: String, from: String, to: String });
 const dialog = ref(null);
 watch(() => props.safety, () => dialog.value?.close());
@@ -25,7 +25,7 @@ const periodUrl = url => {
 };
 const rangeLabel = (from, to) => from && to ? dateLabel(from) + (from === to ? '' : ' — ' + dateLabel(to)) : '';
 const periodLabel = computed(() => rangeLabel(props.from, props.to));
-const attendanceTotals = computed(() => props.totals ?? props.attendanceHistory);
+const attendanceTotals = computed(() => props.totals);
 const plurals = new Intl.PluralRules('ru');
 const withCount = (value, one, few, many) => count(value) + ' ' + ({ one, few }[plurals.select(value)] ?? many);
 const missing = computed(() => props.period === 'today' ? 'Данные за последние отчётные сутки не представлены' : 'Данные за выбранный период не представлены');
@@ -53,12 +53,11 @@ const history = computed(() => {
                 <div class="overview-ring-details">
                     <template v-if="attendanceTotals">
                         <b>Факт {{ count(attendanceTotals.actual) }} / План {{ count(attendanceTotals.plan) }}</b>
-                        <span v-if="attendanceHistory">{{ withCount(attendanceHistory.unitCount, 'подразделение или роль', 'подразделения и роли', 'подразделений и ролей') }} · {{ withCount(attendanceHistory.meetingCount, 'селектор', 'селектора', 'селекторов') }}</span>
-                        <span v-else>Представлено отчётов: {{ represented }} из {{ expected }}</span>
+                        <span>Представлено отчётов: {{ represented }} из {{ expected }}</span>
                     </template>
                     <div v-else class="overview-empty">{{ missing }}</div>
                 </div>
-                <template #footer><span>{{ attendanceHistory ? rangeLabel(attendanceHistory.from, attendanceHistory.to) : periodLabel }}</span></template>
+                <template #footer><span>{{ periodLabel }}</span></template>
             </OverviewCard>
             <OverviewCard v-if="sszUrl" number="03" title="ССЗ" category="ssz" :href="periodUrl(sszUrl)">
                 <AttendanceRing :plan="ssz?.totals.plan" :actual="ssz?.totals.fact" caption="Выполнение"/>

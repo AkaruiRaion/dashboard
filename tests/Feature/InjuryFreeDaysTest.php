@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\DataEntry\InjuryFreeEntry;
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
@@ -20,12 +19,10 @@ class InjuryFreeDaysTest extends TestCase
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $url = fn (string $date): string => route('moonshine.index', ['preset' => 'custom', 'period' => 'day', 'date' => $date]);
         $this->get($url('2025-12-04'))->assertOk()->assertSee('На выбранную дату в журнале нет опубликованных происшествий.');
-        InjuryFreeEntry::factory()->create(['days' => 950]);
         foreach (['2025-12-05' => 0, '2025-12-08' => 3, '2025-12-25' => 20] as $day => $days) {
             $this->get($url($day))->assertOk()->assertSee('Последнее происшествие · 05.12.2025')
                 ->assertSee('<strong class="home-number">'.$days.'</strong>', false);
         }
-        $this->assertDatabaseHas('entry_injury_free_days', ['days' => 950]);
     }
 
     public function test_the_retired_form_cannot_be_assigned_or_used_even_with_an_existing_assignment(): void
