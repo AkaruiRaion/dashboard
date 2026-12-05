@@ -24,6 +24,23 @@ class ReportingCalendar
             ->when($since, fn ($query) => $query->where('date', '>=', $since))->max('date');
     }
 
+    public function previousReportingDate(string $date): ?string
+    {
+        $expected = CarbonImmutable::parse($date, self::ZONE)->subDay();
+        $days = DB::table('enterprise_calendar_days')->where('date', '<', $date)->orderByDesc('date')->cursor();
+        foreach ($days as $day) {
+            if ($day->date !== $expected->toDateString()) {
+                return null;
+            }
+            if ($day->working) {
+                return $day->date;
+            }
+            $expected = $expected->subDay();
+        }
+
+        return null;
+    }
+
     public function entryDate(): string
     {
         $now = CarbonImmutable::now(self::ZONE);

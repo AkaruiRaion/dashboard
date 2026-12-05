@@ -118,7 +118,7 @@ class DataEntryPage extends Page
         $daily = $context['assignments']->whereNotIn('form_key', $eventKeys);
         $eventForms = [];
         foreach ($context['assignments']->whereIn('form_key', $eventKeys) as $assignment) {
-            $date = ! $user->isSuperUser() && config('data_entry.launch_date')
+            $date = ! $user->isSuperUser() && (config('data_entry.launch_date') || $assignment->form_key === 'quality_positions')
                 ? now(ReportingCalendar::ZONE)->toDateString() : $context['date'];
             $report = $date === $context['date'] ? $context['reports']->get($assignment->id)
                 : DataEntryReport::query()->where('assignment_id', $assignment->id)->whereDate('report_date', $date)->first();

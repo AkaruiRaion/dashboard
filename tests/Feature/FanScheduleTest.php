@@ -8,10 +8,9 @@ use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\FanSchedulePage;
 use App\Services\Dashboard\FanScheduleQuery;
-use App\Services\Dashboard\FanScheduleWorkbook;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Page;
 use Tests\TestCase;
 
@@ -50,12 +49,10 @@ class FanScheduleTest extends TestCase
         $row = ['model' => 'Т-01', 'planned_date' => '2027-01-08', 'plan' => 3];
         $this->actingAs($moderator, 'moonshine')->post($url, $row)->assertForbidden();
         $this->get($page)->assertForbidden();
-        $assign = ['division_id' => $division->id, 'fan_schedule_entry' => 1, 'fan_schedule_import' => 0];
+        $assign = ['division_id' => $division->id, 'fan_schedule_entry' => 1];
         $this->put(route('moonshine.fans.assign'), $assign)->assertForbidden();
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')->put(route('moonshine.fans.assign'), $assign)->assertSessionHasNoErrors();
         $this->actingAs($moderator, 'moonshine')->get($page)->assertOk()->assertSee('Сохранить месячный план')->assertDontSee('Импортировать график');
-        $this->post(route('moonshine.fans.import'))->assertForbidden();
-        $this->get(route('moonshine.fans.template'))->assertForbidden();
         $token = $this->getJson(route('dashboard.changes'))->json('token');
         $plan = ['month' => '2027-01', 'revision' => 0, 'rows' => [$row], 'complete' => 1];
         $this->post($url, $plan)->assertSessionHasNoErrors();
@@ -77,37 +74,34 @@ class FanScheduleTest extends TestCase
         $this->actingAs(MoonshineUser::factory()->viewer()->create(['division_id' => $division->id]), 'moonshine')->post($url, $row)->assertForbidden();
     }
 
-    public function test_excel_import_skips_duplicate_releases_and_rejects_an_invalid_batch_atomically(): void
+    public function test_monthly_plan_shows_existing_releases_and_can_add_the_same_model_on_another_date(): void
     {
-        $this->withoutVite();
-        $division = DataEntryAssignment::factory()->create()->division;
-        $division->forceFill(['fan_schedule_import' => true])->save();
-        $this->actingAs(MoonshineUser::factory()->moderator()->create(['division_id' => $division->id]), 'moonshine');
-        $this->get(app(FanSchedulePage::class)->getUrl())->assertOk()->assertSee('Импортировать график')->assertDontSee('Сохранить выпуск');
-        $this->post(route('moonshine.fans.save'))->assertForbidden();
-        $download = $this->get(route('moonshine.fans.template'))->assertDownload();
-        $path = $download->baseResponse->getFile()->getPathname();
-        $workbook = app(FanScheduleWorkbook::class);
-        try {
-            [$headers] = $workbook->read($path);
-            $this->assertSame(FanScheduleWorkbook::HEADERS, $headers);
-            $submit = function (array $rows, string $mode = 'skip') use ($headers, $path, $workbook) {
-                $workbook->write($path, [$headers, ...$rows]);
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $page = app(FanSchedulePage::class)->getUrl().'?month=2026-10';
+        $this->get($page)->assertOk()->assertSee('8А-6311-00')->assertSee('Ещё дата')
+            ->assertSee('Итого за месяц')->assertSee('max="2026-10-31"', false)->assertDontSee('Импортировать график');
+        $this->assertFalse(Route::has('moonshine.fans.import'));
+        $this->assertFalse(Route::has('moonshine.fans.template'));
 
-                return $this->post(route('moonshine.fans.import'), ['mode' => $mode, 'workbook' => new UploadedFile($path, 'График.xlsx', test: true)]);
-            };
-            $new = ['А-2', 46357, 4, 0];
-            $existing = ['8А-6311-00', '05.10.2026', 99];
-            $submit([$new, ['А-3', '08.12.2026', -1]])->assertSessionHasErrors('workbook');
-            $this->assertDatabaseCount('fan_schedule_rows', 11);
-            $submit([$new, $existing, $new])->assertSessionHasNoErrors()->assertSessionHas('fans_status', 'Добавлено записей: 1. Пропущено дублей: 2.');
-            $this->assertDatabaseHas('fan_schedule_rows', ['model' => 'А-2', 'planned_date' => '2026-12-01', 'fact' => 0, 'actual_date' => null]);
-            $this->assertDatabaseHas('fan_schedule_rows', ['model' => $existing[0], 'planned_date' => '2026-10-05', 'plan' => 5]);
-            $submit([$new])->assertSessionHas('fans_status', 'Добавлено записей: 0. Пропущено дублей: 1.');
-            $submit([$existing], 'replace')->assertSessionHasNoErrors();
-            $this->assertDatabaseHas('fan_schedule_rows', ['model' => $existing[0], 'planned_date' => '2026-10-05', 'plan' => 99]);
-        } finally {
-            unlink($path);
-        }
+        $first = ['model' => '8А-6311-00', 'planned_date' => '2026-10-05', 'plan' => 8];
+        $next = [...$first, 'planned_date' => '2026-10-30', 'plan' => 2];
+        $payload = ['month' => '2026-10', 'revision' => 0, 'complete' => 1, 'rows' => [$first, $next]];
+        $this->post(route('moonshine.fans.save'), $payload)->assertRedirect($page)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('fan_schedule_rows', [...$first, 'fact' => 5]);
+        $this->assertDatabaseHas('fan_schedule_rows', [...$next, 'fact' => null]);
+        $this->assertDatabaseCount('fan_schedule_rows', 12);
+    }
+
+    public function test_invalid_plan_identifies_the_row_and_keeps_unsaved_entries(): void
+    {
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $page = app(FanSchedulePage::class)->getUrl().'?month=2028-02';
+        $first = ['model' => 'В-01', 'planned_date' => '2028-02-29', 'plan' => 4];
+        $payload = ['month' => '2028-02', 'revision' => 0, 'complete' => 1, 'rows' => [$first, $first]];
+        $this->from($page)->post(route('moonshine.fans.save'), $payload)->assertRedirect($page);
+        $this->get($page)->assertOk()->assertSee('уже запланировано')->assertSee('value="В-01"', false);
+        $payload['rows'][1]['planned_date'] = '2028-03-01';
+        $this->post(route('moonshine.fans.save'), $payload)->assertSessionHasErrors('rows.1.planned_date');
+        $this->assertDatabaseMissing('fan_schedule_months', ['month' => '2028-02']);
     }
 }

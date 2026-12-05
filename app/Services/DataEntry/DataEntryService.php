@@ -89,6 +89,7 @@ class DataEntryService
         abort_unless($user->isSuperUser(), 403);
         $journal = DataEntryReport::query()
             ->whereHas('assignment', fn (Builder $builder) => $builder->where('division_id', $division?->id ?? 0)->whereIn('form_key', array_keys(config('data_entry.forms') + config('data_entry.archived_forms'))))
+            ->withExists(['revisions as has_publication' => fn (Builder $builder) => $builder->where('status', DataEntryReport::STATUS_COMPLETED)])
             ->with(['assignment.division', 'updater'])->orderByDesc('report_date')->orderByDesc('updated_at')->limit(100)->get();
         $control = $divisions->map(fn (Division $item) => [
             'division' => $item->name,
@@ -96,6 +97,52 @@ class DataEntryService
         ])->all();
 
         return $context + compact('journal', 'control');
+    }
+
+    public function deleteReport(DataEntryReport $report, int $version): void
+    {
+        $assignment = $report->assignment;
+        $definition = $this->definition($assignment);
+        DB::transaction(function () use ($report, $assignment, $version, $definition): void {
+            Division::query()->lockForUpdate()->findOrFail($assignment->division_id);
+            $report = DataEntryReport::query()->lockForUpdate()->findOrFail($report->id);
+            if ($report->version !== $version) {
+                throw ValidationException::withMessages(['version' => 'Запись изменилась. Проверьте её перед удалением.']);
+            }
+            if ($assignment->form_key === 'quality_positions' && $report->revisions()->where('status', DataEntryReport::STATUS_COMPLETED)->exists()) {
+                throw ValidationException::withMessages(['report' => 'Опубликованные позиции брака удаляются по отдельности в реестре качества.']);
+            }
+
+            $versions = DB::table('form_versions')->whereIn('revision_id', $report->revisions()->reorder()->select('id'))->pluck('id');
+            if ($versions->isNotEmpty()) {
+                $tables = array_column($definition['tables'], 'table');
+                if (isset($definition['table'])) {
+                    $tables[] = $definition['table'];
+                }
+                if ($assignment->form_key === 'emergency_updates') {
+                    $tables[] = 'entry_emergency_updates';
+                }
+                foreach (array_unique($tables) as $table) {
+                    DB::table($table)->whereIn('form_version_id', $versions)->delete();
+                }
+                DB::table('published_report_forms')->whereIn('form_version_id', $versions)->delete();
+                DB::table('form_versions')->whereIn('id', $versions)->delete();
+            }
+
+            $taskIds = $assignment->form_key === 'emergency_updates'
+                ? $report->revisions()->where('status', DataEntryReport::STATUS_COMPLETED)->get(['snapshot'])
+                    ->flatMap(fn ($revision) => array_column($revision->snapshot['registered_tasks'] ?? [], 'task_id'))->unique()->values()->all()
+                : [];
+            $report->delete();
+            if ($taskIds === []) {
+                return;
+            }
+            $tasks = EmergencyTask::query()->whereKey($taskIds)->orderBy('id')->lockForUpdate()->get(['id']);
+            if (DB::table('entry_emergency_updates')->whereIn('task_id', $tasks->modelKeys())->exists()) {
+                throw ValidationException::withMessages(['report' => 'На задания этой записи ссылается журнал исполнения. Сначала удалите связанные записи исполнения.']);
+            }
+            EmergencyTask::query()->whereKey($tasks->modelKeys())->delete();
+        });
     }
 
     public function latestStateReports(array $assignmentIds, string $date): Collection
@@ -166,6 +213,11 @@ class DataEntryService
 
     public function payload(DataEntryReport $report): array
     {
+        if ($report->assignment->form_key === 'quality_positions') {
+            return $report->status === DataEntryReport::STATUS_DRAFT
+                ? ($report->revisions()->first()?->snapshot ?? ['values' => [], 'rows' => [], 'no_events' => []])
+                : ['values' => [], 'rows' => [], 'no_events' => []];
+        }
         if ($report->assignment->isEmergencyRegister()) {
             return ['values' => [], 'rows' => ['tasks' => array_map(EmergencyTaskRegister::editorRow(...), $report->revisions()->first()?->snapshot['registered_tasks'] ?? [])], 'no_events' => []];
         }
@@ -189,6 +241,13 @@ class DataEntryService
     {
         abort_unless(config('data_entry.forms.'.$assignment->form_key), 404);
         abort_unless($this->canAccessDivision($user, (int) $assignment->division_id) && $assignment->is_active, 403);
+        if ($assignment->form_key === 'quality_positions') {
+            $today = now(ReportingCalendar::ZONE)->toDateString();
+            $date = Validator::make($input, ['report_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1000-01-01', 'before_or_equal:'.$today]])->validate()['report_date'];
+            abort_unless($user->isSuperUser() || $date === $today, 403);
+
+            return $this->saveForm($user, $assignment, $input);
+        }
         if (in_array($assignment->form_key, DataEntryAssignment::eventKeys(), true) && ! $user->isSuperUser() && config('data_entry.launch_date')) {
             abort_unless(($input['report_date'] ?? null) === now(ReportingCalendar::ZONE)->toDateString(), 403);
 
@@ -242,7 +301,7 @@ class DataEntryService
                 'ingress_id' => request()->server('DASHBOARD_REQUEST_ID') ?: null,
             ]);
 
-            if ($report->status === DataEntryReport::STATUS_COMPLETED && ! $locked->isEmergencyRegister()) {
+            if ($report->status === DataEntryReport::STATUS_COMPLETED && ! $locked->isEmergencyRegister() && $locked->form_key !== 'quality_positions') {
                 app(DailyReportPublication::class)->publishForm($locked, $revision, $reportingDate, $user);
             }
 
@@ -252,6 +311,9 @@ class DataEntryService
 
     private function storeEntries(DataEntryReport $report, array $definition, array $data, MoonshineUser $user): array
     {
+        if ($report->assignment->form_key === 'quality_positions') {
+            return app(QualityPositionRegister::class)->snapshot($report, $data['rows']['positions'] ?? [], $user);
+        }
         if ($report->assignment->isEmergencyRegister()) {
             return app(EmergencyTaskRegister::class)->snapshot($report, $user, $data['rows']['tasks']);
         }

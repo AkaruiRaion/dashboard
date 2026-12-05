@@ -16,11 +16,13 @@ class RegisterInputPage extends Page
 {
     public function getTitle(): string
     {
-        return 'Ввод и импорт по разделам';
+        return 'Ручной ввод по разделам';
     }
 
     protected function components(): iterable
     {
+        $requestedDataset = request()->query('dataset');
+        abort_if(request()->query('mode') === 'import' || (is_string($requestedDataset) && isset(RegisterWorkbook::NAMES[$requestedDataset])), 404);
         $user = MoonShineAuth::getGuard()->user();
         $allowed = array_intersect_key(RegisterWorkbook::OPTIONS, array_flip($user->registerInputs()));
         abort_if(! $allowed, 403);

@@ -13,7 +13,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class RegisterInputController extends Controller
 {
@@ -24,27 +23,14 @@ class RegisterInputController extends Controller
             'datasets' => ['nullable', 'array'], 'datasets.*' => ['required', 'distinct', Rule::in(array_keys(RegisterWorkbook::OPTIONS))]]);
         DB::transaction(function () use ($data): void {
             DB::table('divisions')->where('id', $data['division_id'])->lockForUpdate()->firstOrFail();
-            DB::table('register_input_grants')->where('division_id', $data['division_id'])->delete();
+            DB::table('register_input_grants')->where('division_id', $data['division_id'])
+                ->whereIn('dataset', array_keys(RegisterWorkbook::OPTIONS))->delete();
             foreach ($data['datasets'] ?? [] as $dataset) {
                 DB::table('register_input_grants')->insert(['division_id' => $data['division_id'], 'dataset' => $dataset]);
             }
         });
 
         return redirect(app(DivisionFormAssignmentsPage::class)->divisionUrl($data['division_id']))->with('data_entry_success', 'Назначения сохранены.');
-    }
-
-    public function template(Request $request, string $dataset): BinaryFileResponse
-    {
-        abort_unless(isset(RegisterWorkbook::NAMES[$dataset]) && in_array($dataset, $request->user()->registerInputs(), true), 403);
-        $path = tempnam(storage_path('framework/cache'), 'register-');
-        try {
-            (new RegisterWorkbook($dataset))->write($path, [array_values(RegisterWorkbook::fields($dataset))]);
-
-            return response()->download($path, RegisterWorkbook::NAMES[$dataset].'.xlsx')->deleteFileAfterSend();
-        } catch (\Throwable $e) {
-            unlink($path);
-            throw $e;
-        }
     }
 
     public function store(Request $request, string $dataset, RegisterInput $input, MonthlyRegisterEntry $monthly): RedirectResponse
@@ -59,15 +45,10 @@ class RegisterInputController extends Controller
             $message = 'Данные месяца опубликованы.';
         } else {
             $mode = $request->validate(['mode' => ['required', Rule::in(['skip', 'replace'])]])['mode'];
-            if ($dataset === 'equipment_entry') {
-                $fields = RegisterWorkbook::fields('equipment');
-                $row = $request->validate(['row' => ['required', 'array'], 'row.*' => ['nullable', 'string', 'max:255']])['row'];
-                $rows = [1 => array_values($fields), 2 => array_map(fn ($key) => $row[$key] ?? null, array_keys($fields))];
-                $result = $input->import('equipment', $rows, $mode === 'replace', 'Ручной ввод');
-            } else {
-                $file = $request->validate(['workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192']])['workbook'];
-                $result = $input->import($dataset, (new RegisterWorkbook($dataset))->read($file->getRealPath()), $mode === 'replace', $file->getClientOriginalName());
-            }
+            $fields = RegisterWorkbook::fields('equipment');
+            $row = $request->validate(['row' => ['required', 'array'], 'row.*' => ['nullable', 'string', 'max:255']])['row'];
+            $rows = [1 => array_values($fields), 2 => array_map(fn ($key) => $row[$key] ?? null, array_keys($fields))];
+            $result = $input->import('equipment', $rows, $mode === 'replace', 'Ручной ввод');
             $message = "Добавлено: {$result['added']}. Заменено: {$result['replaced']}. Пропущено: {$result['skipped']}.";
         }
 

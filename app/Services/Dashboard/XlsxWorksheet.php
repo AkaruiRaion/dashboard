@@ -34,6 +34,10 @@ abstract class XlsxWorksheet
 
     protected const bool READ_CACHED_FORMULAS = false;
 
+    protected const bool REJECT_FORMULAS = false;
+
+    protected const string COLUMNS = '<col min="1" max="2" width="21" customWidth="1"/><col min="3" max="3" width="56" customWidth="1"/><col min="4" max="16" width="25" customWidth="1"/>';
+
     private const XML = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 
     private const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -112,6 +116,9 @@ abstract class XlsxWorksheet
                         $this->invalid("Адрес ячейки $ref расходится с номером строки.");
                     }
                     if ($xml->query('s:f', $cell)->length) {
+                        if (static::REJECT_FORMULAS) {
+                            $this->invalid("Замените формулу в ячейке $ref на значение.");
+                        }
                         if (static::READ_CACHED_FORMULAS && (! in_array($type, ['', 'n'], true) || ! is_numeric($raw))) {
                             $this->invalid("Пересчитайте формулу в ячейке $ref и сохраните книгу.");
                         }
@@ -213,7 +220,7 @@ abstract class XlsxWorksheet
         $zip->addFromString('_rels/.rels', '<Relationships xmlns="'.$package.'"><Relationship Id="rId1" Type="'.self::REL.'/officeDocument" Target="xl/workbook.xml"/></Relationships>');
         $zip->addFromString('xl/workbook.xml', '<workbook xmlns="'.self::XML.'" xmlns:r="'.self::REL.'"><sheets><sheet name="'.htmlspecialchars($this->sheetName(), ENT_XML1, 'UTF-8').'" sheetId="1" r:id="rId1"/></sheets></workbook>');
         $zip->addFromString('xl/_rels/workbook.xml.rels', '<Relationships xmlns="'.$package.'"><Relationship Id="rId1" Type="'.self::REL.'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
-        $xml = '<worksheet xmlns="'.self::XML.'"><cols><col min="1" max="2" width="21" customWidth="1"/><col min="3" max="3" width="56" customWidth="1"/><col min="4" max="16" width="25" customWidth="1"/></cols><sheetData>';
+        $xml = '<worksheet xmlns="'.self::XML.'"><cols>'.static::COLUMNS.'</cols><sheetData>';
         foreach ($rows as $i => $row) {
             $number = $i + 1;
             $xml .= '<row r="'.$number.'">';

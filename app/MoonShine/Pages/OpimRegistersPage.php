@@ -19,10 +19,8 @@ class OpimRegistersPage extends Page
 
     protected function components(): iterable
     {
-        $user = MoonShineAuth::getGuard()->user();
-        $entry = $user?->canEnterOpim();
-        $import = $user?->canImportOpim();
-        abort_unless($entry || $import, 403);
+        abort_if(request()->query('mode') === 'import', 404);
+        abort_unless(MoonShineAuth::getGuard()->user()?->canEnterOpim(), 403);
         $data = request()->validate(['sheet' => ['sometimes', 'integer'], 'position' => ['sometimes', 'string', 'max:100']]);
         $sheets = app(OpimRegister::class)->sheets();
         $sheet = $sheets->firstWhere('id', (int) ($data['sheet'] ?? 1));
@@ -31,7 +29,7 @@ class OpimRegistersPage extends Page
         abort_if(isset($data['position']) && ! $edit, 404);
 
         return [Box::make([FlexibleRender::make(view('moonshine.opim-registers', [
-            ...compact('entry', 'import', 'sheets', 'sheet', 'edit'), 'pageUrl' => $this->getUrl(),
+            ...compact('sheets', 'sheet', 'edit'), 'pageUrl' => $this->getUrl(),
         ]))])];
     }
 }

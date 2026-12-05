@@ -10,7 +10,6 @@ const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const header = ref(null);
 const productionButton = ref(null);
 const productionOpen = ref(false);
-const upcomingSections = ['Доклады'];
 const productionSections = computed(() => [
     { component: 'Safety', label: 'Безопасность', url: page.props.safetyUrl },
     { component: 'Attendance', label: 'Явка', url: page.props.attendanceUrl },
@@ -58,8 +57,7 @@ onUnmounted(() => {
                 </button>
                 <a v-if="page.props.financeUrl" :href="page.props.financeUrl" :class="{active:['Finance','CashFlow'].includes(page.component)}">Финансовые отчёты</a>
                 <a v-if="page.props.kpiUrl" :href="page.props.kpiUrl" :class="{active: page.component === 'ServiceKpi'}" :aria-current="page.component === 'ServiceKpi' ? 'page' : undefined">KPI</a>
-                <button v-for="section in upcomingSections" :key="section" type="button"
-                    disabled title="Раздел пока недоступен">{{ section }}</button>
+                <a v-if="page.props.reportsUrl" :href="page.props.reportsUrl" :class="{ active: page.component === 'Reports' }" :aria-current="page.component === 'Reports' ? 'page' : undefined">Доклады</a>
                 <a v-if="page.props.mapUrl" :href="page.props.mapUrl" :class="{ active: page.component === 'Map' }" :aria-current="page.component === 'Map' ? 'page' : undefined">Карта</a>
             </nav>
             <div class="header-actions">
@@ -119,8 +117,7 @@ onUnmounted(() => {
     white-space: nowrap;
     text-decoration: none;
 }
-.header-nav button:disabled { color: #94a9b9; opacity: .65; }
-.header-nav button:hover:not(:disabled), .header-sections a:hover, .header-logout:hover { background: #24465f; color: #fff; }
+.header-nav button:hover, .header-sections a:hover, .header-logout:hover { background: #24465f; color: #fff; }
 .header-nav .active, .header-nav [aria-expanded=true], .header-sections [aria-current=page] {
     background: #254b63;
     color: #fff;

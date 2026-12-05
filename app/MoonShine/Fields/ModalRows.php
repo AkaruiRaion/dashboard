@@ -24,11 +24,15 @@ use MoonShine\UI\Fields\Select;
 
 class ModalRows extends Json
 {
+    private const array QUALITY_REQUIRED_COLUMNS = ['act_date', 'act_number', 'division_id', 'part', 'quantity'];
+
     protected string $view = 'moonshine.fields.modal-rows';
 
     protected bool $withWrapper = false;
 
     private bool $safetyJournal = false;
+
+    private bool $qualityPositions = false;
 
     private array $newRowDefaults = [];
 
@@ -42,6 +46,13 @@ class ModalRows extends Json
     public function safetyJournal(): static
     {
         $this->safetyJournal = true;
+
+        return $this;
+    }
+
+    public function qualityPositions(): static
+    {
+        $this->qualityPositions = true;
 
         return $this;
     }
@@ -77,7 +88,12 @@ class ModalRows extends Json
             'modal' => $this->buildEditorModal($id, $editorId, $fields['editor']),
             'columns' => $columns,
             'readyName' => str_replace('[rows]', '[row_editors]', $inputName),
-            'addButton' => ActionButton::make($this->safetyJournal ? 'Добавить происшествие' : ($this->newRowDefaults ? 'Добавить задание' : 'Добавить строку'))->icon('plus')->customAttributes([
+            'addButton' => ActionButton::make(match (true) {
+                $this->safetyJournal => 'Добавить происшествие',
+                $this->qualityPositions => 'Добавить позицию акта',
+                $this->newRowDefaults !== [] => 'Добавить задание',
+                default => 'Добавить строку',
+            })->icon('plus')->customAttributes([
                 'type' => 'button', '@click.prevent' => 'beginEntryRow()',
                 'x-bind:disabled' => 'entryRows.length >= entryLimit',
             ]),
@@ -88,7 +104,7 @@ class ModalRows extends Json
      * @return array{
      *     columns: list<string>,
      *     labels: array<string, array<array-key, mixed>>,
-     *     editor: list<FieldContract>,
+     *     editor: array<array-key, FieldContract|FlexibleRender>,
      *     preview: list<Preview>
      * }
      */
@@ -129,11 +145,14 @@ class ModalRows extends Json
                     $editorFields[] = FlexibleRender::make('<h3>'.e($heading).'</h3>');
                 }
             }
-            $editorFields[] = $editor;
+            $editorFields[$column] = $editor;
             if ($this->safetyJournal && ! in_array($column, ['event_number', 'event_date', 'description', 'severity'], true)) {
                 continue;
             }
             if ($this->newRowDefaults && ! in_array($column, ['number', 'issue_date', 'summary', 'recipient'], true)) {
+                continue;
+            }
+            if ($this->qualityPositions && ! in_array($column, self::QUALITY_REQUIRED_COLUMNS, true)) {
                 continue;
             }
             $expression = 'entryDisplay(entryRow, '.json_encode($column, JSON_THROW_ON_ERROR).')';
@@ -173,16 +192,22 @@ class ModalRows extends Json
             ]);
     }
 
-    /** @param list<FieldContract> $editorFields */
+    /** @param array<array-key, FieldContract|FlexibleRender> $editorFields */
     private function buildEditorModal(string $id, string $editorId, array $editorFields): Modal
     {
-        return Modal::make($this->getLabel(), components: [
+        $fields = $this->qualityPositions
+            ? FlexibleRender::make(view('moonshine.fields.quality-position-editor', [
+                'required' => Arr::only($editorFields, self::QUALITY_REQUIRED_COLUMNS),
+                'optional' => Arr::except($editorFields, self::QUALITY_REQUIRED_COLUMNS),
+            ]))
+            : FieldsGroup::make($editorFields);
+        $modal = Modal::make($this->qualityPositions ? 'Позиция акта брака' : $this->getLabel(), components: [
             Div::make([
-                FieldsGroup::make($editorFields),
+                $fields,
                 Alert::make(type: 'error')->content('<span x-text="entryError"></span>')
                     ->customAttributes(['x-show' => 'entryError', 'x-cloak' => true]),
                 Flex::make([
-                    ActionButton::make('Подтвердить')->success()->customAttributes([
+                    ActionButton::make($this->qualityPositions ? 'Готово' : 'Подтвердить')->success()->customAttributes([
                         'type' => 'button', '@click.prevent' => 'confirmEntryRow() && closeModal()',
                     ]),
                     ActionButton::make('Отмена')->customAttributes([
@@ -190,6 +215,8 @@ class ModalRows extends Json
                     ]),
                 ]),
             ])->class('space-elements')->customAttributes(['id' => $editorId]),
-        ])->name($id)->wide()->closeOutside(false);
+        ])->name($id)->closeOutside(false);
+
+        return $this->qualityPositions ? $modal->class('quality-position-modal') : $modal->wide();
     }
 }

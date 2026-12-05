@@ -1,50 +1,92 @@
-@if(session('fans_status'))<p role="status">{{ session('fans_status') }}</p>@endif
-@if($errors->any())<ul role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
+@if(session('fans_status'))
+    <p role="status" class="alert alert-success mb-4">{{ session('fans_status') }}</p>
+@endif
+@if(($errors = session('errors')) && $errors->any())
+    <div role="alert" class="alert alert-error mb-4">
+        <ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+        @if($errors->has('revision'))<a href="{{ $pageUrl }}?month={{ $month }}">Открыть актуальный план</a>@endif
+    </div>
+@endif
+
 <form method="get" action="{{ $pageUrl }}" class="mb-4">
     <label>Месяц плана <input class="form-input" type="month" name="month" required value="{{ $month }}"></label>
-    <button class="btn">Открыть месяц</button>
+    <button class="btn" type="submit">Открыть месяц</button>
 </form>
-@if($entry)
-    <h2>План выпуска на {{ $month }}</h2>
-    @php
-        $planned = $rows->map(fn ($row) => ['model' => $row->model, 'planned_date' => $row->planned_date, 'plan' => $row->plan])->values()->all();
-        $blank = ['model' => '', 'planned_date' => $month.'-01', 'plan' => ''];
-    @endphp
-    <form method="post" action="{{ route('moonshine.fans.save') }}" x-data="{rows: @js(old('rows', $planned ?: [$blank])), blank: @js($blank)}">
-        @csrf
-        <input type="hidden" name="month" value="{{ $month }}">
-        <input type="hidden" name="revision" value="{{ old('revision', $revision) }}">
-        <template x-for="(row,i) in rows" :key="i">
-            <fieldset class="mb-4">
-                <label>Изделие <input class="form-input" :name="'rows['+i+'][model]'" x-model="row.model" required maxlength="255" :readonly="i < {{ count($planned) }}"></label>
-                <label>Плановая дата <input class="form-input" type="date" :name="'rows['+i+'][planned_date]'" x-model="row.planned_date" required :readonly="i < {{ count($planned) }}"></label>
-                <label>План, шт. <input class="form-input" type="number" min="0" step="1" :name="'rows['+i+'][plan]'" x-model="row.plan" required></label>
-                <button class="btn" type="button" x-show="i >= {{ count($planned) }}" @click="rows.splice(i,1)">Убрать</button>
-            </fieldset>
-        </template>
-        <input type="hidden" name="complete" value="1">
-        <button type="button" class="btn" @click="rows.push({...blank})">Добавить выпуск</button>
-        <button class="btn btn-primary">Сохранить месячный план</button>
-    </form>
-@endif
-@if($import)
-    <h2>Импорт графика из Excel</h2>
-    <form action="{{ route('moonshine.fans.import') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
-        @csrf
-        <p>Заполните лист «Вентиляторы». Столбцы по порядку — изделие, плановая дата, план, факт и фактическая дата. Для будущего выпуска оставьте оба поля факта пустыми.</p>
-        @include('moonshine.import-mode')
-        <p>Факт из книги учитывается по фактическую дату включительно. После неё добавляется выпуск из суточных форм. Записи сопоставляются по изделию и плановой дате.</p>
-        <a class="btn" href="{{ route('moonshine.fans.template') }}">Скачать шаблон XLSX</a>
-        <label>Книга Excel <input type="file" name="workbook" accept=".xlsx" required></label>
-        <button class="btn btn-primary" type="submit">Импортировать график</button>
-    </form>
-@endif
-@if($rows->isNotEmpty())
-    <h2>Запланированные выпуски</h2>
 
-    <div class="overflow-auto"><table class="table"><thead><tr><th>Изделие</th><th>Плановая дата</th><th>План, шт.</th><th>Факт, шт.</th><th>Фактическая дата</th></tr></thead>
-        <tbody>@foreach($rows as $row)<tr><td>{{ $row->model }}</td><td>{{ $row->planned_date }}</td><td>{{ $row->plan }}</td><td>{{ $row->fact ?? '—' }}</td><td>{{ $row->actual_date ?? '—' }}</td>
+<form method="post" action="{{ route('moonshine.fans.save') }}" id="fan-monthly-plan" class="space-y-4">
+    @csrf
+    <input type="hidden" name="month" value="{{ $month }}">
+    <input type="hidden" name="revision" value="{{ $revision }}">
+    <h2>План выпуска · {{ $date->locale('ru')->isoFormat('MMMM YYYY') }}</h2>
+    <datalist id="fan-models">
+        @foreach($models as $model)<option value="{{ $model }}"></option>@endforeach
+    </datalist>
+    <div class="overflow-auto">
+        <table class="table">
+            <thead><tr><th scope="col">Дата выпуска</th><th scope="col">Изделие</th><th scope="col">План, шт.</th><th scope="col">Факт, шт.</th><th scope="col">Действия</th></tr></thead>
+            <tbody>
+                @foreach($rows ?: [[]] as $index => $row)
+                    @include('moonshine.fan-plan-row', ['release' => $row['release'] ?? null])
+                @endforeach
+            </tbody>
+            <tfoot><tr><th scope="row" colspan="2">Итого за месяц</th><td><output id="fan-plan-total">{{ collect($rows)->sum(fn ($row) => (int) ($row['plan'] ?? 0)) }}</output></td><td>{{ $releases->contains(fn ($row) => $row->fact !== null) ? $releases->sum('fact') : '—' }}</td><td></td></tr></tfoot>
+        </table>
+    </div>
+    <template id="fan-plan-new-row">
+        @include('moonshine.fan-plan-row', ['index' => 0, 'row' => [], 'release' => null])
+    </template>
+    <input type="hidden" name="complete" value="1">
+    <button type="button" class="btn" data-add>Добавить выпуск</button>
+    <button type="submit" class="btn btn-primary">Сохранить месячный план</button>
+</form>
 
-        </tr>@endforeach</tbody>
-    </table></div>
-@endif
+<script>
+    (() => {
+        const form = document.getElementById('fan-monthly-plan');
+        const body = form.querySelector('tbody');
+        const template = form.querySelector('template');
+        const total = form.querySelector('output');
+
+        function updateTotal() {
+            total.value = Array.from(body.querySelectorAll('[data-field="plan"]'))
+                .reduce((sum, input) => sum + (input.valueAsNumber || 0), 0);
+        }
+
+        function updateRows() {
+            const full = body.rows.length >= 200;
+            Array.from(body.rows).forEach((row, index) => {
+                for (const input of row.querySelectorAll('[data-field]')) {
+                    input.name = 'rows[' + index + '][' + input.dataset.field + ']';
+                }
+                row.querySelector('[data-repeat]').disabled = full;
+            });
+            form.querySelector('[data-add]').disabled = full;
+            updateTotal();
+        }
+
+        function addRow(source) {
+            const row = template.content.querySelector('tr').cloneNode(true);
+            if (source) {
+                row.querySelector('[data-field="model"]').value = source.querySelector('[data-field="model"]').value;
+                row.querySelector('[data-field="plan"]').value = source.querySelector('[data-field="plan"]').value;
+            }
+            body.append(row);
+            updateRows();
+            row.querySelector('[data-field="planned_date"]').focus();
+        }
+
+        form.addEventListener('click', event => {
+            const button = event.target.closest('button');
+            if (!button) return;
+            if (button.hasAttribute('data-add')) addRow(null);
+            if (button.hasAttribute('data-repeat')) addRow(button.closest('tr'));
+            if (button.hasAttribute('data-remove')) {
+                button.closest('tr').remove();
+                if (body.rows.length === 0) addRow(null);
+                else updateRows();
+            }
+        });
+        body.addEventListener('input', updateTotal);
+        updateRows();
+    })();
+</script>

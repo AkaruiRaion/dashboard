@@ -9,6 +9,9 @@ use App\MoonShine\Pages\DashboardAccessPage;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
+use App\MoonShine\Pages\MeetingReportImportPage;
+use App\MoonShine\Pages\OpimRegistersPage;
+use App\MoonShine\Pages\RegisterInputPage;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
@@ -52,7 +55,7 @@ class AdministrationAccessTest extends TestCase
         $this->actingAs($user, 'moonshine')->get('/')->assertInertia(fn (Page $page) => $page
             ->where('entryUrl', app(DataEntryPage::class)->entryUrl())->where('attendanceUrl', null));
         $this->get(app(DataEntryPage::class)->entryUrl(['date' => '2026-11-30']))->assertOk()
-            ->assertDontSee('Доступ подразделений')->assertDontSee('Сохранить назначения');
+            ->assertDontSee('Доступ подразделений')->assertDontSee('Сохранить назначения')->assertDontSeeText('Импорт данных');
         $this->get(app(DataEntryPage::class)->entryUrl(['division_id' => $other->division_id]))->assertForbidden();
         $this->postJson(route('moonshine.data-entry.save', $other), [])->assertForbidden();
         foreach ([MoonShineUserResource::class, DivisionResource::class, MoonShineUserRoleResource::class] as $resourceClass) {
@@ -61,6 +64,41 @@ class AdministrationAccessTest extends TestCase
             $this->postJson($resource->getRoute('crud.store'), ['name' => 'Forbidden'])->assertForbidden();
         }
         $this->assertDatabaseCount('data_entry_reports', 0);
+    }
+
+    public function test_report_upload_is_the_only_excel_import_in_the_admin_menu(): void
+    {
+        $this->withoutVite();
+        $admin = MoonshineUser::factory()->create();
+        $register = app(RegisterInputPage::class)->getUrl();
+        $opim = app(OpimRegistersPage::class)->getUrl();
+
+        $response = $this->actingAs($admin, 'moonshine')->get(app(DataEntryPage::class)->entryUrl());
+
+        $response->assertSeeInOrder([
+            'Отчётность', $register, $opim, 'Импорт данных', app(MeetingReportImportPage::class)->getUrl(), 'Пользователи и подразделения',
+        ])->assertDontSee($register.'?mode=import')->assertDontSee($opim.'?mode=import')
+            ->assertDontSee('service-kpi-import-page')->assertDontSee('cash-flow-import-page');
+        $this->get($register)->assertSeeText('Опубликовать месяц')->assertDontSeeText('Скачать шаблон XLSX');
+        $this->get($opim)->assertSeeText('Добавить позицию')->assertDontSeeText('Импортировать позиции');
+        $this->get(app(MeetingReportImportPage::class)->getUrl())->assertSeeText('Скачать шаблон XLSX');
+    }
+
+    public function test_old_excel_upload_and_assignment_urls_are_unavailable_even_to_admins(): void
+    {
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $prefix = '/'.trim(config('moonshine.prefix'), '/');
+
+        $retired = [
+            'POST' => ['/cash-flow/import', '/kpi/import', '/opim/1/import', '/register-input/ssz', '/register-input/map', '/register-input/emergency', '/register-input/equipment'],
+            'PUT' => ['/cash-flow/assignment', '/kpi/assignment'],
+            'GET' => ['/page/cash-flow-import-page', '/page/service-kpi-import-page', '/kpi/template', '/register-input/ssz/template'],
+        ];
+        foreach ($retired as $method => $paths) {
+            foreach ($paths as $path) {
+                $this->assertContains($this->call($method, $prefix.$path)->status(), [404, 405], "$method $path должен быть закрыт.");
+            }
+        }
     }
 
     #[TestWith([MoonshineUser::ROLE_MODERATOR])]
@@ -90,7 +128,7 @@ class AdministrationAccessTest extends TestCase
         $formsUrl = app(DivisionFormAssignmentsPage::class)->divisionUrl($assignment->division_id);
         $this->actingAs($admin, 'moonshine')->get($accessUrl)->assertOk()->assertSee('Сохранить доступ');
         $this->get($formsUrl)->assertOk()->assertSee('Сохранить назначения');
-        $payload = ['division_id' => (string) $assignment->division_id, 'mode' => 'all', 'attendance' => '1', 'safety' => '0', 'ssz' => '0', 'quality' => '0', 'emergency' => '0', 'equipment' => '0', 'fans' => '0', 'kpi' => '0', 'opim' => '0', 'map' => '0', 'cash_flow' => '0'];
+        $payload = ['division_id' => (string) $assignment->division_id, 'mode' => 'all', 'attendance' => '1', 'safety' => '0', 'ssz' => '0', 'reports' => '0', 'quality' => '0', 'emergency' => '0', 'attention' => '0', 'equipment' => '0', 'fans' => '0', 'kpi' => '0', 'opim' => '0', 'map' => '0', 'cash_flow' => '0'];
         $this->put(route('moonshine.dashboard.grants'), $payload)->assertRedirect($accessUrl)->assertSessionHasNoErrors();
         foreach ([$viewer, $moderator] as $user) {
             $this->actingAs($user, 'moonshine')->get('/')->assertInertia(fn (Page $page) => $page

@@ -3,7 +3,7 @@
 * **Author:** Project owner with Codex
 * **Date:** 2026-10-30
 * **Last updated:** 2026-11-30
-* **Status:** Owner-approved concept; second six-lens review completed on 2026-11-02. Historical review findings are retained below. Later owner decisions supersede them where stated; the current design and implementation sequence are maintained in [manufacturing-dashboard.md](./manufacturing-dashboard.md).
+* **Статус на 04.12.2026:** историческая концепция. Положения об исключении загрузки новых докладов, ежедневном подтверждении событий, общей сдаче всех форм и единой обработке дублей заменены решениями владельца. Текущие источники, периодичность, границы ручного ввода, открытые вопросы и порядок разработки сведены в [единый план](./manufacturing-dashboard.md). Исходное обсуждение сохранено ниже.
 
 ## Overview
 

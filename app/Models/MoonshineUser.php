@@ -26,7 +26,9 @@ class MoonshineUser extends BaseMoonshineUser
 
     public const ROLES = [self::ROLE_ADMIN => 'Администратор', self::ROLE_MODERATOR => 'Модератор', self::ROLE_VIEWER => 'Базовая'];
 
-    public const DASHBOARD_SECTIONS = ['safety' => 'Безопасность', 'attendance' => 'Явка', 'ssz' => 'ССЗ', 'emergency' => 'Аварийные задания', 'quality' => 'Качество', 'equipment' => 'Оборудование', 'fans' => 'Вентиляторы', 'cash_flow' => 'Движение денежных средств', 'kpi' => 'KPI служб', 'opim' => 'ОПиМ', 'map' => 'Карта'];
+    public const DASHBOARD_SECTIONS = ['safety' => 'Безопасность', 'attendance' => 'Явка', 'ssz' => 'ССЗ', 'reports' => 'Доклады', 'emergency' => 'Аварийные задания', 'quality' => 'Качество', 'attention' => 'Требуют внимания', 'equipment' => 'Оборудование', 'fans' => 'Вентиляторы', 'cash_flow' => 'Движение денежных средств', 'kpi' => 'KPI служб', 'opim' => 'ОПиМ', 'map' => 'Карта'];
+
+    public const ATTENTION_SOURCES = ['emergency', 'quality', 'ssz'];
 
     protected $table = 'moonshine_users';
 
@@ -73,6 +75,13 @@ class MoonshineUser extends BaseMoonshineUser
         return $this->canViewSection('attendance');
     }
 
+    public function canViewReports(): bool
+    {
+        return $this->isSuperUser() || DB::table('dashboard_section_grants')
+            ->where('division_id', $this->division_id)
+            ->whereIn('section', ['reports', 'attendance', 'ssz'])->count() === 3;
+    }
+
     /** @return list<string> */
     public function registerInputs(): array
     {
@@ -83,7 +92,8 @@ class MoonshineUser extends BaseMoonshineUser
             return [];
         }
 
-        return DB::table('register_input_grants')->where('division_id', $this->division_id)->pluck('dataset')->all();
+        return DB::table('register_input_grants')->where('division_id', $this->division_id)
+            ->whereIn('dataset', array_keys(RegisterWorkbook::OPTIONS))->pluck('dataset')->all();
     }
 
     public function canEnterEngineRegister(): bool
@@ -96,29 +106,19 @@ class MoonshineUser extends BaseMoonshineUser
         return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('fan_schedule_entry', true)->exists());
     }
 
-    public function canImportFanSchedule(): bool
-    {
-        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('fan_schedule_import', true)->exists());
-    }
-
     public function canEnterOpim(): bool
     {
         return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('opim_entry', true)->exists());
     }
 
-    public function canImportOpim(): bool
+    public function canDownloadOpimWorkbook(): bool
     {
-        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('opim_import', true)->exists());
+        return $this->canViewSection('opim') || ($this->canAccessAdmin() && $this->division()->where('opim_import', true)->exists());
     }
 
-    public function canImportServiceKpi(): bool
+    public function canDownloadCashFlowWorkbook(): bool
     {
-        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('service_kpi_import', true)->exists());
-    }
-
-    public function canImportCashFlow(): bool
-    {
-        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('cash_flow_import', true)->exists());
+        return $this->canViewSection('cash_flow') || ($this->canAccessAdmin() && $this->division()->where('cash_flow_import', true)->exists());
     }
 
     public function canRegisterEmergencyTasks(): bool
@@ -136,6 +136,14 @@ class MoonshineUser extends BaseMoonshineUser
     {
         return $this->isSuperUser() || DB::table('dashboard_section_grants')
             ->where(['division_id' => $this->division_id, 'section' => $section])->exists();
+    }
+
+    public function canViewAttention(): bool
+    {
+        $sections = ['attention', ...self::ATTENTION_SOURCES];
+
+        return $this->isSuperUser() || DB::table('dashboard_section_grants')
+            ->where('division_id', $this->division_id)->whereIn('section', $sections)->count() === count($sections);
     }
 
     public function isLdap(): bool

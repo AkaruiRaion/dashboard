@@ -1,7 +1,7 @@
 @if(session('register_status'))<p role="status">{{ session('register_status') }}</p>@endif
 @if($errors->any())<ul role="alert">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>@endif
 <form action="{{ $url }}" method="get" class="space-y-4">
-    <label>Раздел <select name="dataset" class="form-select">@foreach($allowed as $key=>$name)<option value="{{ $key }}" @selected($key===$dataset)>{{ $name }}{{ str_ends_with($key,'_entry') ? '' : ' · импорт XLSX' }}</option>@endforeach</select></label>
+    <label>Раздел <select name="dataset" class="form-select">@foreach($allowed as $key=>$name)<option value="{{ $key }}" @selected($key===$dataset)>{{ $name }}</option>@endforeach</select></label>
     @if($grid)
         <label>Год <input type="number" class="form-input" name="year" required min="1900" max="9998" value="{{ $year }}"></label>
         <label>Месяц <select name="month" class="form-select">
@@ -13,7 +13,7 @@
 </form>
 <hr>
 <h2>{{ $allowed[$dataset] }}</h2>
-<form action="{{ route('moonshine.register.store',$dataset) }}" method="POST" enctype="multipart/form-data" class="space-y-4">
+<form action="{{ route('moonshine.register.store',$dataset) }}" method="POST" class="space-y-4">
     @csrf
     @if($grid)
         <p>Ежемесячное обновление · {{ $month ? \App\Services\Dashboard\ServiceKpiRegister::MONTHS[$month-1] : 'На начало года' }} {{ $year }} · {{ $dataset==='cash_entry' ? 'тыс. руб.' : '%' }}</p>
@@ -29,13 +29,5 @@
         @endforeach
         @include('moonshine.import-mode')
         <button class="btn btn-primary">Сохранить запись</button>
-    @else
-        <p>{{ \App\Services\Dashboard\RegisterWorkbook::FREQUENCY[$dataset] }}. Совпадение определяется по {{ ['ssz'=>'отчётной дате и подразделению','map'=>'номеру двигателя','equipment'=>'году, месяцу и коду цеха','emergency'=>'номеру и дате выдачи задания'][$dataset] }}.</p>
-        @if($dataset==='map')<p>Область просмотра: «Россия» или «Другие страны». Если регион неизвестен, оставьте оба поля пустыми.</p>@endif
-        @if($dataset==='emergency')<p>Каждую позицию задания укажите в отдельной строке ячейки в формате «объект | количество | единица | срок ГГГГ-ММ-ДД».</p><p>Исходное состояние: {{ implode(', ',\App\Models\EmergencyTask::STATES) }}.</p>@endif
-        <a class="btn" href="{{ route('moonshine.register.template',$dataset) }}">Скачать шаблон XLSX</a>
-        <label>Заполненный шаблон <input class="form-input" name="workbook" type="file" accept=".xlsx" required></label>
-        @include('moonshine.import-mode')
-        <button class="btn btn-primary">Загрузить и опубликовать</button>
     @endif
 </form>

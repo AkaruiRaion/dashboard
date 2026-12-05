@@ -57,6 +57,57 @@
     object-fit: contain;
 }
 
+.meeting-report-upload {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 1.5rem;
+}
+
+.meeting-report-cells {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: .25rem .75rem;
+}
+
+.meeting-report-cells dt { font-weight: 600; }
+
+.meeting-report-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .75rem;
+}
+
+.meeting-report-source { overflow-wrap: anywhere; }
+
+.quality-position-modal .modal-dialog { --ms-modal-dialog-max-width: 46rem; }
+
+.quality-position-fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .75rem;
+}
+
+.quality-position-part { grid-column: span 2; }
+.quality-position-cause { grid-column: 1 / -1; }
+
+.quality-position-more {
+    padding-block: .75rem;
+    border-block: 1px solid var(--color-base-stroke);
+}
+
+.quality-position-more summary { cursor: pointer; font-weight: 600; }
+.quality-position-more > .quality-position-fields { margin-top: .75rem; }
+
+@media (max-width: 600px) {
+    .quality-position-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .quality-position-part { grid-column: auto; }
+}
+
+@media (max-width: 380px) {
+    .quality-position-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
 .quality-calendar-months {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));

@@ -22,7 +22,7 @@ function sort(key) {
 }
 </script>
 <template>
-    <p v-if="!rows.length" class="empty-selection">В этом отборе нет записей по актам.</p>
+    <p v-if="!rows.length" class="empty-selection">Нет зарегистрированных актов.</p>
     <div v-else class="v31-table quality-register">
         <table>
             <thead><tr>

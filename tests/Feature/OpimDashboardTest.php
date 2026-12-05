@@ -10,8 +10,8 @@ use App\MoonShine\Pages\OpimRegistersPage;
 use App\Services\Dashboard\OpimRegister;
 use App\Services\Dashboard\OpimWorkbook;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Page;
 use Tests\TestCase;
 
@@ -36,7 +36,6 @@ class OpimDashboardTest extends TestCase
         $this->get('/')->assertInertia(fn (Page $p) => $p->where('opimUrl', $url)->has('opim.1.rows', 45));
         $this->getJson(route('dashboard.changes'))->assertJsonPath('opim', true);
         $this->post(route('moonshine.opim.save', 1))->assertForbidden();
-        $this->post(route('moonshine.opim.import', 1))->assertForbidden();
     }
 
     public function test_entry_assignment_allows_saving_a_position_and_rejects_stale_and_duplicate_changes(): void
@@ -48,7 +47,7 @@ class OpimDashboardTest extends TestCase
         $this->actingAs($user, 'moonshine')->put(route('moonshine.opim.assign'), $assign)->assertForbidden();
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')->put(route('moonshine.opim.assign'), $assign)->assertSessionHasNoErrors();
         $this->actingAs($user, 'moonshine')->get(app(OpimRegistersPage::class)->getUrl())->assertOk()->assertSee('Добавить позицию');
-        $this->post(route('moonshine.opim.import', 1))->assertForbidden();
+        $this->get(app(OpimRegistersPage::class)->getUrl().'?mode=import')->assertNotFound();
         $this->get(route('dashboard.opim'))->assertRedirect(route('dashboard.overview'));
         $store = route('moonshine.opim.save', 2);
         $values = ['engine' => 'ТЕСТ-3', 'currency' => 'RUB', 'base' => '10,55', 'plan' => 'май 2026', 'fact' => '31.05.2026'];
@@ -74,6 +73,8 @@ class OpimDashboardTest extends TestCase
         $division = DataEntryAssignment::factory()->create()->division;
         DB::table('divisions')->where('id', $division->id)->update(['opim_import' => true]);
         $this->actingAs(MoonshineUser::factory()->moderator()->create(['division_id' => $division->id]), 'moonshine');
+        $this->get(app(OpimRegistersPage::class)->getUrl().'?mode=entry')->assertForbidden();
+        $this->get(app(OpimRegistersPage::class)->getUrl().'?mode=import')->assertNotFound();
         $this->post(route('moonshine.opim.save', 1))->assertForbidden();
         $register = app(OpimRegister::class);
         $path = tempnam(storage_path('framework/cache'), 'opim-test-');
@@ -96,21 +97,21 @@ class OpimDashboardTest extends TestCase
             $keys = array_flip(array_column($sheet['fields'], 0));
             $new = [$keys['engine'] => 'Новый двигатель', $keys['base'] => '0,50', $keys['plan'] => 'июнь 2026'];
             $known = [$keys['engine'] => $sheet['rows'][0]['engine'], $keys['base'] => 123456];
-            $submit = function (array $rows, string $mode = 'skip') use ($book, $headers, $path) {
+            $publish = function (array $rows, bool $replace = false) use ($book, $headers, $path, $register): array {
                 $book->write($path, [$headers, ...$rows]);
 
-                return $this->post(route('moonshine.opim.import', 1), ['mode' => $mode, 'as_of' => '2026-12-01', 'workbook' => new UploadedFile($path, 'ОПиМ.xlsx', test: true)]);
+                return $register->append(1, '2026-12-01', $book->positions($path), $replace);
             };
-            $submit([$new, [$keys['engine'] => 'Ошибка', $keys['fact'] => '31.02.2026']])->assertSessionHasErrors('workbook');
+            $this->assertThrows(fn () => $publish([$new, [$keys['engine'] => 'Ошибка', $keys['fact'] => '31.02.2026']]), ValidationException::class);
             $this->assertSame(1, $register->sheet(1)['revision']);
-            $submit([$known, $new, $new])->assertSessionHasNoErrors()->assertSessionHas('opim_status', 'Добавлено позиций: 1. Пропущено дублей: 2.');
-            $submit([$new])->assertSessionHasNoErrors()->assertSessionHas('opim_status', 'Добавлено позиций: 0. Пропущено дублей: 1.');
+            $this->assertSame(['added' => 1, 'skipped' => 2, 'replaced' => 0], $publish([$known, $new, $new]));
+            $this->assertSame(['added' => 0, 'skipped' => 1, 'replaced' => 0], $publish([$new]));
             $result = $register->sheet(1);
             $this->assertSame(2, $result['revision']);
             $this->assertSame($sheet['rows'][0], $result['rows'][0]);
             $this->assertSame(61, $result['rows'][32]['vat']);
             $this->assertCount(45, $register->sheet(2)['rows']);
-            $submit([$known], 'replace')->assertSessionHasNoErrors();
+            $publish([$known], replace: true);
             $this->assertSame($sheet['rows'][0]['id'], $register->sheet(1)['rows'][0]['id']);
             $this->assertSame(12345600, $register->sheet(1)['rows'][0]['base']);
         } finally {

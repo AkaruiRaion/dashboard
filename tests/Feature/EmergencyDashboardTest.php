@@ -50,8 +50,14 @@ class EmergencyDashboardTest extends TestCase
         $this->post($url, [...$input, 'version' => 3])->assertSessionHasNoErrors();
         $this->assertDatabaseHas('emergency_tasks', ['number' => 'DRAFT-12', 'summary' => 'Повторный осмотр']);
         $admin = MoonshineUser::factory()->create();
+        $this->actingAs($admin, 'moonshine')->get(app(DataEntryPage::class)->entryUrl(['division_id' => $assignment->division_id, 'date' => $date]))
+            ->assertOk()->assertSee('DRAFT-12')->assertSee('id="emergency-entry"', false)->assertDontSee('Зарегистрированные задания');
         $journal = app(ReportJournalPage::class)->entryUrl(['division_id' => $assignment->division_id, 'archive' => DB::table('data_entry_reports')->value('id')]);
         $this->actingAs($admin, 'moonshine')->get($journal)->assertOk()->assertSee('DRAFT-12')->assertSee('Версия 2');
+        $this->delete(route('moonshine.data-entry.destroy', DB::table('data_entry_reports')->sole()->id), ['version' => 4])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('emergency_tasks', ['number' => 'DRAFT-12']);
+        $this->assertDatabaseCount('data_entry_revisions', 0);
     }
 
     public function test_archive_filters_date_drilldown_and_card_preserve_source_details(): void
@@ -203,9 +209,14 @@ class EmergencyDashboardTest extends TestCase
         $previous = '2026-11-25';
         $this->getJson(route('dashboard.emergency.record', ['id' => $task->id, 'through' => $previous]))
             ->assertOk()->assertJsonPath('state', 'Нет сведений')->assertJsonPath('due_date', '2026-11-27')->assertJsonCount(0, 'updates');
+        foreach (['attention', 'quality', 'ssz'] as $section) {
+            DB::table('dashboard_section_grants')->insert(['division_id' => $assignment->division_id, 'section' => $section]);
+        }
+        $this->getJson(route('dashboard.deviations.record', ['kind' => 'emergency', 'id' => $task->id, 'through' => $previous]))
+            ->assertOk()->assertJsonPath('state', 'Нет сведений')->assertJsonCount(0, 'updates');
         foreach ([$previous => 'Открыто', $date => 'Закрыто'] as $through => $expectedStatus) {
             $issues = $this->get(route('dashboard.deviations', ['from' => $previous, 'to' => $through]))->inertiaProps('rows');
-            $this->assertSame($expectedStatus, collect($issues)->firstWhere('id', $task->id)['status']);
+            $this->assertSame($expectedStatus, collect($issues)->where('kind', 'emergency')->firstWhere('id', $task->id)['status']);
         }
         $this->get(route('dashboard.emergency', ['from' => $previous, 'to' => $date, 'state' => 'Выполнено']))
             ->assertInertia(fn (Page $p) => $p->where('emergency.count', 1));

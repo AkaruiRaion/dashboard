@@ -8,8 +8,10 @@ use App\Models\DataEntryReport;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Resources\DataEntry\DataEntryReportResource;
+use App\MoonShine\Resources\DataEntry\QualityPositionsResource;
 use App\Services\DataEntry\DataEntryFormRenderer;
 use App\Services\DataEntry\DataEntryService;
+use App\Services\DataEntry\ReportingCalendar;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Crud\FormPage;
 use MoonShine\Support\Enums\FormMethod;
@@ -62,6 +64,8 @@ class DataEntryReportFormPage extends FormPage
 
         /** @var DataEntryReportResource $resource */
         $resource = $this->getResource();
+        $qualityForm = $resource instanceof QualityPositionsResource;
+        $today = now(ReportingCalendar::ZONE)->toDateString();
         $input = request()->validate(['date' => ['nullable', 'date_format:Y-m-d'], 'division_id' => ['nullable', 'integer', 'min:1']]);
         $report = $this->getItem();
         if ($report instanceof DataEntryReport && $report->exists) {
@@ -79,7 +83,9 @@ class DataEntryReportFormPage extends FormPage
             $divisionId = $input['division_id'] ?? $user->division_id ?? $assignments->first()?->division_id;
             $assignment = $assignments->firstWhere('division_id', $divisionId);
             abort_unless($assignment !== null, 403);
-            $date = $input['date'] ?? now()->toDateString();
+            $date = $qualityForm
+                ? ($user->isSuperUser() ? ($input['date'] ?? $today) : $today)
+                : ($input['date'] ?? now()->toDateString());
             $report = DataEntryReport::query()->where('assignment_id', $assignment->id)
                 ->whereDate('report_date', app(DataEntryService::class)->periodDate($resource::FORM_KEY, $date))->first();
             if ($report === null && config('data_entry.forms.'.$resource::FORM_KEY.'.period') === 'state') {
@@ -87,8 +93,12 @@ class DataEntryReportFormPage extends FormPage
             }
         }
         abort_unless($assignment->is_active && app(DataEntryService::class)->canAccessDivision($user, (int) $assignment->division_id), 403);
+        if ($qualityForm && $report && $this->isItemExists()
+            && ($report->status === DataEntryReport::STATUS_COMPLETED || (! $user->isSuperUser() && $date !== $today))) {
+            return [app(DataEntryFormRenderer::class)->archive($report)];
+        }
         $components = [];
-        if (! $this->isItemExists()) {
+        if (! $this->isItemExists() && (! $qualityForm || $user->isSuperUser())) {
             $fields = [Date::make('Отчётная дата', 'date')->required()];
             if ($user->isSuperUser()) {
                 $fields[] = Select::make('Подразделение', 'division_id')->options(

@@ -18,6 +18,7 @@ use App\Services\Dashboard\PublishedSsz;
 use App\Services\Dashboard\QualityQuery;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use MoonShine\Support\Enums\HttpMethod;
 use MoonShine\UI\Components\ActionButton;
 use MoonShine\UI\Components\Alert;
 use MoonShine\UI\Components\Badge;
@@ -42,6 +43,18 @@ class DataEntryFormRenderer
     private array $options = [];
 
     public function __construct(private readonly DataEntryService $service) {}
+
+    public function deleteButton(): ActionButton
+    {
+        return ActionButton::make('Удалить', static fn (array|DataEntryReport $item): string => route('moonshine.data-entry.destroy', $item['id']))
+            ->error()->withConfirm(
+                title: static fn (array|DataEntryReport $item): string => 'Удалить запись за '.$item['report_date']->format('d.m.Y').'?',
+                content: 'Все версии этой записи и внесённые через неё данные будут удалены. Отменить удаление нельзя.',
+                button: 'Удалить запись',
+                fields: static fn (array|DataEntryReport $item): array => [Hidden::make('version')->setValue($item['version'])],
+                method: HttpMethod::DELETE,
+            );
+    }
 
     public function render(DataEntryAssignment $assignment, ?DataEntryReport $report, string $date, array $window = []): Box
     {
@@ -123,6 +136,12 @@ class DataEntryFormRenderer
 
                 continue;
             }
+            if ($assignment->form_key === 'quality_positions') {
+                $fields[] = ModalRows::make($table['title'], $prefix.'.rows.'.$key)->qualityPositions()
+                    ->fields($rowFields)->creatable(limit: $table['max_rows']);
+
+                continue;
+            }
             $fields[] = Box::make(e($table['title']), [
                 Switcher::make('Нет данных', $prefix.'.no_events.'.$key)
                     ->hint('Отметьте отсутствие событий, если строк нет.'),
@@ -142,7 +161,7 @@ class DataEntryFormRenderer
         $components = [
             Flex::make([
                 // Badge::make(e($assignment->division->name), 'gray'),
-                Badge::make($period, 'gray'),
+                Badge::make($period, 'gray')->customAttributes($assignment->isEmergencyRegister() ? ['id' => 'emergency-entry'] : []),
                 ...($definition['period'] === 'event' && ! $report ? [Badge::make('По мере необходимости', 'gray')] : [$this->statusBadge($report?->status)]),
             ])->justifyAlign('start'),
         ];
@@ -160,25 +179,12 @@ class DataEntryFormRenderer
             ->fields($fields)->fill(['entries' => [$assignment->id => $values]])
             ->submit('Сохранить черновик', ['name' => 'entries['.$assignment->id.'][intent]', 'value' => 'draft', 'formnovalidate' => true])
             ->buttons([
-                ActionButton::make('Сохранить форму')->primary()->customAttributes([
+                ActionButton::make($assignment->form_key === 'quality_positions' ? 'Опубликовать позиции' : 'Сохранить форму')->primary()->customAttributes([
                     'type' => 'submit', 'name' => 'entries['.$assignment->id.'][intent]', 'value' => 'completed',
                 ]),
             ]);
-        if (isset($definition['resource']) && request()->user()?->isSuperUser()) {
+        if (isset($definition['resource']) && ($assignment->form_key === 'quality_positions' || request()->user()?->isSuperUser())) {
             $components[] = ActionButton::make('Журнал этой формы', app($definition['resource'])->getIndexPageUrl());
-        }
-
-        if ($assignment->isEmergencyRegister()) {
-            array_unshift($components, FlexibleRender::make('<span id="emergency-entry"></span>'));
-        }
-        if ($assignment->isEmergencyRegister() && request()->user()?->isSuperUser()) {
-            $user = request()->user();
-            $tasks = EmergencyTask::query()->where('division_id', $assignment->division_id)->whereDate('issue_date', $date)->orderBy('number')->get();
-            if ($tasks->isNotEmpty()) {
-                $components[] = FlexibleRender::make(view('moonshine.emergency-entry', [
-                    'tasks' => $tasks, 'user' => $user, 'divisions' => $this->options('division'),
-                ]));
-            }
         }
 
         return Box::make(e($definition['title']), $components)->customAttributes(['id' => 'entry-'.$assignment->id]);
@@ -204,25 +210,42 @@ class DataEntryFormRenderer
             Alert::make()->content('Сохранённый отчёт · '.$report->report_date->format('d.m.Y').' · '.e($report->assignment->division->name)),
             $this->statusBadge($report->status),
         ];
+        if ($report->assignment->form_key === 'quality_positions') {
+            $table = $definition['tables']['positions'];
+            foreach ($report->revisions()->where('status', DataEntryReport::STATUS_COMPLETED)->get() as $revision) {
+                $components[] = Box::make('Публикация · версия '.$revision->version, [
+                    $this->archiveRows($table, $revision->snapshot['rows']['positions'] ?? []),
+                ]);
+            }
+            if ($report->status === DataEntryReport::STATUS_COMPLETED) {
+                return Box::make(e($definition['title']), $components);
+            }
+        }
         foreach ($definition['fields'] ?? [] as $key => $field) {
             $components[] = Text::make($field['label'], $key)->setValue($this->displayValue($field, $payload['values'][$key] ?? null))->previewMode();
         }
         foreach ($definition['tables'] ?? [] as $key => $table) {
-            $rows = array_map(function (array $row) use ($table): array {
-                foreach ($table['fields'] as $column => $field) {
-                    $row[$column] = $this->displayValue($field, $row[$column] ?? null);
-                }
-
-                return $row;
-            }, $payload['rows'][$key] ?? []);
             $components[] = Box::make(e($table['title']), [
                 ($report->no_events[$key] ?? false)
                     ? Alert::make()->content('Отмечено отсутствие данных / событий за период.')
-                    : TableBuilder::make(collect($table['fields'])->map(fn (array $field, string $column): Text => Text::make($field['label'], $column))->values()->all(), $rows),
+                    : $this->archiveRows($table, $payload['rows'][$key] ?? []),
             ]);
         }
 
         return Box::make(e($definition['title'] ?? $report->assignment->form_key), $components);
+    }
+
+    private function archiveRows(array $table, array $rows): TableBuilder
+    {
+        $rows = array_map(function (array $row) use ($table): array {
+            foreach ($table['fields'] as $column => $field) {
+                $row[$column] = $this->displayValue($field, $row[$column] ?? null);
+            }
+
+            return $row;
+        }, $rows);
+
+        return TableBuilder::make(collect($table['fields'])->map(fn (array $field, string $column): Text => Text::make($field['label'], $column))->values()->all(), $rows);
     }
 
     private function displayValue(array $field, mixed $value): mixed

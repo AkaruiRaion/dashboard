@@ -7,7 +7,7 @@ import Chart from '../../Components/Dashboard/CashFlowChart.vue';
 import Legend from '../../Components/Dashboard/CashFlowLegend.vue';
 import { colors, axis, full, money, exact, monthNames } from '../../Components/Dashboard/cashFlowNumbers.js';
 import { dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
-const props=defineProps({cashFlow:Object,cashFlowUrl:String,financeUrl:String,importUrl:String,downloadUrl:String});
+const props=defineProps({cashFlow:Object,cashFlowUrl:String,financeUrl:String,downloadUrl:String});
 const page=usePage();
 const query=computed(()=>new URL(page.url,'http://localhost').searchParams);
 const view=computed(()=>query.value.get('view') || 'overview');
@@ -56,7 +56,7 @@ const detailUrl=(i,direction,trail=[])=>url({view:'detail',month:i,flow:directio
             <Link v-for="(id,i) in path.slice(0,-1)" :key="id" :href="detailUrl(month,flow,path.slice(0,i+1))">{{ cashFlow.articles[id].label }}</Link>
             <label v-if="cashFlow.years.length>1">Год <select :value="cashFlow.year" @change="router.get(cashFlowUrl,{year:$event.target.value})"><option v-for="y in cashFlow.years">{{ y }}</option></select></label>
         </div>
-        <div class="cash318-actions"><a v-if="importUrl" :href="importUrl">Заполнить таблицу</a><a v-if="downloadUrl" :href="downloadUrl">Скачать таблицу</a></div>
+        <div v-if="downloadUrl" class="cash318-actions"><a :href="downloadUrl">Скачать таблицу</a></div>
         <Panel v-if="view==='banks'" title="Распределение денежных средств по банкам" subtitle="Подписи над линиями — общие остатки"><div class="cash-body">
             <Chart :months="months" banks :selected="balance?.index" @bank="router.visit(bankUrl($event),{preserveScroll:true})"/>
             <div class="cash318-actions"><Link v-for="m in bankMonths" :key="m.date" :class="{selected:m.index===balance?.index}" :href="bankUrl(m.index)" preserve-scroll>{{ dateLabel(m.date).slice(0,5) }}</Link></div>

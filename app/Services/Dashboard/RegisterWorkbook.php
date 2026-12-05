@@ -9,9 +9,7 @@ class RegisterWorkbook extends XlsxWorksheet
     public const NAMES = ['ssz' => 'ССЗ', 'emergency' => 'Аварийные задания', 'equipment' => 'Оборудование', 'map' => 'Карта'];
 
     public const OPTIONS = ['cash_entry' => 'ДДС · ручной ввод', 'kpi_entry' => 'KPI служб · ручной ввод',
-        'equipment_entry' => 'Оборудование · ручной ввод', ...self::NAMES];
-
-    public const FREQUENCY = ['ssz' => 'Ежедневно · ПДО', 'emergency' => 'Ежедневно · ПДО', 'equipment' => 'Ежемесячно · ОГМех', 'map' => 'Ежемесячно · ОСО'];
+        'equipment_entry' => 'Оборудование · ручной ввод'];
 
     public const FIELDS = [
         'ssz' => ['date' => 'Отчётная дата', 'unit' => 'Подразделение', 'plan' => 'План', 'fact' => 'Факт', 'note' => 'Примечание', 'correction' => 'Корректировка', 'correction_reason' => 'Причина корректировки', 'oun' => 'ОУН'],

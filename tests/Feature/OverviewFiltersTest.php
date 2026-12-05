@@ -130,13 +130,16 @@ class OverviewFiltersTest extends TestCase
         $this->get(route('dashboard.overview', ['period' => 'year']))->assertRedirect();
         $division = DataEntryAssignment::factory()->create()->division;
         $viewer = MoonshineUser::factory()->viewer()->create(['division_id' => $division->id]);
-        DB::table('dashboard_section_grants')->insert(['division_id' => $division->id, 'section' => 'quality']);
+        DB::table('dashboard_section_grants')->insert([
+            ['division_id' => $division->id, 'section' => 'quality'],
+            ['division_id' => $division->id, 'section' => 'safety'],
+        ]);
         $this->actingAs($viewer, 'moonshine')->get(route('dashboard.overview', ['period' => 'year']))
             ->assertInertia(fn (Page $p) => $p->where('qualityCount', 32)->where('totals', null)->missing('attendanceHistory')->where('attendanceDetailUrl', null)
-                ->where('ssz', null)->where('safety', null)->where('emergency', null));
+                ->where('ssz', null)->has('safety')->where('emergency', null)->where('attention', null));
         DB::table('dashboard_section_grants')->where('division_id', $division->id)->delete();
         $this->get(route('dashboard.overview', ['period' => 'year']))->assertInertia(fn (Page $p) => $p
-            ->where('qualityCount', null)->has('qualityDays', 0)->where('qualityUrl', null));
+            ->where('qualityCount', null)->has('qualityDays', 0)->where('qualityUrl', null)->where('safety', null));
         $url = fn (array $filters): string => route('dashboard.overview', $filters);
         $this->get($url(['period' => 'invalid']))->assertSessionHasErrors('period');
         $this->get($url(['period' => 'custom']))->assertSessionHasErrors('from');

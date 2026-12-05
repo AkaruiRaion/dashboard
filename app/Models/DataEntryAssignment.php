@@ -29,7 +29,7 @@ class DataEntryAssignment extends Model
 
     public static function eventKeys(): array
     {
-        return config('data_entry.emergency_updates_enabled') ? ['safety_events'] : ['safety_events', 'emergency_updates'];
+        return config('data_entry.emergency_updates_enabled') ? ['safety_events', 'quality_positions'] : ['safety_events', 'quality_positions', 'emergency_updates'];
     }
 
     public function division(): BelongsTo

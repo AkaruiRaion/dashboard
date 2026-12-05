@@ -16,8 +16,8 @@ const sourceGroups = computed(() => {
     const files = new Map();
     for (const row of sourceRows.value) {
         const key = JSON.stringify([row.source_file, row.sheet]);
-        if (!files.has(key)) files.set(key, { file: row.source_file, sheet: row.sheet, rows: new Set() });
-        files.get(key).rows.add(row.source_row);
+        if (!files.has(key)) files.set(key, { file: row.source_file ?? 'Ручной ввод', sheet: row.sheet, rows: new Set() });
+        if (row.source_row != null) files.get(key).rows.add(row.source_row);
     }
     return [...files.values()].map(file => ({ ...file, rows: [...file.rows].sort((a, b) => a - b) }));
 });
@@ -91,12 +91,14 @@ onUnmounted(cancel);
                     <div><dt>№ акта</dt><dd>{{ record.act_number }}</dd></div>
                     <div><dt>Дата акта</dt><dd>{{ dateLabel(record.act_date) }}</dd></div>
                     <div><dt>Цех-виновник</dt><dd>{{ record.culprit ?? '—' }}</dd></div>
-                    <div><dt>Кол-во — единица не указана</dt><dd>{{ count(record.quantity) }}</dd></div>
+                    <div><dt>{{ record.reported_date ? 'Количество, шт.' : 'Кол-во — единица не указана' }}</dt><dd>{{ count(record.quantity) }}</dd></div>
                     <div><dt>Код отклонения</dt><dd>{{ record.deviation_code ?? '—' }}</dd></div>
                     <div><dt>Причина отклонения</dt><dd>{{ record.cause ?? '—' }}</dd></div>
                     <div><dt>Операция обнаружения</dt><dd>{{ record.operation ?? '—' }}</dd></div>
                     <div><dt>Источник / строка</dt><dd><button class="source-link" @click="sources([record])">Источник</button>
-                        <small>{{ record.source_file }} · {{ record.sheet }}!{{ record.source_row }}</small></dd></div>
+                        <small v-if="record.source_file">{{ record.source_file }} · {{ record.sheet }}!{{ record.source_row }}</small>
+                        <small v-else>Ручной ввод · {{ dateLabel(record.reported_date) }}</small>
+                        <small>Редакция {{ record.version }}</small></dd></div>
                 </dl>
                 <p class="quality-note">Номер акта не является уникальным ID. Тип изделия не задаёт серийный номер двигателя.
                     Цех и цех-виновник — разные поля; коды 0 и 299 не расшифрованы.</p>
@@ -123,7 +125,7 @@ onUnmounted(cancel);
             <template v-else>
                 <p>Реквизиты исходных строк, сохранённые вместе с записями в реестре.</p>
                 <ul class="quality-source-list"><li v-for="source in sourceGroups" :key="source.file + source.sheet">
-                    <strong>{{ source.file }}</strong><small>Лист {{ source.sheet }} · строки {{ source.rows.join(', ') }}</small>
+                    <strong>{{ source.file }}</strong><small v-if="source.sheet">Лист {{ source.sheet }} · строки {{ source.rows.join(', ') }}</small>
                 </li></ul>
             </template>
         </div>

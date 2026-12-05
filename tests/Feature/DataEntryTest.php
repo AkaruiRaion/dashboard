@@ -11,6 +11,7 @@ use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\ReportJournalPage;
+use App\MoonShine\Resources\DataEntry\AttendanceResource;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -19,6 +20,47 @@ use Tests\TestCase;
 class DataEntryTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    public function test_admin_can_delete_a_report_with_its_revisions_and_publications_from_the_journal(): void
+    {
+        $assignment = DataEntryAssignment::factory()->create();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $payload = $this->payload(['intent' => 'completed', 'values' => ['plan' => 10, 'actual' => 8, 'unexcused' => 1]]);
+        $this->postJson($this->saveUrl($assignment), $payload)->assertSuccessful();
+        $report = DataEntryReport::query()->sole();
+        $this->postJson($this->saveUrl($assignment), [...$payload, 'version' => 1])->assertSuccessful();
+        $this->postJson($this->saveUrl($assignment), [...$payload, 'report_date' => '2026-10-02'])->assertSuccessful();
+
+        $delete = route('moonshine.data-entry.destroy', $report);
+        $journal = app(ReportJournalPage::class)->entryUrl(['division_id' => $assignment->division_id, 'date' => $payload['report_date']]);
+        $this->get($journal)->assertOk()->assertSee($delete, false)->assertSee('Удалить запись');
+        $this->get(app(AttendanceResource::class)->getIndexPageUrl())->assertOk()->assertSee($delete, false);
+        $this->deleteJson($delete, ['version' => 1])->assertUnprocessable()->assertJsonValidationErrors('version');
+        $this->assertDatabaseCount('form_versions', 3);
+        $this->delete($delete, ['version' => 2])->assertRedirect($journal);
+        $this->assertDatabaseMissing('data_entry_reports', ['id' => $report->id]);
+        $this->assertDatabaseMissing('data_entry_revisions', ['report_id' => $report->id]);
+        $this->assertDatabaseCount('form_versions', 1);
+        $this->assertDatabaseCount('published_report_forms', 1);
+        $this->assertDatabaseCount('entry_attendance', 2);
+        $this->assertSame('2026-10-02', DataEntryReport::query()->sole()->report_date->toDateString());
+    }
+
+    public function test_only_an_administrator_can_delete_even_a_draft_from_their_own_division(): void
+    {
+        $assignment = DataEntryAssignment::factory()->create();
+        $user = $this->ordinaryUser($assignment->division);
+        $report = $this->report($assignment, $user, ['values' => ['plan' => 10]]);
+        $delete = route('moonshine.data-entry.destroy', $report);
+        $this->actingAs($user, 'moonshine')->get(app(AttendanceResource::class)->getIndexPageUrl())
+            ->assertOk()->assertDontSee($delete, false);
+        $this->delete($delete, ['version' => 1])->assertForbidden();
+        $this->actingAs(MoonshineUser::factory()->viewer()->create(), 'moonshine')
+            ->delete($delete, ['version' => 1])->assertForbidden();
+        $this->assertDatabaseHas('entry_attendance', ['report_id' => $report->id]);
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')->delete($delete, ['version' => 1])->assertRedirect();
+        $this->assertDatabaseCount('entry_attendance', 0);
+    }
 
     public function test_guest_cannot_save_a_report(): void
     {
@@ -308,6 +350,9 @@ class DataEntryTest extends TestCase
             $this->postJson($this->saveUrl($assignment), $this->payload())->assertNotFound();
             $this->get(app(ReportJournalPage::class)->entryUrl(['archive' => $report->id, 'division_id' => $assignment->division_id]))
                 ->assertOk()->assertSee(config("data_entry.archived_forms.$key.title"));
+            $this->delete(route('moonshine.data-entry.destroy', $report), ['version' => $report->version])
+                ->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertModelMissing($report);
         }
     }
 

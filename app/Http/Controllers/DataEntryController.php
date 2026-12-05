@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\DataEntryAssignment;
+use App\Models\DataEntryReport;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
+use App\MoonShine\Pages\ReportJournalPage;
 use App\Services\DataEntry\DataEntryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use MoonShine\Laravel\MoonShineAuth;
 
 class DataEntryController extends Controller
@@ -31,6 +34,23 @@ class DataEntryController extends Controller
         return redirect()->to(app(DataEntryPage::class)->entryUrl([
             'date' => $input['report_date'], 'division_id' => $assignment->division_id,
         ]).'#entry-'.$assignment->id)->with('data_entry_success', $message)->header('X-Report-Saved', $report->id.':'.$report->version);
+    }
+
+    public function destroy(Request $request, DataEntryReport $report, DataEntryService $service): RedirectResponse
+    {
+        abort_unless($this->user()->isSuperUser(), 403);
+        $journal = app(ReportJournalPage::class)->entryUrl([
+            'division_id' => $report->assignment->division_id,
+            'date' => $report->report_date->toDateString(),
+        ]);
+        try {
+            $input = $request->validate(['version' => ['required', 'integer', 'min:1']]);
+            $service->deleteReport($report, (int) $input['version']);
+        } catch (ValidationException $error) {
+            throw $error->redirectTo($journal);
+        }
+
+        return redirect()->to($journal)->with('data_entry_success', 'Запись формы удалена.');
     }
 
     public function assignments(Request $request, DataEntryService $service): JsonResponse|RedirectResponse

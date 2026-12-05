@@ -33,7 +33,13 @@
                 this.entryEditing = row._key ?? null;
                 this.entryError = '';
                 this.$nextTick(() => {
-                    for (const input of this.entryInputs()) {
+                    const inputs = this.entryInputs();
+                    const optional = document.getElementById(config.editorId).querySelector('details[data-entry-optional]');
+                    if (optional) {
+                        optional.open = inputs.some(input => optional.contains(input)
+                            && String(this.entryDraft[input.dataset.entryColumn] ?? '').trim() !== '');
+                    }
+                    for (const input of inputs) {
                         const value = this.entryDraft[input.dataset.entryColumn] ?? '';
                         if (input.tomselect) {
                             input.tomselect.setValue(String(value), true);
@@ -56,6 +62,8 @@
                 const values = { ...this.entryDraft };
                 for (const input of this.entryInputs()) {
                     if (!input.checkValidity()) {
+                        const optional = input.closest('details[data-entry-optional]');
+                        if (optional) optional.open = true;
                         this.entryError = input.validationMessage;
                         input.reportValidity();
                         return false;

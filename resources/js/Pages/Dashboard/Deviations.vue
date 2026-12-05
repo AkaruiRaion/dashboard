@@ -11,14 +11,17 @@ const props = defineProps({ rows: Array, sources: Object, overviewUrl: String, j
 const evidence = ref(null);
 const unit = ref('');
 const kind = ref('');
+const status = ref('');
 const search = ref('');
 const units = computed(() => [...new Set(props.rows.map(row => row.unit).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'ru', { numeric: true })));
+const statuses = computed(() => [...new Set(props.rows.map(row => row.status))].sort((a, b) => a.localeCompare(b, 'ru')));
 const filtered = computed(() => {
     const term = search.value.trim().toLocaleLowerCase('ru');
     return props.rows.filter(row => (!unit.value || row.unit === unit.value) && (!kind.value || row.kind === kind.value)
+        && (!status.value || row.status === status.value)
         && [row.object, row.problem, attentionTypes[row.kind], row.owner].join(' ').toLocaleLowerCase('ru').includes(term));
 });
-function reset() { unit.value = ''; kind.value = ''; search.value = ''; }
+function reset() { unit.value = ''; kind.value = ''; status.value = ''; search.value = ''; }
 </script>
 <template>
     <DashboardLayout>
@@ -28,11 +31,12 @@ function reset() { unit.value = ''; kind.value = ''; search.value = ''; }
                 <template #filters>
                     <label>Подразделение<select v-model="unit"><option value="">Все</option><option v-for="item in units" :key="item">{{ item }}</option></select></label>
                     <label>Тип записи<select v-model="kind"><option value="">Все</option><option v-for="(_, key) in sources" :key="key" :value="key">{{ attentionTypes[key] }}</option></select></label>
+                    <label>Статус<select v-model="status"><option value="">Все</option><option v-for="item in statuses" :key="item">{{ item }}</option></select></label>
                     <label>Найти проблему / объект<input v-model="search" type="search"></label><button @click="reset">Сбросить</button>
                 </template>
             </AttendanceFilters>
             <p v-for="error in errors" :key="error" role="alert">{{ error }}</p>
-            <section class="v31-panel"><header class="v31-panelhead"><div><h2>Журнал · {{ filtered.length }}</h2><p>События периода и незакрытые вопросы на дату ДО</p></div></header>
+            <section class="v31-panel"><header class="v31-panelhead"><div><h2>Журнал<span v-if="filtered.length"> · {{ filtered.length }}</span></h2><p>События периода и незакрытые вопросы на дату ДО</p></div></header>
                 <div v-if="filtered.length" class="v31-table"><table><thead><tr>
                     <th>Дата / тип</th><th>Подразделение / объект</th><th>Проблема</th><th>Ответственный</th><th>Срок</th><th>Следующий результат</th><th>Статус / источник</th>
                 </tr></thead><tbody><tr v-for="row in filtered.slice(0, 250)" :key="row.kind + ':' + row.id" @click="evidence.open(row)">

@@ -10,6 +10,7 @@ use App\Models\EmergencyTask;
 use App\MoonShine\Resources\DataEntry\EmergencyUpdateResource;
 use App\MoonShine\Resources\DataEntry\FanFactResource;
 use App\MoonShine\Resources\DataEntry\QualityActLinkResource;
+use App\MoonShine\Resources\DataEntry\QualityPositionsResource;
 use App\MoonShine\Resources\DataEntry\SafetyEventsResource;
 use App\MoonShine\Resources\DataEntry\SszFactResource;
 use App\MoonShine\Resources\DataEntry\SszPlanResource;
@@ -152,6 +153,24 @@ return [
                     'release_key' => ['label' => 'Плановая дата и изделие', 'type' => 'fan_release', 'required' => true],
                     'quantity' => ['label' => 'Выпущено за сутки, шт.', 'type' => 'number', 'required' => true],
                 ]]],
+        ],
+        'quality_positions' => [
+            'number' => '04', 'title' => 'Позиции актов брака', 'group' => 'Качество', 'period' => 'event',
+            'resource' => QualityPositionsResource::class,
+            'description' => 'Добавьте строки по мере поступления актов. После публикации исправить отдельную позицию может администратор.',
+            'fields' => [], 'tables' => ['positions' => ['title' => 'Позиции брака', 'max_rows' => 50, 'fields' => [
+                'act_date' => ['label' => 'Дата акта', 'type' => 'date', 'required' => true],
+                'act_number' => ['label' => 'Номер акта', 'type' => 'text', 'required' => true],
+                'division_id' => ['label' => 'Подразделение', 'type' => 'division', 'required' => true],
+                'part' => ['label' => 'Обозначение детали', 'type' => 'text', 'required' => true],
+                'quantity' => ['label' => 'Количество, шт.', 'type' => 'number', 'required' => true],
+                'part_name' => ['label' => 'Наименование детали', 'type' => 'text', 'required' => false],
+                'product' => ['label' => 'Изделие', 'type' => 'text', 'required' => false],
+                'culprit' => ['label' => 'Виновник', 'type' => 'text', 'required' => false],
+                'deviation_code' => ['label' => 'Код отклонения', 'type' => 'text', 'required' => false],
+                'cause' => ['label' => 'Причина', 'type' => 'textarea', 'required' => false],
+                'operation' => ['label' => 'Операция', 'type' => 'text', 'required' => false],
+            ]]],
         ],
         'safety_events' => [
             'number' => '03',

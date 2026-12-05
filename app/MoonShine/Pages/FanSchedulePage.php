@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\MoonShine\Pages;
 
 use App\Services\Dashboard\FanScheduleQuery;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Page;
@@ -21,16 +23,28 @@ class FanSchedulePage extends Page
     protected function components(): iterable
     {
         $user = MoonShineAuth::getGuard()->user();
-        $entry = $user?->canEnterFanSchedule();
-        $import = $user?->canImportFanSchedule();
-        abort_unless($entry || $import, 403);
+        abort_unless($user?->canEnterFanSchedule(), 403);
         $filter = request()->validate(['month' => ['sometimes', 'date_format:Y-m']]);
         $month = $filter['month'] ?? now('Europe/Moscow')->format('Y-m');
         $revision = DB::table('fan_schedule_months')->where('month', $month)->value('revision') ?? 0;
-        $rows = app(FanScheduleQuery::class)->months(selectedMonth: $month)->first()['rows'] ?? collect();
+        $releases = app(FanScheduleQuery::class)->months(selectedMonth: $month)->first()['rows'] ?? collect();
+        $byRelease = $releases->keyBy(fn (object $row): string => $row->planned_date.' | '.$row->model);
+        $retry = old('month') === $month && is_array(old('rows'));
+        $rows = $retry
+            ? collect(old('rows'))->filter(fn (mixed $row): bool => is_array($row))->values()
+            : $releases->map(fn (object $row): array => (array) $row);
+        $rows = $rows->map(function (array $row) use ($byRelease): array {
+            $row = array_filter($row, 'is_scalar');
+            $key = ($row['planned_date'] ?? '').' | '.($row['model'] ?? '');
+
+            return ['release' => $byRelease->pull($key), ...Arr::only($row, ['model', 'plan', 'planned_date'])];
+        })->all();
+        $date = CarbonImmutable::parse($month.'-01');
+        $models = DB::table('fan_schedule_rows')->distinct()->orderBy('model')->pluck('model');
 
         return [Box::make([FlexibleRender::make(view('moonshine.fan-schedule', [
-            ...compact('entry', 'import', 'month', 'rows', 'revision'), 'pageUrl' => $this->getUrl(),
+            ...compact('month', 'date', 'rows', 'releases', 'models'), 'pageUrl' => $this->getUrl(),
+            'revision' => $retry ? old('revision') : $revision,
         ]))])];
     }
 }

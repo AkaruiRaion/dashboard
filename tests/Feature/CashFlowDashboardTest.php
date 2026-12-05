@@ -6,13 +6,12 @@ namespace Tests\Feature;
 
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
-use App\MoonShine\Pages\CashFlowImportPage;
 use App\Services\Dashboard\CashFlowImport;
 use App\Services\Dashboard\CashFlowWorkbook;
 use Database\Seeders\CashFlowArchiveSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Page;
 use Tests\TestCase;
 
@@ -34,28 +33,21 @@ class CashFlowDashboardTest extends TestCase
         $this->get('/')->assertInertia(fn (Page $p) => $p->where('cashFlowUrl', route('dashboard.cash-flow'))->has('cashFlow.articles', 0));
     }
 
-    public function test_viewing_and_import_assignment_are_independent(): void
+    public function test_dashboard_and_download_use_view_permissions(): void
     {
         $this->withoutVite();
         $division = DataEntryAssignment::factory()->create()->division;
-        $admin = MoonshineUser::factory()->create();
         $moderator = MoonshineUser::factory()->moderator()->create(['division_id' => $division->id]);
         $viewer = MoonshineUser::factory()->viewer()->create(['division_id' => $division->id]);
-        $page = app(CashFlowImportPage::class)->getUrl();
         $download = route('dashboard.cash-flow.workbook', ['year' => 2026]);
         $this->get(route('dashboard.finance'))->assertRedirect();
         $this->actingAs($moderator, 'moonshine')->get(route('dashboard.cash-flow'))->assertRedirect(route('dashboard.overview'));
         $this->get('/')->assertInertia(fn (Page $p) => $p->where('cashFlow', null)->where('cashFlowUrl', null));
         $this->get($download)->assertForbidden();
-        $this->post(route('moonshine.cash-flow.import'))->assertForbidden();
         DB::table('dashboard_section_grants')->insert(['division_id' => $division->id, 'section' => 'cash_flow']);
-        $this->get(route('dashboard.cash-flow'))->assertInertia(fn (Page $p) => $p->where('importUrl', null));
-        $this->get($page)->assertForbidden();
-        $assignment = ['division_id' => $division->id, 'enabled' => 1];
-        $this->put(route('moonshine.cash-flow.assign'), $assignment)->assertForbidden();
-        $this->actingAs($admin, 'moonshine')->put(route('moonshine.cash-flow.assign'), $assignment)->assertSessionHasNoErrors();
-        $this->actingAs($moderator, 'moonshine')->get($page)->assertOk()->assertSee('Импортировать и опубликовать');
-        $this->actingAs($viewer, 'moonshine')->post(route('moonshine.cash-flow.import'))->assertForbidden();
+        $this->get(route('dashboard.cash-flow'))->assertInertia(fn (Page $p) => $p->missing('importUrl')->where('downloadUrl', $download));
+        $response = $this->actingAs($viewer, 'moonshine')->get($download)->assertDownload();
+        unlink($response->baseResponse->getFile()->getPathname());
     }
 
     public function test_full_workbook_import_recalculates_groups_and_rejects_duplicate_rows_atomically(): void
@@ -67,8 +59,9 @@ class CashFlowDashboardTest extends TestCase
         $download = $this->get(route('dashboard.cash-flow.workbook', ['year' => 2027]))->assertDownload();
         $path = $download->baseResponse->getFile()->getPathname();
         $workbook = app(CashFlowWorkbook::class);
+        $cash = app(CashFlowImport::class);
         try {
-            $rows = app(CashFlowImport::class)->sheet(2027);
+            $rows = $cash->sheet(2027);
             $this->assertCount(count($rows), $workbook->read($path));
             $rows[1][4] = 15.25;
             $rows[2][4] = 0;
@@ -79,13 +72,11 @@ class CashFlowDashboardTest extends TestCase
                 }
             }
             unset($row);
-            $submit = function (array $input, string $mode = 'replace') use ($path, $workbook) {
+            $publish = function (array $input, bool $skipExisting = false) use ($path, $workbook, $cash): void {
                 $workbook->write($path, $input);
-
-                return $this->post(route('moonshine.cash-flow.import'), ['year' => 2027, 'mode' => $mode,
-                    'workbook' => new UploadedFile($path, 'ДДС.xlsx', test: true)]);
+                $cash->apply(2027, $workbook->read($path), $skipExisting);
             };
-            $submit($rows)->assertSessionHasNoErrors();
+            $publish($rows);
             $record = DB::table('cash_flow_statements')->where('year', 2027)->first();
             $periods = json_decode($record->periods, true);
             $this->assertSame('2027-02-01', $periods[1]['date']);
@@ -93,13 +84,13 @@ class CashFlowDashboardTest extends TestCase
             $this->assertNull($periods[2]['outflow']);
             $this->assertSame(7.5, $periods[1]['accounts'][0]['amounts'][0]);
             $this->assertSame(15.25, json_decode($record->articles, true)[66]['values'][0]);
-            $submit([...$rows, $rows[1]])->assertSessionHasErrors('workbook');
+            $this->assertThrows(fn () => $publish([...$rows, $rows[1]]), ValidationException::class);
             $this->assertDatabaseHas('cash_flow_statements', ['year' => 2027, 'revision' => $record->revision]);
             $this->assertDatabaseCount('cash_flow_statements', 2);
             $rows[2][4] = 9;
             $rows[1][5] = 12;
             $rows[2][5] = 3;
-            $submit($rows, 'skip')->assertSessionHasNoErrors();
+            $publish($rows, skipExisting: true);
             $periods = json_decode(DB::table('cash_flow_statements')->where('year', 2027)->value('periods'), true);
             $this->assertEquals(0, $periods[1]['outflow']);
             $this->assertEquals(3, $periods[2]['outflow']);

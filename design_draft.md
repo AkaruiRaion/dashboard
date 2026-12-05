@@ -1,7 +1,7 @@
 # Manufacturing dashboard and departmental reporting
 
 * **Author:** Project owner with Codex
-* **Status:** Approved design, finalized 2026-11-09; administration, database-only data sources and delivery sequence updated by the owner on 2026-11-30.
+* **Статус на 04.12.2026:** историческая редакция утверждённого проекта и последующих уточнений. Для разработки действует [актуальный план](./manufacturing-dashboard.md). Заменены прежняя очерёдность пилота, обязательное общее завершение отчёта, правила периодичности, предположения о готовности интеграции качества, исключение новых материалов собраний и единое правило отказа при дублях. Порядок переноса истории и право удаления опубликованных версий требуют сверки по актуальному плану. Исходные решения и их обоснования сохранены ниже.
 * **Date:** 2026-11-02
 * **Predecessor:** [Reviewed concepts brief](./concepts_brief.md)
 

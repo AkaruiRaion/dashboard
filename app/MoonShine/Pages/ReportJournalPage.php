@@ -33,6 +33,12 @@ class ReportJournalPage extends DataEntryPage
             return [Alert::make(type: 'info')->content('Нет подразделений для просмотра.')];
         }
         $messages = [];
+        if ($message = session('data_entry_success')) {
+            $messages[] = Alert::make(type: 'success')->content(e($message));
+        }
+        if (($errors = session('errors')) && $errors->any()) {
+            $messages[] = Alert::make(type: 'error')->content(implode('<br>', array_map('e', $errors->all())));
+        }
         if (request()->filled('archive')) {
             $validated = request()->validate(['archive' => ['required', 'integer', 'min:1']]);
             $archived = DataEntryReport::query()->with(['assignment.division'])->whereHas('assignment', fn ($query) => $query->whereIn('form_key', array_keys(config('data_entry.forms') + config('data_entry.archived_forms'))))->findOrFail($validated['archive']);
@@ -54,6 +60,9 @@ class ReportJournalPage extends DataEntryPage
     private function journal(array $context): Box
     {
         $items = $context['journal']->map(fn (DataEntryReport $report): array => [
+            'id' => $report->id,
+            'version' => $report->version,
+            'report_date' => $report->report_date,
             'date' => $report->report_date->format('d.m.Y'),
             'title' => ($report->assignment->form_key === 'emergency_updates' && ! config('data_entry.emergency_updates_enabled') ? 'Аварийные задания' : app(DataEntryService::class)->definition($report->assignment)['title'])
                 .($report->assignment->is_active ? '' : ' (назначение снято)'),
@@ -62,6 +71,7 @@ class ReportJournalPage extends DataEntryPage
             'updated_at' => $report->updated_at->format('d.m.Y H:i'),
             'user' => $report->updater?->name ?? '—',
             'is_active' => $report->assignment->is_active,
+            'can_delete' => $report->assignment->form_key !== 'quality_positions' || ! $report->has_publication,
             'url' => $this->entryUrl([
                 'date' => $report->report_date->format('Y-m-d'),
                 'division_id' => $report->assignment->division_id,
@@ -79,6 +89,7 @@ class ReportJournalPage extends DataEntryPage
                 Text::make('Пользователь', 'user'),
             ], $items)->buttons([
                 ActionButton::make('Просмотр', static fn (array $item): string => $item['url']),
+                app(DataEntryFormRenderer::class)->deleteButton()->canSee(static fn (array $item): bool => $item['can_delete']),
             ])->searchable(),
         ]);
     }

@@ -29,7 +29,7 @@ async function refresh() {
         if (!response.ok) return;
         const state = await response.json();
         if (url !== window.location.href || visiting) return;
-        const section = { Map: 'map', Opim: 'opim', Attendance: 'attendance', Safety: 'safety', Ssz: 'ssz', SszWorkshop: 'ssz', Quality: 'quality', Emergency: 'emergency', Equipment: 'equipment', Fans: 'fans', ServiceKpi: 'kpi', CashFlow: 'cash_flow', Finance: 'cash_flow' }[page.component];
+        const section = { Map: 'map', Opim: 'opim', Attendance: 'attendance', Safety: 'safety', Ssz: 'ssz', SszWorkshop: 'ssz', Reports: 'reports', Quality: 'quality', Emergency: 'emergency', Deviations: 'attention', Equipment: 'equipment', Fans: 'fans', ServiceKpi: 'kpi', CashFlow: 'cash_flow', Finance: 'cash_flow' }[page.component];
         if (section && !state[section]) {
             window.location.replace(page.props.overviewUrl);
         } else if (state.token !== page.props.refreshToken) {

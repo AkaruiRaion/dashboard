@@ -9,6 +9,13 @@ use Illuminate\Support\Facades\DB;
 
 class AttendanceHistoryQuery
 {
+    /** @return Collection<int,object{date:string,formal_reports:int}> */
+    public function meetingsThrough(string $date): Collection
+    {
+        return DB::table('attendance_history_meetings')->where('date', '<=', $date)
+            ->orderBy('date')->orderBy('position')->get(['date', 'formal_reports']);
+    }
+
     public function facts(?string $from = null, ?string $to = null): Collection
     {
         $unitTitles = trans('selector_units', locale: 'ru');
