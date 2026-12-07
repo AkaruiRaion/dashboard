@@ -9,6 +9,7 @@ use App\Models\MoonshineUser;
 use App\MoonShine\Pages\AttendanceEntryStatisticsPage;
 use App\MoonShine\Pages\DashboardAccessPage;
 use App\MoonShine\Pages\DataEntryPage;
+use App\MoonShine\Pages\DataImportPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\EngineRegisterPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
@@ -18,6 +19,7 @@ use App\MoonShine\Pages\OpimRegistersPage;
 use App\MoonShine\Pages\QualityPositionsPage;
 use App\MoonShine\Pages\RegisterInputPage;
 use App\MoonShine\Pages\ReportJournalPage;
+use App\MoonShine\Pages\SszImportPage;
 use App\MoonShine\Resources\DataEntry\DataEntryReportResource;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
@@ -71,6 +73,8 @@ class MoonShineServiceProvider extends ServiceProvider
                 OpimRegistersPage::class,
                 QualityPositionsPage::class,
                 MeetingReportImportPage::class,
+                DataImportPage::class,
+                SszImportPage::class,
                 RegisterInputPage::class,
                 EngineRegisterPage::class,
                 FanSchedulePage::class,

@@ -37,6 +37,9 @@ class SszQuery
         foreach (DB::table('divisions')->orderBy('name')->pluck('name') as $name) {
             $result['units'][$this->unitName($name, $result['units'])] ??= $name;
         }
+        foreach (SszWorkbook::UNITS as $unit) {
+            $result['units'][$unit] ??= $unit;
+        }
         $result['categories'] = array_values(array_unique([...array_values(config('data_entry.ssz_categories')), ...$result['categories']]));
 
         return $result;
@@ -71,7 +74,8 @@ class SszQuery
                 }
                 $raw = json_decode($record->source_row, true, flags: JSON_THROW_ON_ERROR);
                 $raw = [...$raw, 'id' => $record->id, 'date' => $record->report_date, 'unit' => $record->unit,
-                    'plan' => $record->plan, 'fact' => $record->fact, 'sheet' => $record->sheet, 'row' => $record->row_number];
+                    'plan' => $record->plan, 'fact' => $record->fact, 'sheet' => $record->sheet, 'row' => $record->row_number,
+                    'revision' => (int) $record->revision];
                 $row = $this->project($raw, $record->canonical_unit, $category);
                 if ($row === null) {
                     continue;
@@ -126,7 +130,8 @@ class SszQuery
 
         return ['id' => $raw['id'], 'date' => $raw['date'], 'unit' => $unit, 'sourceUnit' => $raw['unit'],
             'plan' => is_numeric($plan) ? (float) $plan : null, 'fact' => is_numeric($fact) ? (float) $fact : null,
-            'categories' => $raw['categories'] ?? [], 'note' => $raw['note'], 'correctionReason' => $raw['correctionReason'], 'file' => $raw['file'] ?? null, 'sheet' => $raw['sheet'], 'row' => $raw['row']];
+            'categories' => $raw['categories'] ?? [], 'note' => $raw['note'], 'correctionReason' => $raw['correctionReason'], 'file' => $raw['file'] ?? null, 'sheet' => $raw['sheet'], 'row' => $raw['row'],
+            ...(($raw['revision'] ?? 1) > 1 ? ['revision' => $raw['revision']] : [])];
     }
 
     /** @return array{plan:?float,fact:?float,represented:int,invalid:int} */
@@ -165,10 +170,13 @@ class SszQuery
 
             return $record;
         }
-        $row = DB::table('ssz_rows')->where('id', $id)->firstOrFail(['source_row']);
+        $row = DB::table('ssz_rows')->where('id', $id)->firstOrFail(['source_row', 'revision']);
 
         $record = json_decode($row->source_row, true, flags: JSON_THROW_ON_ERROR);
         unset($record['throughFormVersion']);
+        if ($row->revision > 1) {
+            $record['revision'] = (int) $row->revision;
+        }
 
         return $record;
     }

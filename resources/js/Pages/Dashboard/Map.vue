@@ -7,10 +7,19 @@ import EngineRanking from '../../Components/Dashboard/EngineRanking.vue';
 import { markerPoint } from '../../Components/Dashboard/engineMapGeometry.js';
 import '../../../css/engine-map.css';
 
-const props = defineProps({engines:Array});
+const props = defineProps({engines:Array, engineHistoryUrl:String, engineArchiveUrl:String});
 const blank = {area:'',region:'',city:'',place:'',search:''}, home = {zoom:1,x:0,y:0};
 const filters = reactive({...blank}), camera = ref({...home}), trail = ref([]), layer = ref('operation');
 const dialog = ref(null), details = ref(null);
+const journal = ref(null);
+const channels = {baseline:'Исходная запись', manual:'Ручной ввод', xlsx:'Excel'};
+const detailTitle = computed(() => {
+    const record = details.value?.record ?? details.value?.archivedEngine;
+    if (record) return `Двигатель ${record.engine}`;
+    if (details.value?.archive) return 'Архив двигателей';
+    const bin = details.value?.bin;
+    return bin ? `Наработка · ${format(bin.low)}–${format(bin.high)}` : 'Состав группы';
+});
 const areaNames = {russia:'Россия',foreign:'Другие страны',unknown:'Регион не указан'};
 const levels = ['region','city','place'];
 const labels = {region:'Страна / регион',city:'Город / населённый пункт',place:'Место / площадка'};
@@ -94,13 +103,44 @@ function territory(region) {
     const row=rows.value.find(r=>display(r.region)===region);
     if (row) drill({row,level:'region'});
 }
-function show(data) { details.value=data; if (!dialog.value.open) dialog.value.showModal(); }
+function show(data) {
+    journal.value = null;
+    details.value = data;
+    if (!dialog.value.open) dialog.value.showModal();
+}
+async function loadJournal(url) {
+    const state = reactive({loading:true, data:null, error:false});
+    journal.value = state;
+    try {
+        const response = await fetch(url, {headers:{Accept:'application/json'}});
+        if (!response.ok) throw new Error();
+        state.data = await response.json();
+    } catch {
+        state.error = true;
+    } finally {
+        state.loading = false;
+    }
+}
+function loadHistory(id) {
+    return loadJournal(props.engineHistoryUrl.replace(/\/0\/history$/, `/${id}/history`));
+}
+function showArchive() {
+    show({archive:true});
+    loadJournal(props.engineArchiveUrl);
+}
+function showArchivedEngine(engine) {
+    show({archivedEngine:engine});
+    loadHistory(engine.id);
+}
 watch(()=>props.engines,()=>dialog.value?.close());
 </script>
 <template>
 <DashboardLayout><section class="engine-map">
     <h1>Карта эксплуатации и поставок</h1><p class="em-subtitle">Эксплуатационный парк и география продукции</p>
-    <div class="em-tabs"><button v-for="(label,key) in {operation:'Эксплуатация',delivery:'В производстве / к поставке',all:'Все слои'}" :key="key" :aria-pressed="layer===key" @click="layer=key">{{ label }}</button></div>
+    <div class="em-tabs">
+        <button v-for="(label,key) in {operation:'Эксплуатация',delivery:'В производстве / к поставке',all:'Все слои'}" :key="key" :aria-pressed="layer===key" @click="layer=key">{{ label }}</button>
+        <button type="button" @click="showArchive">Архив двигателей</button>
+    </div>
     <p v-if="layer!=='operation'" class="em-notice">В производстве / к поставке — данные не подключены.</p>
     <section v-if="layer==='delivery'" class="em-panel"><header><h2>Планируемые места поставки</h2><small>Данные не подключены</small></header></section>
     <template v-else>
@@ -129,12 +169,39 @@ watch(()=>props.engines,()=>dialog.value?.close());
         <EngineRegistry :rows="rows" @record="show({record:$event})"/>
     </template>
     <dialog ref="dialog" class="em-dialog" aria-labelledby="engine-detail-title" @click.self="dialog.close()">
-        <header><h2 id="engine-detail-title">{{ details?.record?'Двигатель '+details.record.engine:details?.bin?'Наработка · '+format(details.bin.low)+'–'+format(details.bin.high):'Состав группы' }}</h2><form method="dialog"><button autofocus aria-label="Закрыть">×</button></form></header>
+        <header><h2 id="engine-detail-title">{{ detailTitle }}</h2><form method="dialog"><button autofocus aria-label="Закрыть">×</button></form></header>
         <dl v-if="details?.record"><template v-for="(label,key) in fields" :key="key"><dt>{{ label }}</dt><dd>{{ key==='runtime'?format(details.record[key]):display(details.record[key]) }}</dd></template>
             <dt>Источник</dt><dd>{{ details.record.source_row?(details.record.import_file ? details.record.import_file+' · Карта' : 'Двигатели в эксплуатации_ (правка).xlsx · Sheet1')+', строка '+details.record.source_row:'Ручной ввод' }}{{ details.record.source_row && details.record.revision>(details.record.import_revision ?? 1)?' · изменено вручную':'' }}</dd></dl>
         <div v-else-if="details?.nodes" class="em-list"><button v-for="n in details.nodes" :key="n.key" @click="drill(n)">{{ n.name }} · {{ n.count }} →</button></div>
         <template v-else-if="details?.bin"><p>От {{ format(details.bin.low) }} включительно до {{ format(details.bin.high) }} исключительно.</p>
             <EngineRegistry :rows="details.bin.rows" @record="show({record:$event})"/></template>
+        <div v-if="details?.record && !journal?.data" class="em-list">
+            <button type="button" :disabled="journal?.loading" @click="loadHistory(details.record.id)">Показать историю изменений</button>
+        </div>
+        <div v-if="details?.archivedEngine" class="em-list">
+            <button type="button" @click="showArchive">Вернуться в архив</button>
+        </div>
+        <p v-if="journal?.loading" role="status">Загрузка записей…</p>
+        <p v-else-if="journal?.error" role="alert">Не удалось загрузить записи. Откройте карточку или архив ещё раз.</p>
+        <div v-else-if="journal?.data?.engines" class="em-list">
+            <button v-for="engine in journal.data.engines" :key="engine.id" type="button" @click="showArchivedEngine(engine)">{{ engine.engine }} · {{ engine.place }}</button>
+            <p v-if="!journal.data.engines.length">В архиве пока нет двигателей.</p>
+        </div>
+        <section v-else-if="journal?.data?.versions" class="em-history">
+            <h3>История изменений</h3>
+            <details v-for="version in journal.data.versions" :key="version.revision">
+                <summary>Редакция {{ version.revision }} · {{ channels[version.channel] }}<template v-if="version.recorded_at"> · {{ version.recorded_at }}</template></summary>
+                <dl>
+                    <template v-if="version.snapshot_date"><dt>Дата среза</dt><dd>{{ version.snapshot_date }}</dd></template>
+                    <template v-if="version.source_file"><dt>Файл</dt><dd>{{ version.source_file }}<template v-if="version.source_row">, строка {{ version.source_row }}</template></dd></template>
+                    <dt>Состав парка</dt><dd>{{ version.snapshot.active ? 'В эксплуатации' : 'Исключён из текущего парка' }}</dd>
+                    <dt>Область просмотра</dt><dd>{{ areaNames[version.snapshot.area ?? 'unknown'] }}</dd>
+                    <template v-for="(label,key) in fields" :key="key">
+                        <template v-if="key !== 'id'"><dt>{{ label }}</dt><dd>{{ key === 'runtime' ? format(version.snapshot[key]) : display(version.snapshot[key]) }}</dd></template>
+                    </template>
+                </dl>
+            </details>
+        </section>
     </dialog>
 </section></DashboardLayout>
 </template>

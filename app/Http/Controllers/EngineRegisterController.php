@@ -7,45 +7,50 @@ namespace App\Http\Controllers;
 use App\Models\Division;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\EngineRegisterPage;
-use Illuminate\Database\UniqueConstraintViolationException;
+use App\Services\Dashboard\EngineRegister;
+use App\Services\Dashboard\RegisterWorkbook;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 class EngineRegisterController extends Controller
 {
+    public function __construct(private EngineRegister $register) {}
+
+    public function history(Request $request, int $id): JsonResponse
+    {
+        abort_unless($request->user()->canViewSection('map'), 403);
+        $engine = DB::table('engine_register')->where('id', $id)->firstOrFail();
+
+        return response()->json(['versions' => $this->register->history($engine)]);
+    }
+
+    public function archive(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->canViewSection('map'), 403);
+
+        return response()->json(['engines' => DB::table('engine_register')->where('active', false)
+            ->orderBy('engine')->get(['id', 'engine', 'place'])]);
+    }
+
     public function save(Request $request, ?int $id = null): RedirectResponse
     {
         abort_unless($request->user()->canEnterEngineRegister(), 403);
-        $data = $request->validate([
-            'engine' => ['required', 'string', 'max:255'],
-            'runtime' => ['nullable', 'integer', 'between:0,4294967295'],
-            'place' => ['required', 'string', 'max:255'],
-            'area' => ['nullable', 'required_with:region', 'in:russia,foreign'],
-            'region' => ['nullable', 'required_with:area', 'string', 'max:255'],
-            'city' => ['nullable', 'string', 'max:255'],
-            'address' => ['nullable', 'string', 'max:255'],
-            'operator' => ['nullable', 'string', 'max:255'],
+        $data = $request->validate(EngineRegisterPage::LIST_FILTERS + [
             'revision' => [$id === null ? 'prohibited' : 'required', 'integer', 'min:1'],
         ]);
-        $revision = $data['revision'] ?? null;
-        unset($data['revision']);
-        try {
-            if ($id === null) {
-                $id = DB::table('engine_register')->insertGetId($data);
-            } else {
-                $changed = DB::table('engine_register')->where('id', $id)->where('revision', $revision)
-                    ->update([...$data, 'revision' => DB::raw('revision + 1')]);
-                if (! $changed) {
-                    throw ValidationException::withMessages(['revision' => 'Запись была изменена. Откройте её заново и проверьте значения.']);
-                }
-            }
-        } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['engine' => 'Двигатель с таким номером уже есть в реестре.']);
+        $revision = isset($data['revision']) ? (int) $data['revision'] : null;
+        $input = $request->only(array_keys(RegisterWorkbook::fields('map')));
+        $savedId = $this->register->save($id, $revision, $input, $request->user()->getKey());
+        $listFilters = Arr::only($data, array_keys(EngineRegisterPage::LIST_FILTERS));
+        $url = url()->query(app(EngineRegisterPage::class)->getUrl(), $listFilters + ['edit' => $savedId ?? $id]);
+        if ($savedId === null) {
+            return redirect($url)->withErrors(['revision' => 'Запись уже изменена. Ниже показана актуальная версия. Проверьте значения перед сохранением.']);
         }
 
-        return redirect(app(EngineRegisterPage::class)->getUrl().'?edit='.$id)->with('engine_status', 'Запись сохранена.');
+        return redirect($url)->with('engine_status', 'Запись сохранена.');
     }
 
     public function assign(Request $request): RedirectResponse

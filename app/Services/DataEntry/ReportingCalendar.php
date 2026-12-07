@@ -12,6 +12,8 @@ class ReportingCalendar
 {
     public const ZONE = 'Europe/Moscow';
 
+    public const CUTOFF_HOUR = 9;
+
     public function latestReportingDate(): ?string
     {
         return $this->latestWorkingDate(config('data_entry.launch_date') ?? '9999-12-31');
@@ -46,7 +48,7 @@ class ReportingCalendar
         $now = CarbonImmutable::now(self::ZONE);
         $today = $now->toDateString();
         $working = DB::table('enterprise_calendar_days')->where('date', $today)->value('working');
-        if ($working && $now->hour >= 9) {
+        if ($working && $now->hour >= self::CUTOFF_HOUR) {
             return $today;
         }
 
@@ -62,7 +64,7 @@ class ReportingCalendar
             return null;
         }
 
-        return CarbonImmutable::parse($next, self::ZONE)->setTime(9, 0);
+        return CarbonImmutable::parse($next, self::ZONE)->setTime(self::CUTOFF_HOUR, 0);
     }
 
     public function assertOpen(string $date, CarbonImmutable $receivedAt): CarbonImmutable

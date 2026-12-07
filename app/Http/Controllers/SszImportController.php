@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers;
+
+use App\MoonShine\Pages\SszImportPage;
+use App\Services\Dashboard\SszRegister;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+class SszImportController extends Controller
+{
+    public function download(Request $request): BinaryFileResponse
+    {
+        abort_unless($request->user()->isSuperUser(), 403);
+
+        return response()->download(storage_path('app/excel-templates/ssz-project.xlsx'), 'ССЗ.xlsx', ['Cache-Control' => 'private, no-store']);
+    }
+
+    public function store(Request $request, SszRegister $register): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isSuperUser(), 403);
+        $data = $request->validate([
+            'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192'],
+            'mode' => ['prohibited'], 'replace' => ['prohibited'],
+        ], [
+            'workbook.extensions' => 'Сохраните книгу в формате XLSX и загрузите её повторно.',
+            'workbook.max' => 'Размер книги превышает 8 МиБ.',
+        ]);
+        $file = $data['workbook'];
+        $run = $register->import($file->getRealPath(), Str::limit($file->getClientOriginalName(), 255, ''), $user);
+
+        return redirect(url()->query(app(SszImportPage::class)->getUrl(), ['run' => $run]));
+    }
+
+    public function update(Request $request, string $row, SszRegister $register): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isSuperUser(), 403);
+        $url = url()->query(app(SszImportPage::class)->getUrl(), ['row' => $row]);
+        try {
+            $data = $request->validate([
+                'revision' => ['required', 'integer', 'min:1'], 'field' => ['required', 'string'], 'value' => ['present', 'nullable', 'string'],
+            ]);
+            $register->correct($row, (int) $data['revision'], $data['field'], $data['value'], $user);
+        } catch (ValidationException $error) {
+            throw $error->redirectTo($url);
+        }
+
+        return redirect($url)->with('ssz_correction_status', 'Значение сохранено.');
+    }
+}

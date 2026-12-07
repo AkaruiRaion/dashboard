@@ -30,7 +30,7 @@ const statusLabel = {
     complete: 'Данные полные',
 };
 const completion = metric => metric.percent === null ? '—' : percent(metric.fact, metric.plan);
-const sourceLabel = source => [source.file, source.sheet, source.row == null ? null : 'строка ' + source.row].filter(Boolean).join(' · ') || source.id;
+const sourceLabel = source => [source.file, source.sheet, source.row == null ? null : 'строка ' + source.row, source.revision ? 'ручная редакция ' + source.revision : null].filter(Boolean).join(' · ') || source.id;
 </script>
 
 <template>

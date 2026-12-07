@@ -18,6 +18,11 @@ class MeetingReportImportPage extends Page
         return 'Импорт докладов';
     }
 
+    public function getBreadcrumbs(): array
+    {
+        return [app(DataImportPage::class)->getUrl() => 'Импорт данных', '#' => $this->getTitle()];
+    }
+
     protected function components(): iterable
     {
         abort_unless(MoonShineAuth::getGuard()->user()?->isSuperUser(), 403);

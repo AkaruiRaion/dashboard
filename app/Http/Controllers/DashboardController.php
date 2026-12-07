@@ -415,7 +415,9 @@ class DashboardController extends Controller
 
         return DB::transaction(fn (): Response => Inertia::render('Map', [
             ...$this->navigation($user),
-            'engines' => DB::table('engine_register')->orderBy('id')->get(),
+            'engines' => DB::table('engine_register')->where('active', true)->orderBy('id')->get(),
+            'engineHistoryUrl' => route('dashboard.map.history', ['id' => 0]),
+            'engineArchiveUrl' => route('dashboard.map.archive'),
             'refreshToken' => $this->refreshToken($user, $user->canViewAttendance(), $user->canViewSection('safety')),
         ]));
     }
@@ -498,7 +500,7 @@ class DashboardController extends Controller
             $state[] = $this->publicationState(['ssz_plan', 'ssz_fact']);
         }
         $state[] = $user->canViewSection('opim') ? ['opim', $user->canEnterOpim(), DB::table('opim_registers')->orderBy('id')->pluck('revision', 'id')] : null;
-        $state[] = $user->canViewSection('map') ? ['map', DB::table('engine_register')->sum('revision')] : null;
+        $state[] = $user->canViewSection('map') ? ['map', DB::table('register_input_revisions')->where('dataset', 'map')->value('revision')] : null;
         $state[] = $user->canViewSection('equipment');
         $visibleRegisters = array_keys(array_filter(['equipment' => $user->canViewSection('equipment'), 'emergency' => $emergencyAllowed, 'ssz' => $sszAllowed]));
         if ($visibleRegisters) {

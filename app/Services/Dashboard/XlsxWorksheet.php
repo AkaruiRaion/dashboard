@@ -26,6 +26,11 @@ abstract class XlsxWorksheet
         return static::DATE_COLUMNS;
     }
 
+    protected function lastColumn(): string
+    {
+        return static::LAST_COLUMN;
+    }
+
     protected const DATE_COLUMNS = [];
 
     protected const bool PRESERVE_ROW_NUMBERS = false;
@@ -45,10 +50,7 @@ abstract class XlsxWorksheet
     /** @return array<int,array<int,string|null>> */
     public function read(string $path, array $skipDataHeaders = []): array
     {
-        $zip = new ZipArchive;
-        if ($zip->open($path, ZipArchive::RDONLY) !== true) {
-            $this->invalid('Выберите книгу Excel в формате XLSX.');
-        }
+        $zip = $this->openArchive($path);
         try {
             $workbook = $this->xml($zip, 'xl/workbook.xml');
             $use1904 = in_array($workbook->evaluate('string(//s:workbookPr/@date1904)'), ['1', 'true'], true);
@@ -66,18 +68,13 @@ abstract class XlsxWorksheet
             if (! $target || str_contains($target, '..')) {
                 $this->invalid('Некорректная ссылка на лист.');
             }
-            $strings = [];
-            if ($zip->locateName('xl/sharedStrings.xml') !== false) {
-                $xml = $this->xml($zip, 'xl/sharedStrings.xml');
-                foreach ($xml->query('//s:si') as $entry) {
-                    $strings[] = $this->strings($xml, $entry);
-                }
-            }
+            $strings = $this->sharedStrings($zip);
             $xml = $this->xml($zip, str_starts_with($target, '/') ? ltrim($target, '/') : 'xl/'.$target);
             $percentStyles = static::READ_PERCENT_STYLES ? $this->percentStyles($zip) : [];
             $rows = [];
             $number = 0;
             $skipColumns = [];
+            $cellAddress = '/^([A-'.$this->lastColumn().'])[1-9]\d*$/D';
             foreach ($xml->query('//s:sheetData/s:row') as $row) {
                 $number = $row->hasAttribute('r') ? (int) $row->getAttribute('r') : $number + 1;
                 $cells = [];
@@ -90,37 +87,37 @@ abstract class XlsxWorksheet
                     $raw = $xml->query('s:v', $cell)->item(0)?->textContent;
                     $value = match ($type) {
                         'inlineStr' => $this->strings($xml, $cell),
-                        's' => $strings[$raw] ?? $this->invalid("Некорректная строка в ячейке $ref."),
-                        'b', 'e' => $this->invalid("Исправьте значение в ячейке $ref."),
+                        's' => $strings[$raw] ?? $this->invalidSheet("Некорректная строка в ячейке $ref."),
+                        'b', 'e' => $this->invalidSheet("Исправьте значение в ячейке $ref."),
                         default => $raw,
                     };
                     if ($value === null && ! $xml->query('s:f', $cell)->length) {
                         continue;
                     }
-                    if (! preg_match('/^([A-'.static::LAST_COLUMN.'])[1-9]\d*$/D', $ref, $match)) {
-                        $this->invalid("Лишний столбец или неверный адрес ячейки $ref.");
+                    if (! preg_match($cellAddress, $ref, $match)) {
+                        $this->invalidSheet("Лишний столбец или неверный адрес ячейки $ref.");
                     }
                     $index = ord($match[1]) - 65;
                     if (array_key_exists($index, $cells)) {
-                        $this->invalid("Повторяется ячейка $ref.");
+                        $this->invalidSheet("Повторяется ячейка $ref.");
                     }
                     if (in_array($index, $this->dateColumns(), true) && in_array($type, ['', 'n'], true) && is_numeric($value)) {
                         $serial = (float) $value;
                         if ($serial < 0 || $serial > 2958465 || floor($serial) !== $serial || (! $use1904 && $serial === 60.0)) {
-                            $this->invalid("Некорректная дата в ячейке $ref.");
+                            $this->invalidSheet("Некорректная дата в ячейке $ref.");
                         }
                         $epoch = $use1904 ? '1904-01-01' : ($serial < 60 ? '1899-12-31' : '1899-12-30');
                         $value = (new \DateTimeImmutable($epoch))->modify('+'.(int) $serial.' days')->format('Y-m-d');
                     }
                     if (static::PRESERVE_ROW_NUMBERS && substr($ref, 1) !== (string) $number) {
-                        $this->invalid("Адрес ячейки $ref расходится с номером строки.");
+                        $this->invalidSheet("Адрес ячейки $ref расходится с номером строки.");
                     }
                     if ($xml->query('s:f', $cell)->length) {
                         if (static::REJECT_FORMULAS) {
-                            $this->invalid("Замените формулу в ячейке $ref на значение.");
+                            $this->invalidSheet("Замените формулу в ячейке $ref на значение.");
                         }
                         if (static::READ_CACHED_FORMULAS && (! in_array($type, ['', 'n'], true) || ! is_numeric($raw))) {
-                            $this->invalid("Пересчитайте формулу в ячейке $ref и сохраните книгу.");
+                            $this->invalidSheet("Пересчитайте формулу в ячейке $ref и сохраните книгу.");
                         }
                         if (! static::READ_CACHED_FORMULAS) {
                             $value = '=формула';
@@ -129,7 +126,7 @@ abstract class XlsxWorksheet
                     if (isset($percentStyles[(int) $cell->getAttribute('s')]) && in_array($type, ['', 'n'], true) && is_numeric($value)) {
                         $percentage = (float) $value * 100;
                         if (! is_finite($percentage)) {
-                            $this->invalid("Некорректное процентное значение в ячейке $ref.");
+                            $this->invalidSheet("Некорректное процентное значение в ячейке $ref.");
                         }
                         $value = json_encode($percentage, JSON_THROW_ON_ERROR);
                     }
@@ -145,7 +142,7 @@ abstract class XlsxWorksheet
                 if ($cells !== []) {
                     if (static::PRESERVE_ROW_NUMBERS) {
                         if ($number < 1 || $number > 1048576 || isset($rows[$number])) {
-                            $this->invalid("Некорректный номер строки $number.");
+                            $this->invalidSheet("Некорректный номер строки $number.");
                         }
                         $rows[$number] = $cells;
                     } else {
@@ -158,6 +155,32 @@ abstract class XlsxWorksheet
         } finally {
             $zip->close();
         }
+    }
+
+    protected function openArchive(string $path): ZipArchive
+    {
+        $zip = new ZipArchive;
+        if ($zip->open($path, ZipArchive::RDONLY) !== true) {
+            $this->invalid('Выберите книгу Excel в формате XLSX.');
+        }
+
+        return $zip;
+    }
+
+    /** @return list<string> */
+    protected function sharedStrings(ZipArchive $zip): array
+    {
+        if ($zip->locateName('xl/sharedStrings.xml') === false) {
+            return [];
+        }
+
+        $strings = [];
+        $xml = $this->xml($zip, 'xl/sharedStrings.xml');
+        foreach ($xml->query('//s:si') as $entry) {
+            $strings[] = $this->strings($xml, $entry);
+        }
+
+        return $strings;
     }
 
     /** @return array<int,true> */
@@ -182,7 +205,7 @@ abstract class XlsxWorksheet
         return $percent;
     }
 
-    private function strings(DOMXPath $xml, DOMElement $node): string
+    protected function strings(DOMXPath $xml, DOMElement $node): string
     {
         $text = '';
         foreach ($xml->query('.//s:t[not(ancestor::s:rPh)]', $node) as $part) {
@@ -192,7 +215,7 @@ abstract class XlsxWorksheet
         return $text;
     }
 
-    private function xml(ZipArchive $zip, string $part): DOMXPath
+    protected function xml(ZipArchive $zip, string $part): DOMXPath
     {
         $stat = $zip->statName($part);
         if (! $stat || $stat['size'] > 16 * 1024 * 1024) {
@@ -242,6 +265,11 @@ abstract class XlsxWorksheet
         if (! $zip->close()) {
             throw new \RuntimeException('Не удалось сохранить XLSX.');
         }
+    }
+
+    private function invalidSheet(string $message): never
+    {
+        $this->invalid('Лист «'.$this->sheetName().'». '.$message);
     }
 
     protected function invalid(string $message): never

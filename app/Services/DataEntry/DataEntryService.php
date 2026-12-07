@@ -283,6 +283,11 @@ class DataEntryService
             abort_unless($locked->is_active && $this->canAccessDivision($user, (int) $locked->division_id), 403);
             $report = DataEntryReport::query()->where('assignment_id', $locked->id)
                 ->whereDate('report_date', $data['report_date'])->lockForUpdate()->first();
+            if ($locked->form_key === 'attendance_daily' && config('data_entry.launch_date') && ! $user->isSuperUser() && $report !== null
+                && ($report->status === DataEntryReport::STATUS_COMPLETED
+                    || $report->revisions()->where('status', DataEntryReport::STATUS_COMPLETED)->exists())) {
+                abort(403, 'Подтверждённую явку может исправить только администратор.');
+            }
             if (($report?->version ?? 0) !== (int) $data['version']) {
                 throw ValidationException::withMessages(['version' => 'Отчёт уже изменён. Обновите страницу перед сохранением.']);
             }

@@ -6,9 +6,9 @@ namespace App\Services\DataEntry;
 
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryRevision;
-use App\Models\Division;
 use App\Models\MoonshineUser;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -20,18 +20,25 @@ class DailyReportPublication
     ) {}
 
     /** The caller holds the division lock until the saved revision and its publication commit. */
-    public function publishForm(DataEntryAssignment $assignment, DataEntryRevision $revision, string $date, MoonshineUser $user): void
+    public function publishForm(DataEntryAssignment $assignment, DataEntryRevision $revision, string $date, ?MoonshineUser $user = null): void
     {
         $key = ['division_id' => $assignment->division_id, 'report_date' => $date];
         $dailyId = DB::table('daily_reports')->where($key)->value('id') ?? DB::table('daily_reports')->insertGetId($key);
-        $latest = DB::table('daily_report_versions')->where('daily_report_id', $dailyId)->max('id');
-        $forms = DB::table('published_report_forms as p')->join('form_versions as f', 'f.id', '=', 'p.form_version_id')
-            ->where('p.daily_report_version_id', $latest)->where('f.assignment_id', '!=', $assignment->id)->pluck('f.id')->all();
-        $forms[] = $this->freezeForm($assignment, $revision, $date);
-        $this->createVersion($dailyId, $assignment->division->name, $forms, $user->id);
+        $forms = $this->currentForms($dailyId);
+        $forms->put($assignment->id, $this->freezeForm($assignment, $revision, $date));
+        $this->createVersion($dailyId, $assignment->division->name, $forms->values()->all(), $user?->id);
         if ($assignment->form_key === 'attendance_daily') {
             DB::table('daily_reports')->where('id', $dailyId)->whereNotNull('closed_at')->update(['attendance_required' => true]);
         }
+    }
+
+    /** @return Collection<int, int> */
+    public function currentForms(int $dailyId): Collection
+    {
+        $latest = DB::table('daily_report_versions')->where('daily_report_id', $dailyId)->max('id');
+
+        return DB::table('published_report_forms as p')->join('form_versions as f', 'f.id', '=', 'p.form_version_id')
+            ->where('p.daily_report_version_id', $latest)->pluck('f.id', 'f.assignment_id');
     }
 
     /** @param list<int> $forms */

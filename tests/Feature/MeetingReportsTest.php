@@ -4,8 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
-use App\Services\Dashboard\RegisterInput;
-use App\Services\Dashboard\RegisterWorkbook;
 use App\Services\DataEntry\EnterpriseCalendar;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -150,29 +148,27 @@ class MeetingReportsTest extends TestCase
                 ->where('cards.0.attendance.status', 'no_data')->where('cards.0.attendance.fact', null)->missing('facts'));
     }
 
-    public function test_a_replacement_ssz_value_refreshes_a_historical_meeting_even_when_row_count_is_unchanged(): void
+    public function test_a_manual_ssz_correction_refreshes_a_historical_meeting_even_when_row_count_is_unchanged(): void
     {
         $this->withoutVite();
         $this->travelTo(CarbonImmutable::parse('2026-11-12 12:00 Europe/Moscow'));
         app(EnterpriseCalendar::class)->save(2026, ['2026-11-06', '2026-11-09', '2026-11-12']);
-        $row = ['date' => '2026-11-06', 'unit' => 'Цех 18', 'plan' => 80, 'fact' => 36];
-        $fields = RegisterWorkbook::fields('ssz');
-        $import = fn (array $data, bool $replace, string $source): array => app(RegisterInput::class)->import('ssz', [
-            1 => array_values($fields), 2 => array_map(fn (string $field): mixed => $data[$field] ?? null, array_keys($fields)),
-        ], $replace, $source);
-        $import($row, false, 'Исходный файл.xlsx');
+        $id = 'xlsx:'.hash('sha256', '2026-11-06|Цех 18');
+        DB::table('ssz_rows')->insert(['id' => $id, 'report_date' => '2026-11-06', 'unit' => 'Цех 18', 'canonical_unit' => 'Цех 18',
+            'is_total' => false, 'plan' => 80, 'fact' => 36, 'sheet' => '06.11', 'row_number' => 14,
+            'source_row' => json_encode(['plan' => 80, 'fact' => 36, 'note' => null, 'correctionReason' => null, 'file' => 'Исходный файл.xlsx'], JSON_THROW_ON_ERROR)]);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $url = route('dashboard.reports', ['date' => '2026-11-09', 'division' => 'Цех 18']);
         $this->get($url)->assertInertia(fn (Page $page) => $page->where('sszDate', '2026-11-06')->where('cards.0.ssz.percent', 45));
         $token = $this->getJson(route('dashboard.changes'))->json('token');
         $rowCount = DB::table('ssz_rows')->count();
 
-        $this->assertSame(1, $import([...$row, 'fact' => 48], true, 'Исправление.xlsx')['replaced']);
+        $this->put(route('moonshine.ssz-import.update', $id), ['revision' => 1, 'field' => 'fact', 'value' => '48'])->assertSessionHasNoErrors();
 
         $this->assertDatabaseCount('ssz_rows', $rowCount);
         $this->assertNotSame($token, $this->getJson(route('dashboard.changes'))->json('token'));
         $this->get($url)->assertInertia(fn (Page $page) => $page
             ->where('cards.0.ssz.fact', 48)->where('cards.0.ssz.percent', 60)
-            ->where('cards.0.ssz.rows.0.sources.0.file', 'Исправление.xlsx'));
+            ->where('cards.0.ssz.rows.0.sources.0.file', 'Исходный файл.xlsx')->where('cards.0.ssz.rows.0.sources.0.revision', 2));
     }
 }

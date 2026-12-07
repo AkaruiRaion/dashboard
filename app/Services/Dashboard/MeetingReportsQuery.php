@@ -114,7 +114,8 @@ class MeetingReportsQuery
                     default => 'complete',
                 },
                 'sources' => $sources->get($unit, collect())
-                    ->map(fn (array $source): array => ['id' => $source['id'], 'file' => $source['file'], 'sheet' => $source['sheet'], 'row' => $source['row']])
+                    ->map(fn (array $source): array => ['id' => $source['id'], 'file' => $source['file'], 'sheet' => $source['sheet'], 'row' => $source['row'],
+                        ...(isset($source['revision']) ? ['revision' => $source['revision']] : [])])
                     ->all(),
             ];
         }

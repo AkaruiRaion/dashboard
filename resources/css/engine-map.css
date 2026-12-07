@@ -47,5 +47,7 @@
 .em-dialog::backdrop {background:#0d203599}.em-dialog>header {display:flex;justify-content:space-between;align-items:center}
 .em-dialog dl {display:grid;grid-template-columns:minmax(120px,1fr) 2fr;margin:18px;gap:10px}
 .em-dialog dd {margin:0}.em-dialog dt {color:var(--muted)}
+.em-history {padding:16px;overflow-wrap:anywhere}
+.em-history summary {cursor:pointer;padding:8px 0}
 @media(max-width:1050px){.em-layout {grid-template-columns:1fr}.em-layout aside {grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.em-analytics,.em-layout aside,.em-stats.runtime {grid-template-columns:1fr}.em-stats {grid-template-columns:1fr 1fr}.em-canvas {height:320px}}

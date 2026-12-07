@@ -23,9 +23,7 @@ class RegisterInputTest extends TestCase
     {
         $input = app(RegisterInput::class);
         $samples = [
-            'map' => ['engine_register', ['engine' => 'TEST-001', 'place' => 'Площадка', 'runtime' => '0'], 'runtime', '15'],
             'equipment' => ['equipment_repair_archive', ['year' => 2027, 'month' => 1, 'unit' => '99', 'unit_label' => 'Цех 99', 'park' => 30, 'plan' => 5, 'fact' => 0, 'unplanned' => 1], 'fact', '4'],
-            'ssz' => ['ssz_rows', ['date' => '2027-01-03', 'unit' => 'Цех 9', 'plan' => 5, 'fact' => 0], 'fact', '3'],
             'emergency' => ['emergency_tasks', ['number' => 'TEST-01', 'issue_date' => '2027-01-03', 'recipient' => 'Цех 9', 'summary' => 'Задание', 'description' => 'Описание', 'source' => 'ПДО', 'initial_state' => 'В работе'], 'summary', 'Изменено'],
         ];
         foreach ($samples as $dataset => [$table,$row,$field,$value]) {
@@ -46,11 +44,34 @@ class RegisterInputTest extends TestCase
                 $this->assertSame(['added' => 0, 'skipped' => 0, 'replaced' => 1], $publish([[...$row, $field => $value]], replace: true));
                 $this->assertDatabaseCount($table, $count + 1);
                 $this->assertDatabaseHas($table, [$field => $value, match ($dataset) {
-                    'ssz' => 'report_date','map' => 'engine','equipment' => 'unit','emergency' => 'number'
+                    'equipment' => 'unit','emergency' => 'number'
                 } => ($dataset === 'equipment' ? '99' : reset($row))]);
             } finally {
                 unlink($path);
             }
+        }
+    }
+
+    public function test_map_workbook_rejects_duplicate_rows_and_invalid_geography_before_publication(): void
+    {
+        $book = new RegisterWorkbook('map');
+        $input = app(RegisterInput::class);
+        $header = array_values(RegisterWorkbook::fields('map'));
+        $path = tempnam(storage_path('framework/cache'), 'map-test-');
+        try {
+            $valid = ['TEST-001', 'Площадка', '0'];
+            foreach ([['test-001', 'Другая площадка'], ['TEST-002', 'Площадка', '0', 'Россия'], ['TEST-002', 'Площадка', '-1']] as $invalid) {
+                $book->write($path, [$header, $valid, $invalid]);
+                $this->assertThrows(
+                    fn () => $input->import('map', $book->read($path), true, 'map.xlsx'),
+                    fn (ValidationException $error): bool => str_contains($error->errors()['workbook'][0], 'Лист «Карта», строка 3'),
+                );
+                $this->assertDatabaseMissing('engine_register', ['engine' => 'TEST-001']);
+                $this->assertDatabaseCount('engine_register_versions', 0);
+                $this->assertSame(839, DB::table('engine_register')->where('active', true)->count());
+            }
+        } finally {
+            unlink($path);
         }
     }
 

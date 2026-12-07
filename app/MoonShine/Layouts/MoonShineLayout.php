@@ -6,6 +6,7 @@ namespace App\MoonShine\Layouts;
 
 use App\MoonShine\Pages\DashboardAccessPage;
 use App\MoonShine\Pages\DataEntryPage;
+use App\MoonShine\Pages\DataImportPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\EngineRegisterPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
@@ -15,6 +16,7 @@ use App\MoonShine\Pages\OpimRegistersPage;
 use App\MoonShine\Pages\QualityPositionsPage;
 use App\MoonShine\Pages\RegisterInputPage;
 use App\MoonShine\Pages\ReportJournalPage;
+use App\MoonShine\Pages\SszImportPage;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
@@ -26,6 +28,7 @@ use MoonShine\AssetManager\Css;
 use MoonShine\ColorManager\ColorManager;
 use MoonShine\Contracts\ColorManager\ColorManagerContract;
 use MoonShine\Contracts\ColorManager\PaletteContract;
+use MoonShine\Contracts\UI\ComponentContract;
 use MoonShine\Laravel\Layouts\AppLayout;
 use MoonShine\MenuManager\MenuGroup;
 use MoonShine\MenuManager\MenuItem;
@@ -43,6 +46,13 @@ final class MoonShineLayout extends AppLayout
         $header->getComponents()->findByName('profile')?->canSee(static fn (): bool => false);
 
         return $header;
+    }
+
+    protected function getSearchComponent(): ComponentContract
+    {
+        $page = $this->getPage();
+
+        return ($page instanceof EngineRegisterPage ? $page->registerSearch() : null) ?? parent::getSearchComponent();
     }
 
     /**
@@ -68,8 +78,6 @@ final class MoonShineLayout extends AppLayout
                     ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
                 MenuItem::make(RegisterInputPage::class, 'Ручной ввод по разделам')->icon('table-cells')
                     ->canSee(static fn (): bool => ! empty(request()->user()?->registerInputs())),
-                MenuItem::make(EngineRegisterPage::class, 'Реестр двигателей')->icon('map')
-                    ->canSee(static fn (): bool => request()->user()?->canEnterEngineRegister() ?? false),
                 MenuItem::make(FanSchedulePage::class, 'График вентиляторов')->icon('calendar-days')
                     ->canSee(static fn (): bool => request()->user()?->canEnterFanSchedule() ?? false),
                 MenuItem::make(OpimRegistersPage::class, 'Справки ОПиМ')->icon('table-cells')
@@ -78,7 +86,13 @@ final class MoonShineLayout extends AppLayout
                     ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             ], 'clipboard-document-list'),
             MenuGroup::make('Импорт данных', [
+                MenuItem::make(DataImportPage::class, 'Все источники')->icon('list-bullet')
+                    ->canSee(static fn (): bool => request()->user()?->canEnterEngineRegister() ?? false),
+                MenuItem::make(EngineRegisterPage::class, 'Реестр двигателей')->icon('map')
+                    ->canSee(static fn (): bool => request()->user()?->canEnterEngineRegister() ?? false),
                 MenuItem::make(MeetingReportImportPage::class, 'Доклады')->icon('document-text')
+                    ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
+                MenuItem::make(SszImportPage::class, 'ССЗ')->icon('table-cells')
                     ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             ], 'document-arrow-up'),
             MenuGroup::make('Пользователи и подразделения', [

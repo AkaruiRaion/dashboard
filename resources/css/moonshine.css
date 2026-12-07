@@ -80,6 +80,16 @@
 
 .meeting-report-source { overflow-wrap: anywhere; }
 
+.engine-register-fieldset { padding-top: 1.25rem; }
+.engine-register-fieldset > legend {
+    background-color: var(--ms-box-bg-color, var(--color-base));
+    color: var(--ms-box-color, var(--color-base-text));
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+.engine-register-fieldset > legend::before { content: none; }
+.engine-register-snapshot dd { overflow-wrap: anywhere; }
+
 .quality-position-modal .modal-dialog { --ms-modal-dialog-max-width: 46rem; }
 
 .quality-position-fields {
