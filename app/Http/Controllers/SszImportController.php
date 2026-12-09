@@ -42,7 +42,11 @@ class SszImportController extends Controller
     {
         $user = $request->user();
         abort_unless($user->isSuperUser(), 403);
-        $url = url()->query(app(SszImportPage::class)->getUrl(), ['row' => $row]);
+        $field = $request->input('field');
+        $run = filter_var($request->input('run'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $url = url()->query(app(SszImportPage::class)->getUrl(), array_filter([
+            'row' => $row, 'field' => is_string($field) && isset(SszRegister::fields()[$field]) ? $field : null, 'run' => $run,
+        ]));
         try {
             $data = $request->validate([
                 'revision' => ['required', 'integer', 'min:1'], 'field' => ['required', 'string'], 'value' => ['present', 'nullable', 'string'],

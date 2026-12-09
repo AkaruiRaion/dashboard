@@ -13,7 +13,8 @@ import { dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
 const props = defineProps({ opim: Array, opimUrl: String, attention: Object, attendanceUrl: String, safetyUrl: String, safetyDate: String, safety: Object, sszWorkshopUrl: String, sszUrl: String, sszDate: String, ssz: Object,
     qualityUrl: String, qualityDate: String, qualityCount: Number, emergencyUrl: String, emergencyDate: String, emergency: Object,
     totals: Object, attendanceDetailUrl: String, reportDate: String, expected: Number, represented: Number, qualityDays: Array, cashFlow:Object, cashFlowUrl:String, kpi:Object, kpiUrl:String, fanMonth:Object, fansUrl:String,
-    overviewUrl: String, period: String, today: String, from: String, to: String, errors: Object, equipment: Object, equipmentUrl: String });
+    overviewUrl: String, period: String, today: String, from: String, to: String, errors: Object, equipment: Object, equipmentUrl: String,
+    reportsOverview: Object });
 </script>
 
 <template>

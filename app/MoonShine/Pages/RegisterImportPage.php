@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\MoonShine\Pages;
+
+use App\Services\Dashboard\OpimRegister;
+use MoonShine\Laravel\MoonShineAuth;
+use MoonShine\Laravel\Pages\Page;
+use MoonShine\UI\Components\FlexibleRender;
+use MoonShine\UI\Components\Layout\Box;
+
+abstract class RegisterImportPage extends Page
+{
+    public const array SOURCES = [
+        'opim' => OpimImportPage::class,
+        'cash-flow' => CashFlowImportPage::class,
+        'equipment' => EquipmentImportPage::class,
+        'kpi' => ServiceKpiImportPage::class,
+    ];
+
+    public const array LABELS = ['opim' => 'ОПиМ', 'cash-flow' => 'ДДС', 'equipment' => 'Оборудование', 'kpi' => 'KPI'];
+
+    public function getTitle(): string
+    {
+        return 'Импорт '.static::LABEL;
+    }
+
+    public function getBreadcrumbs(): array
+    {
+        return [app(DataImportPage::class)->getUrl() => 'Импорт данных', '#' => $this->getTitle()];
+    }
+
+    protected function components(): iterable
+    {
+        abort_unless(MoonShineAuth::getGuard()->user()?->isSuperUser(), 403);
+
+        $dataset = static::DATASET;
+        $context = [];
+        $sheets = collect();
+        $sheet = null;
+
+        if ($dataset === 'opim') {
+            $sheets = app(OpimRegister::class)->sheets();
+            $selected = request()->validate(['sheet' => ['nullable', 'integer']])['sheet'] ?? null;
+            $sheet = $selected === null ? $sheets->first() : $sheets->firstWhere('id', (int) $selected);
+            abort_if($sheet === null, 404);
+            $context = ['sheet' => $sheet['id']];
+        } elseif (in_array($dataset, ['cash-flow', 'equipment', 'kpi'], true)) {
+            $year = request()->validate(['year' => ['nullable', 'integer', 'between:1900,9998']])['year'] ?? now('Europe/Moscow')->year;
+            $context = ['year' => (int) $year];
+        }
+
+        return [Box::make('Загрузка книги XLSX', [
+            FlexibleRender::make(view('moonshine.register-import', [
+                ...compact('dataset', 'context', 'sheets', 'sheet'),
+                'pageUrl' => $this->getUrl(),
+            ])),
+        ])];
+    }
+}

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Services\Dashboard\RegisterWorkbook;
 use Database\Factories\MoonshineUserFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -82,20 +81,6 @@ class MoonshineUser extends BaseMoonshineUser
             ->whereIn('section', ['reports', 'attendance', 'ssz'])->count() === 3;
     }
 
-    /** @return list<string> */
-    public function registerInputs(): array
-    {
-        if ($this->isSuperUser()) {
-            return array_keys(RegisterWorkbook::OPTIONS);
-        }
-        if (! $this->canAccessAdmin()) {
-            return [];
-        }
-
-        return DB::table('register_input_grants')->where('division_id', $this->division_id)
-            ->whereIn('dataset', array_keys(RegisterWorkbook::OPTIONS))->pluck('dataset')->all();
-    }
-
     public function canEnterEngineRegister(): bool
     {
         return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('engine_register_entry', true)->exists());
@@ -104,11 +89,6 @@ class MoonshineUser extends BaseMoonshineUser
     public function canEnterFanSchedule(): bool
     {
         return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('fan_schedule_entry', true)->exists());
-    }
-
-    public function canEnterOpim(): bool
-    {
-        return $this->isSuperUser() || ($this->canAccessAdmin() && $this->division()->where('opim_entry', true)->exists());
     }
 
     public function canDownloadOpimWorkbook(): bool

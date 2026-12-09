@@ -64,7 +64,7 @@ onUnmounted(() => observer?.disconnect());
             <div class="oc-board-head"><div><h3 :title="sheet.source">{{ sheet.name }}</h3>
                 <p class="oc-small">{{ rows.length }} из {{ sheet.rows.length }} позиций · {{ analysis.sourcePeriod(index) }} · на {{ dateLabel(sheet.asOf) }}</p>
             </div><button class="oc-link" @click="reset">Сбросить</button></div>
-            <div class="oc-template320"><a v-if="sheet.editUrl" class="oc-button" :href="sheet.editUrl">Заполнить таблицу</a><a class="oc-button" :href="sheet.workbookUrl">Скачать таблицу</a></div>
+            <div class="oc-template320"><a class="oc-button" :href="sheet.workbookUrl">Скачать таблицу</a></div>
             <div class="opim319-period">
                 <div class="oc-tabs" aria-label="Период отчёта">
                     <button v-for="[key,label] in [['month','Месяц'],['quarter','Квартал'],['year','Год'],['custom','Выбрать период ▾']]" :key="key" class="oc-tab" :aria-pressed="mode === key" @click="selectMode(key)">{{ label }}</button>

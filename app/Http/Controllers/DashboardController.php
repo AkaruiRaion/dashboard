@@ -9,7 +9,6 @@ use App\Models\Division;
 use App\Models\EmergencyTask;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
-use App\MoonShine\Pages\OpimRegistersPage;
 use App\Services\Dashboard\AttendanceHistoryQuery;
 use App\Services\Dashboard\AttentionQuery;
 use App\Services\Dashboard\CashFlowQuery;
@@ -38,7 +37,7 @@ use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function overview(Request $request, ReportingCalendar $calendar, PublishedAttendance $attendance, SafetyQuery $safety, SszQuery $ssz, QualityQuery $quality, EmergencyQuery $emergency, EquipmentQuery $equipment, AttentionQuery $attention): Response
+    public function overview(Request $request, ReportingCalendar $calendar, PublishedAttendance $attendance, SafetyQuery $safety, SszQuery $ssz, QualityQuery $quality, EmergencyQuery $emergency, EquipmentQuery $equipment, AttentionQuery $attention, MeetingReportPublications $publications): Response
     {
         $user = $request->user();
         $filters = $this->filters($request, $calendar, includeHistory: true);
@@ -62,6 +61,7 @@ class DashboardController extends Controller
         $safetyDate = $safetyAllowed ? $calendar->latestWorkingDate() : null;
         $safetySummary = $safetyAllowed ? $safety->overview($filters['from'], $filters['to'], $safetyDate) : null;
         $qualitySummary = $qualityAllowed ? $quality->overview($filters['from'], $filters['to']) : null;
+        $meetingDate = $filters['period'] === 'today' ? $filters['today'] : $filters['to'];
 
         $sszPeriod = $sszAllowed ? $ssz->period($filters['from'], $filters['to']) : null;
         if ($safetyAllowed) {
@@ -78,6 +78,10 @@ class DashboardController extends Controller
             'reportStatuses' => $summary['reportStatuses'] ?? [], 'expected' => $summary['expected'] ?? 0,
             'represented' => isset($summary['rows']) ? $summary['rows']->count() : 0,
             'attendanceDetailUrl' => $allowed ? route('dashboard.attendance', $attendancePeriod) : null,
+            'reportsOverview' => $user->canViewReports() ? [
+                ...$publications->coverageSummary($meetingDate),
+                'date' => $meetingDate, 'url' => route('dashboard.reports', ['date' => $meetingDate]),
+            ] : null,
             ...$this->navigation($user),
             'equipment' => $user->canViewSection('equipment') ? $equipment->period(overview: true) : null,
             'opim' => $user->canViewSection('opim') ? app(OpimRegister::class)->overview() : null,
@@ -434,7 +438,6 @@ class DashboardController extends Controller
         return Inertia::render('Opim', [
             ...$this->navigation($user), 'sheets' => $register->sheets()->map(fn (array $sheet): array => [
                 ...$sheet, 'workbookUrl' => route('dashboard.opim.workbook', $sheet['id']),
-                'editUrl' => $user->canEnterOpim() ? app(OpimRegistersPage::class)->getUrl().'?sheet='.$sheet['id'] : null,
             ]),
             'refreshToken' => $this->refreshToken($user, $user->canViewAttendance(), $user->canViewSection('safety')),
         ]);
@@ -499,7 +502,7 @@ class DashboardController extends Controller
             $state[] = DB::table('ssz_rows')->count();
             $state[] = $this->publicationState(['ssz_plan', 'ssz_fact']);
         }
-        $state[] = $user->canViewSection('opim') ? ['opim', $user->canEnterOpim(), DB::table('opim_registers')->orderBy('id')->pluck('revision', 'id')] : null;
+        $state[] = $user->canViewSection('opim') ? ['opim', DB::table('opim_registers')->orderBy('id')->pluck('revision', 'id')] : null;
         $state[] = $user->canViewSection('map') ? ['map', DB::table('register_input_revisions')->where('dataset', 'map')->value('revision')] : null;
         $state[] = $user->canViewSection('equipment');
         $visibleRegisters = array_keys(array_filter(['equipment' => $user->canViewSection('equipment'), 'emergency' => $emergencyAllowed, 'ssz' => $sszAllowed]));

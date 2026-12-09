@@ -76,6 +76,15 @@ class MeetingReportImportTest extends TestCase
         $this->assertDatabaseHas('meeting_report_revisions', ['theses' => 'Уточнённые тезисы', 'full_text' => null]);
 
         $url = route('dashboard.reports', ['date' => '2026-12-03']);
+        $this->get(route('dashboard.overview', ['period' => 'custom', 'from' => '2026-12-02', 'to' => '2026-12-03']))
+            ->assertInertia(fn (Page $page) => $page->where('reportsOverview', [
+                'expected' => 3, 'published' => 2, 'date' => '2026-12-03', 'url' => $url,
+            ])->missing('cards'));
+        $this->get(route('dashboard.overview'))->assertInertia(fn (Page $page) => $page->where('reportsOverview', [
+            'expected' => 3, 'published' => 0, 'date' => '2026-12-04',
+            'url' => route('dashboard.reports', ['date' => '2026-12-04']),
+        ]));
+
         $this->get($url)->assertInertia(fn (Page $page) => $page->where('publishedMeetingDates', ['2026-12-03'])
             ->where('coverage.expected', 3)->where('coverage.published', 2)->where('coverage.rows.1.publisher', 'Администратор')
             ->where('cards.0.theses', null)->where('cards.0.fullText', null)

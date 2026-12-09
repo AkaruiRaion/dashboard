@@ -12,9 +12,7 @@ use App\MoonShine\Pages\EngineRegisterPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
 use App\MoonShine\Pages\FanSchedulePage;
 use App\MoonShine\Pages\MeetingReportImportPage;
-use App\MoonShine\Pages\OpimRegistersPage;
-use App\MoonShine\Pages\QualityPositionsPage;
-use App\MoonShine\Pages\RegisterInputPage;
+use App\MoonShine\Pages\RegisterImportPage;
 use App\MoonShine\Pages\ReportJournalPage;
 use App\MoonShine\Pages\SszImportPage;
 use App\MoonShine\Resources\Division\DivisionResource;
@@ -32,6 +30,7 @@ use MoonShine\Contracts\UI\ComponentContract;
 use MoonShine\Laravel\Layouts\AppLayout;
 use MoonShine\MenuManager\MenuGroup;
 use MoonShine\MenuManager\MenuItem;
+use MoonShine\Support\Enums\Ability;
 use MoonShine\UI\Components\Layout\Header;
 
 final class MoonShineLayout extends AppLayout
@@ -72,16 +71,9 @@ final class MoonShineLayout extends AppLayout
             MenuItem::make(static fn (): string => route('dashboard.overview'), 'Общий обзор')->icon('home'),
             MenuGroup::make('Отчётность', [
                 MenuItem::make(DataEntryPage::class, 'Внесение данных')->icon('pencil-square'),
-                MenuItem::make(ReportJournalPage::class, 'Журнал и контроль заполнения')->icon('clipboard-document-list')
-                    ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
-                MenuItem::make(QualityPositionsPage::class, 'Реестр позиций брака')->icon('table-cells')
-                    ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
-                MenuItem::make(RegisterInputPage::class, 'Ручной ввод по разделам')->icon('table-cells')
-                    ->canSee(static fn (): bool => ! empty(request()->user()?->registerInputs())),
+                $this->formJournals(),
                 MenuItem::make(FanSchedulePage::class, 'График вентиляторов')->icon('calendar-days')
                     ->canSee(static fn (): bool => request()->user()?->canEnterFanSchedule() ?? false),
-                MenuItem::make(OpimRegistersPage::class, 'Справки ОПиМ')->icon('table-cells')
-                    ->canSee(static fn (): bool => request()->user()?->canEnterOpim() ?? false),
                 MenuItem::make(EnterpriseCalendarPage::class, 'Календарь предприятия')->icon('calendar-days')
                     ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             ], 'clipboard-document-list'),
@@ -94,6 +86,12 @@ final class MoonShineLayout extends AppLayout
                     ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
                 MenuItem::make(SszImportPage::class, 'ССЗ')->icon('table-cells')
                     ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
+                ...array_map(
+                    static fn (string $page, string $label): MenuItem => MenuItem::make($page, $label)->icon('table-cells')
+                        ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
+                    array_values(RegisterImportPage::SOURCES),
+                    array_values(RegisterImportPage::LABELS),
+                ),
             ], 'document-arrow-up'),
             MenuGroup::make('Пользователи и подразделения', [
                 MenuItem::make(MoonShineUserResource::class, 'Пользователи')->icon('users'),
@@ -108,6 +106,22 @@ final class MoonShineLayout extends AppLayout
                 MenuItem::make(NomenDivisionResource::class, 'Номенклатурные подразделения'),
             ], 'book-open')->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
         ];
+    }
+
+    private function formJournals(): MenuGroup
+    {
+        $items = [
+            MenuItem::make(ReportJournalPage::class, 'Журнал и контроль заполнения')->icon('clipboard-document-list')
+                ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
+        ];
+
+        foreach (array_column(config('data_entry.forms'), 'resource') as $resourceClass) {
+            $resource = app($resourceClass);
+            $items[] = MenuItem::make(static fn (): string => $resource->getIndexPageUrl(), $resource->getTitle())
+                ->canSee(static fn (): bool => $resource->can(Ability::VIEW_ANY));
+        }
+
+        return MenuGroup::make('Журналы форм', $items, 'folder');
     }
 
     /**

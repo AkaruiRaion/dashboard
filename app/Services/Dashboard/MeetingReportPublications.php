@@ -8,6 +8,7 @@ use App\Models\MoonshineUser;
 use App\Services\DataEntry\ReportingCalendar;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -71,6 +72,18 @@ class MeetingReportPublications
                 'thesesSource' => $this->source($row->theses_id, $row->theses_file, $row->theses_publisher, $row->theses_date),
                 'fullTextSource' => $this->source($row->full_id, $row->full_file, $row->full_publisher, $row->full_date),
             ]]);
+    }
+
+    /** @return array{expected:int,published:int} */
+    public function coverageSummary(string $date): array
+    {
+        $participants = array_keys(config('meeting_reports.participants'));
+        $published = DB::table('meeting_report_revisions')->where('meeting_date', $date)
+            ->whereIn('participant_key', $participants)
+            ->where(fn (Builder $query): Builder => $query->whereNotNull('theses')->orWhereNotNull('full_text'))
+            ->distinct()->count('participant_key');
+
+        return ['expected' => count($participants), 'published' => $published];
     }
 
     /** @return array{revision:int,file:string,publisher:string,publishedAt:string}|null */

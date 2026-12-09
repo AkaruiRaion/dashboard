@@ -1,6 +1,6 @@
 <div class="space-y-4">
-    <a class="btn" href="{{ $pageUrl }}">К реестру</a>
-    <p>Позиция № {{ $position->id }} · редакция {{ $position->version }} · {{ $position->source_file ?? 'Ручной ввод' }}</p>
+    <a class="btn" href="{{ $pageUrl }}">К журналу</a>
+    <p>Позиция № {{ $position->id }} · редакция {{ $position->version }} · {{ $position->source_file ?? (str_starts_with($position->source_key, \App\Services\DataEntry\QualityPositionRegister::MANUAL_SOURCE_PREFIX) ? 'Ручной ввод' : 'Внешний источник') }}</p>
     @if ($errors->any())
         @foreach ($errors->all() as $error)
             <x-moonshine::alert type="error" role="alert">{{ $error }}</x-moonshine::alert>
@@ -18,7 +18,7 @@
                         <textarea class="form-input" name="{{ $key }}" maxlength="5000">{{ old($key, $position->$key) }}</textarea>
                     @else
                         <input class="form-input" type="{{ $field['type'] }}" name="{{ $key }}" value="{{ old($key, $position->$key) }}"
-                            @required($field['required'] && ($key !== 'quantity' || $position->reported_date !== null))
+                            @required($field['required'])
                             @if ($field['type'] === 'number') min="0" max="1000000000" step="1" @endif
                             @if ($field['type'] === 'text') maxlength="255" @endif>
                     @endif
@@ -29,7 +29,7 @@
     </form>
     <details>
         <summary>Удалить позицию</summary>
-        <p>Позиция будет исключена из реестра и показателей. Остальные позиции акта сохранятся.</p>
+        <p>Позиция будет исключена из журнала и показателей. Остальные позиции акта сохранятся.</p>
         <form action="{{ route('moonshine.quality-positions.destroy', $position->id) }}" method="post">
             @csrf
             @method('DELETE')

@@ -42,7 +42,8 @@ class MeetingReportsTest extends TestCase
             'X-Inertia' => 'true', 'X-Inertia-Version' => $openPage->viewData('page')['version'],
             'X-Inertia-Partial-Component' => 'Reports', 'X-Inertia-Partial-Data' => 'cards',
         ])->assertRedirect(route('dashboard.overview'));
-        $this->get('/')->assertInertia(fn (Page $page) => $page->where('reportsUrl', null)->missing('cards')->missing('archiveMeetings'));
+        $this->get('/')->assertInertia(fn (Page $page) => $page->where('reportsUrl', null)->where('reportsOverview', null)
+            ->missing('cards')->missing('archiveMeetings'));
         $state = $this->getJson(route('dashboard.changes'))->assertJsonPath('reports', false)
             ->assertJsonMissingPath('cards')->assertJsonMissingPath('archiveMeetings');
         $this->assertNotSame($token, $state->json('token'));

@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
-use App\MoonShine\Pages\RegisterInputPage;
+use App\MoonShine\Pages\EquipmentImportPage;
 use App\Services\Dashboard\MonthlyRegisterEntry;
 use App\Services\Dashboard\RegisterInput;
 use App\Services\Dashboard\RegisterWorkbook;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -77,12 +77,8 @@ class RegisterInputTest extends TestCase
 
     public function test_monthly_entry_publishes_values_preserves_other_months_and_rejects_stale_submissions(): void
     {
-        $this->withoutVite();
-        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $service = app(MonthlyRegisterEntry::class);
         foreach (['kpi_entry', 'cash_entry'] as $kind) {
-            $page = app(RegisterInputPage::class)->getUrl().'?'.http_build_query(['dataset' => $kind, 'year' => 2026, 'month' => 1]);
-            $this->get($page)->assertOk()->assertSee('Опубликовать месяц');
             $grid = $service->grid($kind, 2026, 1);
             $other = $service->grid($kind, 2026, 2)['cells'];
             $values = collect($grid['cells'])->map(fn ($c) => isset($c['value']) ? (string) $c['value'] : null)->all();
@@ -91,30 +87,36 @@ class RegisterInputTest extends TestCase
             if ($kind === 'cash_entry') {
                 $values[2] ??= '0';
             }
-            $payload = ['year' => 2026, 'month' => 1, 'version' => $grid['version'], 'values' => $values];
-            $this->post(route('moonshine.register.store', $kind), $payload)->assertSessionHasNoErrors();
+            $service->save($kind, 2026, 1, $grid['version'], $values);
             $this->assertEquals(23, $service->grid($kind, 2026, 1)['cells'][$key]['value']);
             $this->assertEquals($other, $service->grid($kind, 2026, 2)['cells']);
-            $this->post(route('moonshine.register.store', $kind), $payload)->assertSessionHasErrors('version');
+            $this->assertThrows(
+                fn () => $service->save($kind, 2026, 1, $grid['version'], $values),
+                fn (ValidationException $error): bool => isset($error->errors()['version']),
+            );
         }
     }
 
-    public function test_manual_input_requires_a_current_assignment_and_preserves_legacy_grants(): void
+    public function test_equipment_import_publishes_a_workbook_and_preserves_a_missing_fact(): void
     {
-        $this->withoutVite();
-        $division = DataEntryAssignment::factory()->create()->division;
-        $admin = MoonshineUser::factory()->create();
-        $moderator = MoonshineUser::factory()->moderator()->create(['division_id' => $division->id]);
-        $legacy = ['division_id' => $division->id, 'dataset' => 'equipment'];
-        DB::table('register_input_grants')->insert($legacy);
-        $this->actingAs($moderator, 'moonshine')->get(app(RegisterInputPage::class)->getUrl())->assertForbidden();
-        $this->actingAs($admin, 'moonshine')->put(route('moonshine.register.assign'), ['division_id' => $division->id, 'datasets' => ['equipment']])->assertSessionHasErrors('datasets.0');
-        $this->actingAs($admin, 'moonshine')->put(route('moonshine.register.assign'), ['division_id' => $division->id, 'datasets' => ['equipment_entry']])->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('register_input_grants', $legacy);
-        $this->actingAs($moderator, 'moonshine')->get(app(RegisterInputPage::class)->getUrl())->assertOk()->assertSee('Сохранить запись');
-        $this->get(app(RegisterInputPage::class)->getUrl().'?dataset=equipment')->assertNotFound();
-        $this->post(route('moonshine.register.store', 'equipment_entry'), ['mode' => 'skip', 'row' => ['year' => '2028', 'month' => '7', 'unit' => '18', 'unit_label' => 'Цех 18', 'park' => '5', 'plan' => '2', 'unplanned' => '0']])->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('equipment_repair_archive', ['year' => 2028, 'month' => 7, 'unit' => '18', 'source' => 'Ручной ввод']);
-        $this->actingAs(MoonshineUser::factory()->viewer()->create(['division_id' => $division->id]), 'moonshine')->post(route('moonshine.register.store', 'equipment_entry'))->assertForbidden();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $workbook = new RegisterWorkbook('equipment');
+        $path = tempnam(storage_path('framework/cache'), 'equipment-test-');
+        try {
+            $workbook->write($path, [
+                array_values(RegisterWorkbook::fields('equipment')),
+                [2028, 7, '18', 'Цех 18', 5, 2, null, 0, '2028-07-12'],
+            ]);
+            $this->post(route('moonshine.register-import.store', 'equipment'), [
+                'mode' => 'skip', 'workbook' => new UploadedFile($path, 'equipment.xlsx', test: true),
+            ])->assertRedirect(app(EquipmentImportPage::class)->getUrl())
+                ->assertSessionHasNoErrors();
+            $this->assertDatabaseHas('equipment_repair_archive', [
+                'year' => 2028, 'month' => 7, 'unit' => '18', 'fact' => null,
+                'snapshot' => '2028-07-12', 'source' => 'equipment.xlsx',
+            ]);
+        } finally {
+            unlink($path);
+        }
     }
 }

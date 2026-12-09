@@ -8,7 +8,6 @@ use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
-use App\MoonShine\Pages\QualityPositionsPage;
 use App\MoonShine\Pages\ReportJournalPage;
 use App\MoonShine\Resources\DataEntry\QualityPositionsResource;
 use App\Services\DataEntry\DataEntryService;
@@ -48,7 +47,7 @@ class QualityEntryTest extends TestCase
         $this->postJson($url, $this->payload([$row], 1))->assertOk();
         $this->postJson($url, $this->payload([[...$row, 'act_number' => 'УТК-57']], 2))->assertOk();
 
-        $this->get($journal)->assertSeeText('Заполнено');
+        $this->get($journal)->assertSeeText('Заполнено')->assertDontSeeText('Опубликованные позиции');
         $this->get($resource->getFormPageUrl($report))
             ->assertSeeText('УТК-55')->assertSeeText('УТК-57')->assertDontSeeText('Опубликовать позиции');
         $this->actingAs($admin, 'moonshine')->get($journal)->assertDontSee(route('moonshine.data-entry.destroy', $report))
@@ -146,11 +145,17 @@ class QualityEntryTest extends TestCase
         [$first, $second] = DB::table('quality_act_records')->where('act_number', 'УТК-55')->orderBy('id')->pluck('id')->all();
         $edit = route('moonshine.quality-positions.update', $first);
         $delete = route('moonshine.quality-positions.destroy', $first);
-        $form = app(QualityPositionsPage::class)->getUrl().'?position='.$first;
+        $resource = app(QualityPositionsResource::class);
+        $journal = $resource->getIndexPageUrl(['number' => 'УТК-55']);
+        $form = $resource->getIndexPageUrl(['position' => $first]);
+        $secondForm = $resource->getIndexPageUrl(['position' => $second]);
         $this->get($form)->assertForbidden();
         $this->putJson($edit)->assertForbidden();
         $this->deleteJson($delete)->assertForbidden();
-        $this->actingAs($admin, 'moonshine')->get($form)->assertSeeText('Опубликовать исправление');
+        $this->actingAs($admin, 'moonshine')->get($journal)
+            ->assertSeeText('Опубликованные позиции')->assertSee($form)->assertSee($secondForm)
+            ->assertDontSeeText('Реестр позиций брака');
+        $this->get($form)->assertSeeText('Опубликовать исправление')->assertSee($edit)->assertSee($delete);
         $this->get(app(ReportJournalPage::class)->entryUrl(['division_id' => $assignment->division_id, 'date' => '2026-12-05']))
             ->assertSeeText('Позиции актов брака')->assertDontSee(route('moonshine.data-entry.destroy', $reportId));
         $this->deleteJson(route('moonshine.data-entry.destroy', $reportId), ['version' => 1])
@@ -171,6 +176,8 @@ class QualityEntryTest extends TestCase
 
         $this->deleteJson($delete, ['version' => 2])->assertOk();
 
+        $this->get($journal)->assertDontSee($form)->assertSee($secondForm);
+        $this->get($form)->assertNotFound();
         $this->getJson(route('dashboard.quality.record', $first))->assertNotFound();
         $this->getJson(route('dashboard.quality.record', $second))->assertOk()->assertJsonPath('quantity', 4);
         $rows = $this->get(route('dashboard.deviations', $period))->assertInertia(fn (Page $page) => $page->has('rows'))->inertiaProps('rows');
@@ -199,6 +206,36 @@ class QualityEntryTest extends TestCase
         $first = DB::table('quality_position_revisions')->where(['record_id' => $id, 'version' => 1])->firstOrFail();
         $this->assertNull($first->author_id);
         $this->assertSame('ПП-2', json_decode($first->snapshot, true, flags: JSON_THROW_ON_ERROR)['part']);
+    }
+
+    public function test_admin_manages_an_imported_position_from_the_journal_without_a_form_assignment(): void
+    {
+        $this->withoutVite()->travelTo(CarbonImmutable::parse('2026-12-05 12:00 Europe/Moscow'));
+        $admin = MoonshineUser::factory()->create();
+        $imported = [
+            'source_key' => 'quality:import:8742', 'reported_date' => '2026-12-05',
+            'act_date' => '2026-12-04', 'act_number' => 'ИМП-8742', 'unit' => '18', 'part' => 'Д-4',
+        ];
+        $id = DB::table('quality_act_records')->insertGetId($imported);
+        $resource = app(QualityPositionsResource::class);
+        $journal = $resource->getIndexPageUrl();
+        $form = $resource->getIndexPageUrl(['position' => $id]);
+        $update = route('moonshine.quality-positions.update', $id);
+        $delete = route('moonshine.quality-positions.destroy', $id);
+        $this->actingAs($admin, 'moonshine');
+
+        $this->get($resource->getIndexPageUrl(['number' => $imported['act_number']]))
+            ->assertSee($form)->assertSeeText('ИМП-8742')->assertSeeText('Внешний источник');
+        $this->get($form)->assertSee($update)->assertSee($delete);
+
+        $this->from($form)->put($update, [...$imported, 'part' => 'Д-5', 'quantity' => '', 'version' => 1])
+            ->assertRedirect($journal)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('quality_act_records', ['id' => $id, 'source_key' => $imported['source_key'], 'version' => 2, 'part' => 'Д-5', 'quantity' => null]);
+        $this->assertDatabaseHas('quality_position_revisions', ['record_id' => $id, 'version' => 1, 'author_id' => null]);
+
+        $this->from($form)->delete($delete, ['version' => 2])->assertRedirect($journal);
+        $this->get($journal)->assertDontSeeText('ИМП-8742');
+        $this->assertDatabaseHas('quality_position_revisions', ['record_id' => $id, 'version' => 3, 'author_id' => $admin->id]);
     }
 
     private function position(int $divisionId): array

@@ -6,8 +6,6 @@ namespace App\MoonShine\Pages;
 
 use App\Models\DataEntryAssignment;
 use App\Models\Division;
-use App\Services\Dashboard\RegisterWorkbook;
-use Illuminate\Support\Facades\DB;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Page;
 use MoonShine\Support\Enums\FormMethod;
@@ -33,7 +31,7 @@ class DivisionFormAssignmentsPage extends Page
     {
         abort_unless(MoonShineAuth::getGuard()->user()?->isSuperUser(), 403);
         $data = request()->validate(['division_id' => ['sometimes', 'required', 'integer', 'exists:divisions,id']]);
-        $divisions = Division::query()->orderBy('name')->get(['id', 'name', 'fan_schedule_entry', 'opim_entry', 'engine_register_entry']);
+        $divisions = Division::query()->orderBy('name')->get(['id', 'name', 'fan_schedule_entry', 'engine_register_entry']);
         $division = $divisions->firstWhere('id', $data['division_id'] ?? $divisions->first()?->id);
         if (! $division) {
             return [Alert::make(type: 'info')->content('Сначала создайте подразделение в разделе «Подразделения → Список подразделений».')];
@@ -78,27 +76,12 @@ class DivisionFormAssignmentsPage extends Page
                     Select::make('Ручное заполнение', 'enabled')->options([0 => 'Не назначено', 1 => 'Разрешено']),
                 ])->fill(['enabled' => (int) $division->engine_register_entry])->submit('Сохранить назначение'),
             ]),
-            Box::make('Ручной ввод по разделам', [
-                FormBuilder::make(route('moonshine.register.assign'))->name('register-input-assignments')->fields([
-                    Hidden::make('_method')->setValue('PUT'),
-                    Hidden::make('division_id')->setValue($division->id),
-                    Select::make('Назначения подразделения', 'datasets')->multiple()->nullable()->options(RegisterWorkbook::OPTIONS),
-                ])->fill(['datasets' => DB::table('register_input_grants')->where('division_id', $division->id)
-                    ->whereIn('dataset', array_keys(RegisterWorkbook::OPTIONS))->pluck('dataset')->all()])->submit('Сохранить назначения ручного ввода'),
-            ]),
             Box::make('График вентиляторов', [
                 FormBuilder::make(route('moonshine.fans.assign'))->name('fan-schedule-assignment')->fields([
                     Hidden::make('_method')->setValue('PUT'),
                     Hidden::make('division_id')->setValue($division->id),
                     Select::make('Месячный план выпуска', 'fan_schedule_entry')->options([0 => 'Не назначен', 1 => 'Разрешить модераторам подразделения']),
                 ])->fill(['fan_schedule_entry' => (int) $division->fan_schedule_entry])->submit('Сохранить назначения графика'),
-            ]),
-            Box::make('Справки ОПиМ', [
-                FormBuilder::make(route('moonshine.opim.assign'))->name('opim-assignment')->fields([
-                    Hidden::make('_method')->setValue('PUT'),
-                    Hidden::make('division_id')->setValue($division->id),
-                    Select::make('Ручное заполнение', 'opim_entry')->options([0 => 'Не назначено', 1 => 'Разрешено']),
-                ])->fill(['opim_entry' => (int) $division->opim_entry])->submit('Сохранить назначения ОПиМ'),
             ]),
         ];
     }

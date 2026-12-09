@@ -8,6 +8,7 @@ use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use App\Services\Dashboard\ServiceKpiWorkbook;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Page;
@@ -71,7 +72,10 @@ class ServiceKpiDashboardTest extends TestCase
             $zip->addFromString('xl/worksheets/sheet1.xml', str_replace('r="C3"', 'r="C3" s="1"', $zip->getFromName('xl/worksheets/sheet1.xml')));
             $zip->close();
             $token = $this->getJson(route('dashboard.changes'))->json('token');
-            $publish();
+            $this->post(route('moonshine.register-import.store', 'kpi'), [
+                'year' => 2027, 'mode' => 'skip',
+                'workbook' => new UploadedFile($path, 'KPI.xlsx', test: true),
+            ])->assertRedirect()->assertSessionHasNoErrors();
             $this->get(route('dashboard.kpi', ['year' => 2027]))->assertInertia(fn (Page $p) => $p
                 ->where('kpi.count', 4)->where('kpi.low', 2)->where('kpi.deviating', 2)->where('kpi.matrix.0.periods.1.file', 'KPI.xlsx')
                 ->where('kpi.matrix.0.periods.1.rows.0.value', 98)->where('kpi.matrix.0.periods.2.rows.0.value', 0)

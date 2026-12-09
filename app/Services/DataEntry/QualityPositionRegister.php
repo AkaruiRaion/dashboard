@@ -13,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class QualityPositionRegister
 {
+    public const string MANUAL_SOURCE_PREFIX = 'quality:manual:';
+
     /** @param list<array> $rows */
     public function snapshot(DataEntryReport $report, array $rows, MoonshineUser $user): array
     {
@@ -39,7 +41,7 @@ class QualityPositionRegister
                 $unit = $units[$position['division_id']] ?? throw ValidationException::withMessages(['rows.positions' => 'Подразделение позиции больше не существует.']);
                 $data = [
                     ...Arr::except($position, ['_row_id', 'division_id']), 'unit' => $unit, 'reported_date' => $date,
-                    'source_key' => 'quality:manual:'.$report->id.':'.$position['_row_id'],
+                    'source_key' => self::MANUAL_SOURCE_PREFIX.$report->id.':'.$position['_row_id'],
                 ];
                 $id = DB::table('quality_act_records')->insertGetId($data);
                 $this->revision($id, 1, $data, $user);
@@ -49,9 +51,10 @@ class QualityPositionRegister
         return ['values' => [], 'rows' => ['positions' => $positions], 'no_events' => []];
     }
 
-    public function fields(): array
+    public function fields(object $position): array
     {
         $fields = config('data_entry.forms.quality_positions.tables.positions.fields');
+        $fields['quantity']['required'] = str_starts_with($position->source_key, self::MANUAL_SOURCE_PREFIX);
 
         return Arr::except($fields, ['division_id']) + ['unit' => ['label' => 'Подразделение', 'type' => 'text', 'required' => true]];
     }
@@ -65,7 +68,7 @@ class QualityPositionRegister
                 throw ValidationException::withMessages(['version' => 'Позиция уже изменена. Откройте актуальную редакцию.']);
             }
             $changes = $input === null ? ['deleted_at' => now()->toDateTimeString()] : $this->validate($record, $input);
-            if ($record->reported_date === null && $version === 1) {
+            if ($version === 1 && ! DB::table('quality_position_revisions')->where('record_id', $id)->where('version', 1)->exists()) {
                 $this->revision($id, 1, (array) $record, null);
             }
             $changes['version'] = $version + 1;
@@ -76,11 +79,10 @@ class QualityPositionRegister
 
     private function validate(object $record, array $input): array
     {
-        $fields = $this->fields();
+        $fields = $this->fields($record);
         $rules = [];
         foreach ($fields as $key => $field) {
-            $required = $field['required'] && ($key !== 'quantity' || $record->reported_date !== null);
-            $rules[$key] = [$required ? 'required' : 'nullable', ...match ($field['type']) {
+            $rules[$key] = [$field['required'] ? 'required' : 'nullable', ...match ($field['type']) {
                 'date' => ['date_format:Y-m-d', 'after_or_equal:1000-01-01', 'before_or_equal:'.($record->reported_date ?? now(ReportingCalendar::ZONE)->toDateString())],
                 'number' => ['integer', 'between:0,1000000000'],
                 'textarea' => ['string', 'max:5000'],

@@ -49,7 +49,13 @@
                     <table class="table">
                         <thead><tr><th>Подразделение</th><th>План</th><th>Факт</th><th>Редакция</th></tr></thead>
                         <tbody>@foreach($rows as $row)
-                            <tr><td><a class="underline" href="{{ url()->query($pageUrl, ['row' => $row->id]) }}">{{ $row->canonical_unit }}</a></td><td>{{ $row->plan ?? '—' }}</td><td>{{ $row->fact ?? '—' }}</td><td>{{ $row->revision }}</td></tr>
+                            @php($editQuery = array_filter(['row' => $row->id, 'run' => $run?->id]))
+                            <tr>
+                                <td><a class="underline" href="{{ url()->query($pageUrl, $editQuery) }}">{{ $row->canonical_unit }}</a></td>
+                                <td><a class="underline" aria-label="Исправить план · {{ $row->canonical_unit }}" href="{{ url()->query($pageUrl, $editQuery + ['field' => 'plan']) }}">{{ $row->plan ?? '—' }}</a></td>
+                                <td><a class="underline" aria-label="Исправить факт · {{ $row->canonical_unit }}" href="{{ url()->query($pageUrl, $editQuery + ['field' => 'fact']) }}">{{ $row->fact ?? '—' }}</a></td>
+                                <td>{{ $row->revision }}</td>
+                            </tr>
                         @endforeach</tbody>
                     </table>
                 </div>

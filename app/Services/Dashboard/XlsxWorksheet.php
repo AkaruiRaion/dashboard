@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Dashboard;
 
+use Closure;
 use DOMDocument;
 use DOMElement;
 use DOMXPath;
@@ -31,6 +32,11 @@ abstract class XlsxWorksheet
         return static::LAST_COLUMN;
     }
 
+    protected function columnLayout(): string
+    {
+        return static::COLUMNS;
+    }
+
     protected const DATE_COLUMNS = [];
 
     protected const bool PRESERVE_ROW_NUMBERS = false;
@@ -50,111 +56,152 @@ abstract class XlsxWorksheet
     /** @return array<int,array<int,string|null>> */
     public function read(string $path, array $skipDataHeaders = []): array
     {
+        [, , $rows] = $this->readWorkbook($path, $skipDataHeaders);
+
+        return $rows;
+    }
+
+    /** @return array{string, DOMXPath, array<int, array<int, string|null>>} */
+    protected function readWorkbook(string $path, array $skipDataHeaders = [], ?Closure $matchesSheet = null): array
+    {
         $zip = $this->openArchive($path);
         try {
             $workbook = $this->xml($zip, 'xl/workbook.xml');
             $use1904 = in_array($workbook->evaluate('string(//s:workbookPr/@date1904)'), ['1', 'true'], true);
-            $sheet = $workbook->query('//s:sheet[@name="'.$this->sheetName().'"]')->item(0);
-            if (! $sheet instanceof DOMElement) {
-                $this->invalid('В книге отсутствует лист «'.$this->sheetName().'».');
-            }
-            $id = $sheet->getAttributeNS(self::REL, 'id');
-            $target = null;
-            foreach ($this->xml($zip, 'xl/_rels/workbook.xml.rels')->query('//*[local-name()="Relationship"]') as $rel) {
-                if ($rel->getAttribute('Id') === $id && $rel->getAttribute('Type') === self::REL.'/worksheet' && ! $rel->hasAttribute('TargetMode')) {
-                    $target = $rel->getAttribute('Target');
-                }
-            }
-            if (! $target || str_contains($target, '..')) {
-                $this->invalid('Некорректная ссылка на лист.');
-            }
-            $strings = $this->sharedStrings($zip);
-            $xml = $this->xml($zip, str_starts_with($target, '/') ? ltrim($target, '/') : 'xl/'.$target);
-            $percentStyles = static::READ_PERCENT_STYLES ? $this->percentStyles($zip) : [];
-            $rows = [];
-            $number = 0;
-            $skipColumns = [];
-            $cellAddress = '/^([A-'.$this->lastColumn().'])[1-9]\d*$/D';
-            foreach ($xml->query('//s:sheetData/s:row') as $row) {
-                $number = $row->hasAttribute('r') ? (int) $row->getAttribute('r') : $number + 1;
-                $cells = [];
-                foreach ($xml->query('s:c', $row) as $cell) {
-                    $ref = $cell->getAttribute('r');
-                    if ($number > 1 && $skipColumns && preg_match('/^([A-P])[1-9]\d*$/D', $ref, $address) && isset($skipColumns[ord($address[1]) - 65])) {
-                        continue;
-                    }
-                    $type = $cell->getAttribute('t');
-                    $raw = $xml->query('s:v', $cell)->item(0)?->textContent;
-                    $value = match ($type) {
-                        'inlineStr' => $this->strings($xml, $cell),
-                        's' => $strings[$raw] ?? $this->invalidSheet("Некорректная строка в ячейке $ref."),
-                        'b', 'e' => $this->invalidSheet("Исправьте значение в ячейке $ref."),
-                        default => $raw,
-                    };
-                    if ($value === null && ! $xml->query('s:f', $cell)->length) {
-                        continue;
-                    }
-                    if (! preg_match($cellAddress, $ref, $match)) {
-                        $this->invalidSheet("Лишний столбец или неверный адрес ячейки $ref.");
-                    }
-                    $index = ord($match[1]) - 65;
-                    if (array_key_exists($index, $cells)) {
-                        $this->invalidSheet("Повторяется ячейка $ref.");
-                    }
-                    if (in_array($index, $this->dateColumns(), true) && in_array($type, ['', 'n'], true) && is_numeric($value)) {
-                        $serial = (float) $value;
-                        if ($serial < 0 || $serial > 2958465 || floor($serial) !== $serial || (! $use1904 && $serial === 60.0)) {
-                            $this->invalidSheet("Некорректная дата в ячейке $ref.");
-                        }
-                        $epoch = $use1904 ? '1904-01-01' : ($serial < 60 ? '1899-12-31' : '1899-12-30');
-                        $value = (new \DateTimeImmutable($epoch))->modify('+'.(int) $serial.' days')->format('Y-m-d');
-                    }
-                    if (static::PRESERVE_ROW_NUMBERS && substr($ref, 1) !== (string) $number) {
-                        $this->invalidSheet("Адрес ячейки $ref расходится с номером строки.");
-                    }
-                    if ($xml->query('s:f', $cell)->length) {
-                        if (static::REJECT_FORMULAS) {
-                            $this->invalidSheet("Замените формулу в ячейке $ref на значение.");
-                        }
-                        if (static::READ_CACHED_FORMULAS && (! in_array($type, ['', 'n'], true) || ! is_numeric($raw))) {
-                            $this->invalidSheet("Пересчитайте формулу в ячейке $ref и сохраните книгу.");
-                        }
-                        if (! static::READ_CACHED_FORMULAS) {
-                            $value = '=формула';
-                        }
-                    }
-                    if (isset($percentStyles[(int) $cell->getAttribute('s')]) && in_array($type, ['', 'n'], true) && is_numeric($value)) {
-                        $percentage = (float) $value * 100;
-                        if (! is_finite($percentage)) {
-                            $this->invalidSheet("Некорректное процентное значение в ячейке $ref.");
-                        }
-                        $value = json_encode($percentage, JSON_THROW_ON_ERROR);
-                    }
-                    $cells[$index] = $value;
-                }
-                if ($number === 1 && $skipDataHeaders) {
-                    foreach ($cells as $column => $label) {
-                        if ($column >= 2 && in_array(mb_strtolower(trim((string) $label)), $skipDataHeaders, true)) {
-                            $skipColumns[$column] = true;
-                        }
-                    }
-                }
-                if ($cells !== []) {
-                    if (static::PRESERVE_ROW_NUMBERS) {
-                        if ($number < 1 || $number > 1048576 || isset($rows[$number])) {
-                            $this->invalidSheet("Некорректный номер строки $number.");
-                        }
-                        $rows[$number] = $cells;
-                    } else {
-                        $rows[] = $cells;
-                    }
+            $targets = [];
+            foreach ($this->xml($zip, 'xl/_rels/workbook.xml.rels')->query('//*[local-name()="Relationship"]') as $relationship) {
+                if ($relationship->getAttribute('Type') === self::REL.'/worksheet' && ! $relationship->hasAttribute('TargetMode')) {
+                    $targets[$relationship->getAttribute('Id')] = $relationship->getAttribute('Target');
                 }
             }
 
-            return $rows;
+            $strings = $this->sharedStrings($zip);
+            $selected = null;
+            $sheetNames = [];
+            foreach ($workbook->query('/s:workbook/s:sheets/s:sheet') as $sheet) {
+                $name = $sheet->getAttribute('name');
+                if ($matchesSheet === null && $name !== $this->sheetName()) {
+                    continue;
+                }
+
+                $target = $targets[$sheet->getAttributeNS(self::REL, 'id')] ?? null;
+                if (! $target || str_contains($target, '..')) {
+                    $this->invalidSheet($name, 'Некорректная ссылка на лист.');
+                }
+                $xml = $this->xml($zip, str_starts_with($target, '/') ? ltrim($target, '/') : 'xl/'.$target);
+                $sheetNames[] = '«'.$name.'»';
+                if ($matchesSheet !== null && ! $matchesSheet($name, $xml, $strings)) {
+                    continue;
+                }
+                if ($selected !== null) {
+                    $this->invalidSheet($name, 'Заголовки шаблона найдены также на листе «'.$selected[0].'». Оставьте один лист для загрузки.');
+                }
+                $selected = [$name, $xml];
+                if ($matchesSheet === null) {
+                    break;
+                }
+            }
+            if ($selected === null) {
+                if ($matchesSheet === null) {
+                    $this->invalid('В книге отсутствует лист «'.$this->sheetName().'».');
+                }
+                $this->invalid($sheetNames === []
+                    ? 'В книге нет листов.'
+                    : 'Листы '.implode(', ', $sheetNames).'. Не найдена шапка с заголовками шаблона.');
+            }
+
+            [$name, $xml] = $selected;
+            $percentStyles = static::READ_PERCENT_STYLES ? $this->percentStyles($zip) : [];
+
+            return [$name, $xml, $this->readRows($xml, $name, $strings, $use1904, $percentStyles, $skipDataHeaders)];
         } finally {
             $zip->close();
         }
+    }
+
+    private function readRows(DOMXPath $xml, string $name, array $strings, bool $use1904, array $percentStyles, array $skipDataHeaders): array
+    {
+        $rows = [];
+        $number = 0;
+        $skipColumns = [];
+        $cellAddress = '/^([A-'.$this->lastColumn().'])[1-9]\d*$/D';
+        foreach ($xml->query('//s:sheetData/s:row') as $row) {
+            $number = $row->hasAttribute('r') ? (int) $row->getAttribute('r') : $number + 1;
+            $cells = [];
+            foreach ($xml->query('s:c', $row) as $cell) {
+                $ref = $cell->getAttribute('r');
+                if ($number > 1 && $skipColumns && preg_match('/^([A-P])[1-9]\d*$/D', $ref, $address) && isset($skipColumns[ord($address[1]) - 65])) {
+                    continue;
+                }
+                $type = $cell->getAttribute('t');
+                $raw = $xml->query('s:v', $cell)->item(0)?->textContent;
+                $value = match ($type) {
+                    'inlineStr' => $this->strings($xml, $cell),
+                    's' => $strings[$raw] ?? $this->invalidSheet($name, "Некорректная строка в ячейке $ref."),
+                    'b', 'e' => $this->invalidSheet($name, "Исправьте значение в ячейке $ref."),
+                    default => $raw,
+                };
+                if ($value === null && ! $xml->query('s:f', $cell)->length) {
+                    continue;
+                }
+                if (! preg_match($cellAddress, $ref, $match)) {
+                    $this->invalidSheet($name, "Лишний столбец или неверный адрес ячейки $ref.");
+                }
+                $index = ord($match[1]) - 65;
+                if (array_key_exists($index, $cells)) {
+                    $this->invalidSheet($name, "Повторяется ячейка $ref.");
+                }
+                if (in_array($index, $this->dateColumns(), true) && in_array($type, ['', 'n'], true) && is_numeric($value)) {
+                    $serial = (float) $value;
+                    if ($serial < 0 || $serial > 2958465 || floor($serial) !== $serial || (! $use1904 && $serial === 60.0)) {
+                        $this->invalidSheet($name, "Некорректная дата в ячейке $ref.");
+                    }
+                    $epoch = $use1904 ? '1904-01-01' : ($serial < 60 ? '1899-12-31' : '1899-12-30');
+                    $value = (new \DateTimeImmutable($epoch))->modify('+'.(int) $serial.' days')->format('Y-m-d');
+                }
+                if (static::PRESERVE_ROW_NUMBERS && substr($ref, 1) !== (string) $number) {
+                    $this->invalidSheet($name, "Адрес ячейки $ref расходится с номером строки.");
+                }
+                if ($xml->query('s:f', $cell)->length) {
+                    if (static::REJECT_FORMULAS) {
+                        $this->invalidSheet($name, "Замените формулу в ячейке $ref на значение.");
+                    }
+                    if (static::READ_CACHED_FORMULAS && (! in_array($type, ['', 'n'], true) || ! is_numeric($raw))) {
+                        $this->invalidSheet($name, "Пересчитайте формулу в ячейке $ref и сохраните книгу.");
+                    }
+                    if (! static::READ_CACHED_FORMULAS) {
+                        $value = '=формула';
+                    }
+                }
+                if (isset($percentStyles[(int) $cell->getAttribute('s')]) && in_array($type, ['', 'n'], true) && is_numeric($value)) {
+                    $percentage = (float) $value * 100;
+                    if (! is_finite($percentage)) {
+                        $this->invalidSheet($name, "Некорректное процентное значение в ячейке $ref.");
+                    }
+                    $value = json_encode($percentage, JSON_THROW_ON_ERROR);
+                }
+                $cells[$index] = $value;
+            }
+            if ($number === 1 && $skipDataHeaders) {
+                foreach ($cells as $column => $label) {
+                    if ($column >= 2 && in_array(mb_strtolower(trim((string) $label)), $skipDataHeaders, true)) {
+                        $skipColumns[$column] = true;
+                    }
+                }
+            }
+            if ($cells !== []) {
+                if (static::PRESERVE_ROW_NUMBERS) {
+                    if ($number < 1 || $number > 1048576 || isset($rows[$number])) {
+                        $this->invalidSheet($name, "Некорректный номер строки $number.");
+                    }
+                    $rows[$number] = $cells;
+                } else {
+                    $rows[] = $cells;
+                }
+            }
+        }
+
+        return $rows;
     }
 
     protected function openArchive(string $path): ZipArchive
@@ -243,7 +290,7 @@ abstract class XlsxWorksheet
         $zip->addFromString('_rels/.rels', '<Relationships xmlns="'.$package.'"><Relationship Id="rId1" Type="'.self::REL.'/officeDocument" Target="xl/workbook.xml"/></Relationships>');
         $zip->addFromString('xl/workbook.xml', '<workbook xmlns="'.self::XML.'" xmlns:r="'.self::REL.'"><sheets><sheet name="'.htmlspecialchars($this->sheetName(), ENT_XML1, 'UTF-8').'" sheetId="1" r:id="rId1"/></sheets></workbook>');
         $zip->addFromString('xl/_rels/workbook.xml.rels', '<Relationships xmlns="'.$package.'"><Relationship Id="rId1" Type="'.self::REL.'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
-        $xml = '<worksheet xmlns="'.self::XML.'"><cols>'.static::COLUMNS.'</cols><sheetData>';
+        $xml = '<worksheet xmlns="'.self::XML.'"><cols>'.$this->columnLayout().'</cols><sheetData>';
         foreach ($rows as $i => $row) {
             $number = $i + 1;
             $xml .= '<row r="'.$number.'">';
@@ -267,7 +314,7 @@ abstract class XlsxWorksheet
         }
     }
 
-    private function invalidSheet(string $message): never
+    protected function invalidSheet(string $name, string $message): never
     {
         $this->invalid('Лист «'.$this->sheetName().'». '.$message);
     }

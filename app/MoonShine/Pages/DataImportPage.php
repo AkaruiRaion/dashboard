@@ -32,6 +32,12 @@ class DataImportPage extends Page
                 ->icon('document-text')->canSee(fn (): bool => $user->isSuperUser()),
             ActionButton::make('ССЗ', app(SszImportPage::class)->getUrl())
                 ->icon('table-cells')->canSee(fn (): bool => $user->isSuperUser()),
+            ...array_map(
+                fn (string $page, string $label): ActionButton => ActionButton::make($label, app($page)->getUrl())
+                    ->icon('table-cells')->canSee(fn (): bool => $user->isSuperUser()),
+                array_values(RegisterImportPage::SOURCES),
+                array_values(RegisterImportPage::LABELS),
+            ),
         ])];
     }
 }

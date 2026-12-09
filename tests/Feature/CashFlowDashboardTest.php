@@ -10,6 +10,7 @@ use App\Services\Dashboard\CashFlowImport;
 use App\Services\Dashboard\CashFlowWorkbook;
 use Database\Seeders\CashFlowArchiveSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Page;
@@ -76,7 +77,12 @@ class CashFlowDashboardTest extends TestCase
                 $workbook->write($path, $input);
                 $cash->apply(2027, $workbook->read($path), $skipExisting);
             };
-            $publish($rows);
+            $workbook->write($path, $rows);
+            $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')
+                ->post(route('moonshine.register-import.store', 'cash-flow'), [
+                    'year' => 2027, 'mode' => 'replace',
+                    'workbook' => new UploadedFile($path, 'cash-flow.xlsx', test: true),
+                ])->assertRedirect()->assertSessionHasNoErrors();
             $record = DB::table('cash_flow_statements')->where('year', 2027)->first();
             $periods = json_decode($record->periods, true);
             $this->assertSame('2027-02-01', $periods[1]['date']);

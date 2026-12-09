@@ -12,11 +12,11 @@ use App\Http\Controllers\FanScheduleController;
 use App\Http\Controllers\MeetingReportImportController;
 use App\Http\Controllers\OpimController;
 use App\Http\Controllers\QualityPositionController;
-use App\Http\Controllers\RegisterInputController;
+use App\Http\Controllers\RegisterImportController;
 use App\Http\Controllers\SszImportController;
 use App\Http\Middleware\EnsureAdminAccess;
 use App\Models\MoonshineUser;
-use App\Services\Dashboard\RegisterWorkbook;
+use App\MoonShine\Pages\RegisterImportPage;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Route;
 use Inertia\Middleware;
@@ -54,9 +54,10 @@ Route::middleware([Authenticate::class, 'cache.headers:private;no_store', Middle
 
 Route::moonshine(static function (Router $router): void {
     $router->middleware([Authenticate::class, EnsureAdminAccess::class])->group(function (Router $router): void {
-        $router->put('register-input/assignments', [RegisterInputController::class, 'assign'])->name('register.assign');
-        $router->post('register-input/{dataset}', [RegisterInputController::class, 'store'])
-            ->whereIn('dataset', array_keys(RegisterWorkbook::OPTIONS))->name('register.store');
+        $router->get('register-import/{dataset}/template', [RegisterImportController::class, 'download'])
+            ->whereIn('dataset', array_keys(RegisterImportPage::SOURCES))->name('register-import.template');
+        $router->post('register-import/{dataset}', [RegisterImportController::class, 'store'])
+            ->whereIn('dataset', array_keys(RegisterImportPage::SOURCES))->name('register-import.store');
         $router->get('meeting-reports/template', [MeetingReportImportController::class, 'download'])->name('meeting-reports.template');
         $router->post('meeting-reports', [MeetingReportImportController::class, 'store'])->name('meeting-reports.store');
         $router->get('ssz-import/template', [SszImportController::class, 'download'])->name('ssz-import.template');
@@ -70,8 +71,6 @@ Route::moonshine(static function (Router $router): void {
         $router->get('engine-register/template', [EngineRegisterImportController::class, 'download'])->name('map.template');
         $router->post('engine-register/import/preview', [EngineRegisterImportController::class, 'preview'])->name('map.import.preview');
         $router->post('engine-register/import/publish', [EngineRegisterImportController::class, 'publish'])->name('map.import.publish');
-        $router->post('opim/{sheet}/position', [OpimController::class, 'save'])->whereNumber('sheet')->name('opim.save');
-        $router->put('opim/assignment', [OpimController::class, 'assign'])->name('opim.assign');
         $router->post('fans/rows', [FanScheduleController::class, 'save'])->name('fans.save');
         $router->put('fans/assignment', [FanScheduleController::class, 'assign'])->name('fans.assign');
     });

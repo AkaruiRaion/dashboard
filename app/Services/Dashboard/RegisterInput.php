@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Dashboard;
 
 use App\Models\EmergencyTask;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -15,7 +16,7 @@ class RegisterInput
 {
     public function __construct(private EngineRegister $engines) {}
 
-    public function import(string $dataset, array $rows, bool $replace, string $source): array
+    public function import(string $dataset, array $rows, bool $replace, string $source, ?string $sheet = null): array
     {
         if ($dataset === 'map') {
             return $this->engines->import($rows, $replace, $source);
@@ -25,17 +26,28 @@ class RegisterInput
         }
 
         $fields = RegisterWorkbook::fields($dataset);
+        $location = $dataset === 'equipment' ? 'Лист «'.($sheet ?? RegisterWorkbook::NAMES['equipment']).'». ' : '';
         $header = $rows[1] ?? null;
         unset($rows[1]);
         if ($header !== array_values($fields) || ! $rows) {
-            throw ValidationException::withMessages(['workbook' => 'Заполните хотя бы одну строку и сохраните заголовки шаблона.']);
+            throw ValidationException::withMessages(['workbook' => $location.'Заполните хотя бы одну строку и сохраните заголовки шаблона.']);
         }
 
-        return DB::transaction(function () use ($dataset, $rows, $replace, $source, $fields): array {
+        return DB::transaction(function () use ($dataset, $rows, $replace, $source, $fields, $location): array {
             $revision = DB::table('register_input_revisions')->where('dataset', $dataset);
-            (clone $revision)->lockForUpdate()->firstOrFail();
+            if ($dataset === 'equipment' && DB::getDriverName() === 'sqlite') {
+                $revision->increment('revision', 0);
+            }
+            $nextRevision = (clone $revision)->lockForUpdate()->firstOrFail()->revision + 1;
             $counts = ['added' => 0, 'skipped' => 0, 'replaced' => 0];
             $rules = $this->rules($dataset);
+            $messages = $dataset === 'equipment' ? [
+                'required' => 'Заполните поле «:attribute».',
+                'integer' => 'Поле «:attribute» должно содержать целое число.',
+                'between' => 'Поле «:attribute» должно быть в диапазоне от :min до :max.',
+                'date_format' => 'Поле «:attribute» должно содержать дату в формате ГГГГ-ММ-ДД.',
+            ] : [];
+            $seen = [];
             foreach ($rows as $line => $cells) {
                 try {
                     if (array_diff(array_keys($cells), range(0, count($fields) - 1))) {
@@ -49,11 +61,13 @@ class RegisterInput
                     if ($dataset === 'emergency') {
                         $data['positions'] = EmergencyTask::parsePositions($data['positions_text'] ?? '');
                     }
-                    $row = Validator::make($data, $rules, [], $fields)->validate();
-                    $status = $this->store($dataset, $row, $replace, $source, $line);
+                    $row = Validator::make($data, $rules, $messages, $fields)->validate();
+                    $status = $dataset === 'equipment'
+                        ? $this->storeEquipment($row, $replace, $source, $line, $nextRevision, $seen)
+                        : $this->storeEmergency($row, $replace);
                     $counts[$status]++;
                 } catch (ValidationException $e) {
-                    throw ValidationException::withMessages(['workbook' => 'Строка '.$line.'. '.collect($e->errors())->flatten()->first()]);
+                    throw ValidationException::withMessages(['workbook' => $location.'Строка '.$line.'. '.collect($e->errors())->flatten()->first()]);
                 }
             }
             if ($counts['added'] || $counts['replaced']) {
@@ -82,44 +96,80 @@ class RegisterInput
         };
     }
 
-    private function store(string $dataset, array $row, bool $replace, string $source, int $line): string
+    private function storeEquipment(array $row, bool $replace, string $source, int $line, int $revision, array &$seen): string
     {
-        [$table,$keys] = match ($dataset) {
-            'emergency' => ['emergency_tasks', ['number', 'issue_date']],
-            'equipment' => ['equipment_repair_archive', ['year', 'month', 'unit']],
-        };
-        $key = Arr::only($row, $keys);
-        $query = DB::table($table)->where($key);
+        if ($row['snapshot'] !== null && substr($row['snapshot'], 0, 7) !== sprintf('%04d-%02d', $row['year'], $row['month'])) {
+            throw ValidationException::withMessages(['snapshot' => 'Дата среза должна относиться к указанному месяцу.']);
+        }
+
+        $key = Arr::only($row, ['year', 'month', 'unit']);
+        $query = DB::table('equipment_repair_archive')->where($key);
+        $existing = (clone $query)->lockForUpdate()->first();
+        $sourceKey = $existing->source_key ?? 'input:'.hash('sha256', json_encode($key, JSON_THROW_ON_ERROR));
+        if (isset($seen[$sourceKey])) {
+            throw ValidationException::withMessages(['unit' => "Повторяется сочетание года, месяца и кода цеха из строки {$seen[$sourceKey]}."]);
+        }
+        $seen[$sourceKey] = $line;
+        if ($existing && ! $replace) {
+            return 'skipped';
+        }
+
+        $row['snapshot'] ??= $existing->snapshot ?? null;
+        $metrics = ['park', 'plan', 'fact', 'unplanned'];
+        foreach ($metrics as $metric) {
+            $row[$metric] = $row[$metric] === null ? null : (int) $row[$metric];
+        }
+        if ($existing) {
+            $previous = (array) $existing;
+            $previousMetrics = array_map(fn (int|string|null $value): ?int => $value === null ? null : (int) $value, Arr::only($previous, $metrics));
+            if ($row['snapshot'] === $existing->snapshot && Arr::only($row, $metrics) === $previousMetrics) {
+                return 'skipped';
+            }
+            DB::table('equipment_repair_versions')->insert([
+                'source_key' => $sourceKey,
+                'revision' => $revision,
+                'previous' => json_encode($previous, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                'recorded_at' => now(),
+            ]);
+        }
+
+        $row += ['source_key' => $sourceKey, 'source_year' => $row['year'], 'source_row' => $line, 'source' => $source];
+
+        return $this->persist($query, $row, $existing !== null);
+    }
+
+    private function storeEmergency(array $row, bool $replace): string
+    {
+        $query = DB::table('emergency_tasks')->where(Arr::only($row, ['number', 'issue_date']));
         $existing = (clone $query)->lockForUpdate()->first();
         if ($existing && ! $replace) {
             return 'skipped';
         }
-        if ($dataset === 'equipment') {
-            if ($row['snapshot'] && substr($row['snapshot'], 0, 7) !== sprintf('%04d-%02d', $row['year'], $row['month'])) {
-                throw ValidationException::withMessages(['snapshot' => 'Дата среза должна относиться к указанному месяцу.']);
-            }
-            $row += ['source_key' => $existing->source_key ?? 'input:'.hash('sha256', json_encode($key, JSON_THROW_ON_ERROR)),
-                'source_year' => $row['year'], 'source_row' => $line, 'source' => $source];
-        } else {
-            unset($row['positions_text']);
-            $positions = $row['positions'];
-            if ($existing && json_decode($existing->positions ?? '[]', true) != $positions
-                && DB::table('entry_emergency_updates')->where('task_id', $existing->id)->whereNotNull('position_number')->exists()) {
-                throw ValidationException::withMessages(['positions' => 'К позициям задания привязаны ранее сохранённые сообщения. Состав позиций изменить нельзя.']);
-            }
-            $row['positions'] = json_encode($positions, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-            $row['preliminary'] ??= false;
-            $row['updated_at'] = now();
-            if (! $existing) {
-                $row['created_at'] = $row['updated_at'];
-            }
+
+        unset($row['positions_text']);
+        $positions = $row['positions'];
+        if ($existing && json_decode($existing->positions ?? '[]', true) != $positions
+            && DB::table('entry_emergency_updates')->where('task_id', $existing->id)->whereNotNull('position_number')->exists()) {
+            throw ValidationException::withMessages(['positions' => 'К позициям задания привязаны ранее сохранённые сообщения. Состав позиций изменить нельзя.']);
         }
+        $row['positions'] = json_encode($positions, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $row['preliminary'] ??= false;
+        $row['updated_at'] = now();
+        if (! $existing) {
+            $row['created_at'] = $row['updated_at'];
+        }
+
+        return $this->persist($query, $row, $existing !== null);
+    }
+
+    private function persist(Builder $query, array $row, bool $existing): string
+    {
         if ($existing) {
             $query->update($row);
 
             return 'replaced';
         }
-        DB::table($table)->insert($row);
+        $query->insert($row);
 
         return 'added';
     }

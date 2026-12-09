@@ -12,10 +12,10 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps({ attendanceUrl: String, safetyUrl: String, safetyDate: String, safety: Object, sszUrl: String, sszDate: String, ssz: Object,
     qualityUrl: String, qualityDate: String, qualityCount: Number, emergencyUrl: String, emergencyDate: String, emergency: Object,
     totals: Object, attendanceDetailUrl: String, reportDate: String, expected: Number, represented: Number, qualityDays: Array,
-    period: String, from: String, to: String });
+    period: String, from: String, to: String, reportsOverview: Object });
 const dialog = ref(null);
 watch(() => props.safety, () => dialog.value?.close());
-const available = computed(() => props.attendanceUrl || props.safetyUrl || props.sszUrl || props.qualityUrl || props.emergencyUrl);
+const available = computed(() => props.attendanceUrl || props.safetyUrl || props.sszUrl || props.qualityUrl || props.emergencyUrl || props.reportsOverview);
 const dayUrl = (url, date) => date ? url + '?period=custom&from=' + date + '&to=' + date : url;
 const periodUrl = url => {
     if (!url) return url;
@@ -92,9 +92,13 @@ const history = computed(() => {
                 </template>
                 <template #footer><span>{{ periodLabel }}</span></template>
             </OverviewCard>
-            <OverviewCard number="06" title="Доклады" category="reports">
-                <AttendanceRing caption="Отчитались"/>
-                <div class="overview-ring-details"><div class="overview-unavailable">Раздел пока недоступен</div></div>
+            <OverviewCard v-if="reportsOverview" number="06" title="Доклады" category="reports" :href="reportsOverview.url">
+                <AttendanceRing :plan="reportsOverview.expected" :actual="reportsOverview.published" caption="Опубликовано"/>
+                <div class="overview-ring-details">
+                    <b v-if="reportsOverview.published">Докладчиков с публикациями: {{ count(reportsOverview.published) }} из {{ count(reportsOverview.expected) }}</b>
+                    <div v-else class="overview-empty">За эту дату доклады не опубликованы</div>
+                </div>
+                <template #footer><span>Дата совещания · {{ dateLabel(reportsOverview.date) }}</span></template>
             </OverviewCard>
         </div>
         <div class="attendance overview-safety"><SafetyEventDialog ref="dialog"/></div>

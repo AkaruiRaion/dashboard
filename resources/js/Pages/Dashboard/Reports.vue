@@ -74,22 +74,6 @@ const sourceLabel = source => [source.file, source.sheet, source.row == null ? n
                     as="button" type="button">Все докладчики</Link>
             </form>
             <p v-for="error in errors" :key="error" role="alert">{{ error }}</p>
-            <details class="v36-collapse">
-                <summary>Опубликовано докладов {{ coverage.published }} из {{ coverage.expected }}</summary>
-                <div class="v31-table">
-                    <table aria-label="Публикация докладов">
-                        <thead><tr><th scope="col">Подразделение / докладчик</th><th scope="col">Статус</th><th scope="col">Обновление (МСК)</th><th scope="col">Опубликовал</th></tr></thead>
-                        <tbody>
-                            <tr v-for="row in coverage.rows" :key="row.id">
-                                <th scope="row">{{ row.division }}<small v-if="row.role">{{ row.role }}</small></th>
-                                <td>{{ row.published ? 'Опубликован' : 'Текст не добавлен' }}</td>
-                                <td>{{ row.publishedAt ?? '—' }}</td>
-                                <td>{{ row.publisher ?? '—' }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </details>
             <p v-if="!sszDate" class="reports-notice">Предыдущие отчётные сутки не определены по календарю предприятия.</p>
             <p v-if="!cards.length" class="empty-selection">Нет карточек по выбранным фильтрам.</p>
 
@@ -143,12 +127,6 @@ const sourceLabel = source => [source.file, source.sheet, source.row == null ? n
                             <h4>Ключевое дополнительно</h4>
                             <p v-if="card.theses" class="report-text">{{ card.theses }}</p>
                             <p v-else class="report-muted">{{ card.fullText ? 'Тезисы не добавлены' : 'Текст не добавлен' }}</p>
-                            <small v-if="card.thesesSource">
-                                Тезисы · {{ card.thesesSource.file }} · редакция {{ card.thesesSource.revision }}
-                            </small>
-                            <small v-if="card.fullTextSource">
-                                Подробный доклад · {{ card.fullTextSource.file }} · редакция {{ card.fullTextSource.revision }}
-                            </small>
                         </section>
                     </div>
                     <details class="report-full">

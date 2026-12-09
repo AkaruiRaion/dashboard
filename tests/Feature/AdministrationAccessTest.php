@@ -7,11 +7,13 @@ use App\Models\Division;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DashboardAccessPage;
 use App\MoonShine\Pages\DataEntryPage;
+use App\MoonShine\Pages\DataImportPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
-use App\MoonShine\Pages\MeetingReportImportPage;
-use App\MoonShine\Pages\OpimRegistersPage;
-use App\MoonShine\Pages\RegisterInputPage;
+use App\MoonShine\Pages\RegisterImportPage;
+use App\MoonShine\Pages\ReportJournalPage;
+use App\MoonShine\Resources\DataEntry\AttendanceResource;
+use App\MoonShine\Resources\DataEntry\QualityPositionsResource;
 use App\MoonShine\Resources\Division\DivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
@@ -66,22 +68,64 @@ class AdministrationAccessTest extends TestCase
         $this->assertDatabaseCount('data_entry_reports', 0);
     }
 
-    public function test_report_upload_is_the_only_excel_import_in_the_admin_menu(): void
+    public function test_register_import_pages_are_listed_and_reserved_for_admins(): void
     {
         $this->withoutVite();
+        $division = DataEntryAssignment::factory()->create()->division;
+        DB::table('divisions')->where('id', $division->id)->update([
+            'opim_import' => true, 'cash_flow_import' => true, 'service_kpi_import' => true,
+        ]);
+        DB::table('register_input_grants')->insert(['division_id' => $division->id, 'dataset' => 'equipment_entry']);
         $admin = MoonshineUser::factory()->create();
-        $register = app(RegisterInputPage::class)->getUrl();
-        $opim = app(OpimRegistersPage::class)->getUrl();
+        $moderator = MoonshineUser::factory()->moderator()->create(['division_id' => $division->id]);
+        $this->actingAs($admin, 'moonshine');
+        $menu = $this->get(app(DataEntryPage::class)->entryUrl())
+            ->assertDontSeeText('Справки ОПиМ')->assertDontSeeText('Ручной ввод по разделам');
+        $sources = $this->get(app(DataImportPage::class)->getUrl())->assertOk();
 
-        $response = $this->actingAs($admin, 'moonshine')->get(app(DataEntryPage::class)->entryUrl());
+        foreach (RegisterImportPage::SOURCES as $dataset => $pageClass) {
+            $page = app($pageClass)->getUrl();
+            $context = match ($dataset) {
+                'opim' => ['sheet' => 2],
+                'cash-flow', 'kpi' => ['year' => 2027],
+                'equipment' => [],
+            };
+            $template = route('moonshine.register-import.template', ['dataset' => $dataset, ...$context]);
+            $store = route('moonshine.register-import.store', ['dataset' => $dataset]);
+            $menu->assertSee($page);
+            $sources->assertSee($page);
+            $download = $this->actingAs($admin, 'moonshine')->get($template)->assertDownload();
+            unlink($download->baseResponse->getFile()->getPathname());
+            $this->get(url()->query($page, $context))->assertOk()->assertSee($template)->assertSee($store);
+            $this->from($page)->post($store, $context + ['mode' => 'skip'])->assertSessionHasErrors('workbook');
 
-        $response->assertSeeInOrder([
-            'Отчётность', $register, $opim, 'Импорт данных', app(MeetingReportImportPage::class)->getUrl(), 'Пользователи и подразделения',
-        ])->assertDontSee($register.'?mode=import')->assertDontSee($opim.'?mode=import')
-            ->assertDontSee('service-kpi-import-page')->assertDontSee('cash-flow-import-page');
-        $this->get($register)->assertSeeText('Опубликовать месяц')->assertDontSeeText('Скачать шаблон XLSX');
-        $this->get($opim)->assertSeeText('Добавить позицию')->assertDontSeeText('Импортировать позиции');
-        $this->get(app(MeetingReportImportPage::class)->getUrl())->assertSeeText('Скачать шаблон XLSX');
+            $this->actingAs($moderator, 'moonshine')->get($page)->assertForbidden();
+            $this->get($template)->assertForbidden();
+            $this->post($store, $context)->assertForbidden();
+        }
+    }
+
+    public function test_reporting_menu_groups_form_journals_and_filters_them_by_access(): void
+    {
+        $this->withoutVite();
+        $assignment = DataEntryAssignment::factory()->create();
+        $moderator = MoonshineUser::factory()->moderator()->create(['division_id' => $assignment->division_id]);
+        $admin = MoonshineUser::factory()->create();
+        $entryUrl = app(DataEntryPage::class)->entryUrl();
+        $attendanceJournal = app(AttendanceResource::class)->getIndexPageUrl();
+        $qualityJournal = app(QualityPositionsResource::class)->getIndexPageUrl();
+        $controlJournal = app(ReportJournalPage::class)->getUrl();
+
+        $this->actingAs($admin, 'moonshine')->get($entryUrl)
+            ->assertSeeInOrder(['Отчётность', 'Журналы форм', $controlJournal, $attendanceJournal, $qualityJournal]);
+        $this->actingAs($moderator, 'moonshine')->get($entryUrl)
+            ->assertSeeInOrder(['Отчётность', 'Журналы форм', $attendanceJournal])
+            ->assertDontSee($controlJournal)->assertDontSee($qualityJournal);
+        $this->get($attendanceJournal)->assertOk();
+        $this->get($qualityJournal)->assertForbidden();
+
+        $assignment->update(['is_active' => false]);
+        $this->get($entryUrl)->assertDontSeeText('Журналы форм')->assertDontSee($attendanceJournal);
     }
 
     public function test_old_excel_upload_and_assignment_urls_are_unavailable_even_to_admins(): void
@@ -90,9 +134,9 @@ class AdministrationAccessTest extends TestCase
         $prefix = '/'.trim(config('moonshine.prefix'), '/');
 
         $retired = [
-            'POST' => ['/cash-flow/import', '/kpi/import', '/opim/1/import', '/register-input/ssz', '/register-input/map', '/register-input/emergency', '/register-input/equipment'],
-            'PUT' => ['/cash-flow/assignment', '/kpi/assignment'],
-            'GET' => ['/page/cash-flow-import-page', '/page/service-kpi-import-page', '/kpi/template', '/register-input/ssz/template'],
+            'POST' => ['/cash-flow/import', '/kpi/import', '/opim/1/import', '/register-input/ssz', '/register-input/map', '/register-input/emergency', '/register-input/equipment', '/register-input/equipment_entry', '/register-input/cash_entry', '/register-input/kpi_entry', '/opim/1/position'],
+            'PUT' => ['/cash-flow/assignment', '/kpi/assignment', '/opim/assignment', '/register-input/assignments'],
+            'GET' => ['/page/register-input-page', '/page/opim-registers-page', '/kpi/template', '/register-input/ssz/template'],
         ];
         foreach ($retired as $method => $paths) {
             foreach ($paths as $path) {

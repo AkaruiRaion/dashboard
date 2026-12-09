@@ -11,7 +11,7 @@
         @if ($number !== null)<a class="btn" href="{{ $pageUrl }}">Все акты</a>@endif
     </form>
     @if ($rows->isEmpty())
-        <p>Нет зарегистрированных актов.</p>
+        <p>{{ $number === null ? 'Нет зарегистрированных актов.' : 'По этому номеру позиции не найдены.' }}</p>
     @else
         <div class="overflow-x-auto">
             <table class="table">
@@ -21,7 +21,9 @@
                         <tr>
                             <td>{{ \Carbon\CarbonImmutable::parse($row->act_date)->format('d.m.Y') }}</td>
                             <td>{{ $row->act_number }}</td><td>{{ $row->unit }}</td><td>{{ $row->part }}</td>
-                            <td>{{ $row->quantity ?? '—' }}</td><td>{{ $row->source_file ?? 'Ручной ввод' }}</td><td>{{ $row->version }}</td>
+                            <td>{{ $row->quantity ?? '—' }}</td>
+                            <td>{{ $row->source_file ?? (str_starts_with($row->source_key, \App\Services\DataEntry\QualityPositionRegister::MANUAL_SOURCE_PREFIX) ? 'Ручной ввод' : 'Внешний источник') }}</td>
+                            <td>{{ $row->version }}</td>
                             <td><a class="btn" href="{{ url()->query($pageUrl, ['position' => $row->id]) }}">Открыть</a></td>
                         </tr>
                     @endforeach

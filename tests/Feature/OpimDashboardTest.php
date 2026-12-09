@@ -6,10 +6,11 @@ namespace Tests\Feature;
 
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
-use App\MoonShine\Pages\OpimRegistersPage;
+use App\MoonShine\Pages\OpimImportPage;
 use App\Services\Dashboard\OpimRegister;
 use App\Services\Dashboard\OpimWorkbook;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Page;
@@ -32,35 +33,28 @@ class OpimDashboardTest extends TestCase
         DB::table('dashboard_section_grants')->insert(['division_id' => $division->id, 'section' => 'opim']);
         $this->get($url)->assertInertia(fn (Page $p) => $p->component('Opim', false)->has('sheets', 2)
             ->has('sheets.0.rows', 32)->has('sheets.1.rows', 45)->has('sheets.0.fields', 21)->has('sheets.1.fields', 16)
-            ->where('sheets.0.asOf', '2026-11-10')->where('sheets.0.rows.0.base', 6600)->where('sheets.0.editUrl', null));
+            ->where('sheets.0.asOf', '2026-11-10')->where('sheets.0.rows.0.base', 6600)->missing('sheets.0.editUrl'));
         $this->get('/')->assertInertia(fn (Page $p) => $p->where('opimUrl', $url)->has('opim.1.rows', 45));
         $this->getJson(route('dashboard.changes'))->assertJsonPath('opim', true);
-        $this->post(route('moonshine.opim.save', 1))->assertForbidden();
     }
 
-    public function test_entry_assignment_allows_saving_a_position_and_rejects_stale_and_duplicate_changes(): void
+    public function test_position_service_rejects_stale_and_duplicate_changes(): void
     {
-        $this->withoutVite();
-        $division = DataEntryAssignment::factory()->create()->division;
-        $user = MoonshineUser::factory()->moderator()->create(['division_id' => $division->id]);
-        $assign = ['division_id' => $division->id, 'opim_entry' => 1, 'opim_import' => 0];
-        $this->actingAs($user, 'moonshine')->put(route('moonshine.opim.assign'), $assign)->assertForbidden();
-        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')->put(route('moonshine.opim.assign'), $assign)->assertSessionHasNoErrors();
-        $this->actingAs($user, 'moonshine')->get(app(OpimRegistersPage::class)->getUrl())->assertOk()->assertSee('Добавить позицию');
-        $this->get(app(OpimRegistersPage::class)->getUrl().'?mode=import')->assertNotFound();
-        $this->get(route('dashboard.opim'))->assertRedirect(route('dashboard.overview'));
-        $store = route('moonshine.opim.save', 2);
-        $values = ['engine' => 'ТЕСТ-3', 'currency' => 'RUB', 'base' => '10,55', 'plan' => 'май 2026', 'fact' => '31.05.2026'];
-        $payload = ['as_of' => '2026-12-01', 'revision' => 1, 'values' => $values];
-        $this->post($store, $payload)->assertSessionHasNoErrors();
         $register = app(OpimRegister::class);
+        $values = ['engine' => 'ТЕСТ-3', 'currency' => 'RUB', 'base' => '10,55', 'plan' => 'май 2026', 'fact' => '31.05.2026'];
+        $register->save(2, 1, '2026-12-01', null, $values);
         $row = $register->sheet(2)['rows'][45];
         $this->assertSame(1055, $row['base']);
         $this->assertSame(1287, $row['vat']);
-        $this->post($store, [...$payload, 'position' => $row['id']])->assertSessionHasErrors('revision');
-        $this->post($store, [...$payload, 'revision' => 2])->assertSessionHasErrors('engine');
-        $edit = [...$payload, 'position' => $row['id'], 'revision' => 2, 'values' => [...$values, 'currency' => 'USD', 'vat' => '12.30', 'timing' => 'Ранее плана']];
-        $this->post($store, $edit)->assertSessionHasNoErrors();
+        $this->assertThrows(
+            fn () => $register->save(2, 1, '2026-12-01', $row['id'], $values),
+            fn (ValidationException $error): bool => isset($error->errors()['revision']),
+        );
+        $this->assertThrows(
+            fn () => $register->save(2, 2, '2026-12-01', null, $values),
+            fn (ValidationException $error): bool => isset($error->errors()['engine']),
+        );
+        $register->save(2, 2, '2026-12-01', $row['id'], [...$values, 'currency' => 'USD', 'vat' => '12.30', 'timing' => 'Ранее плана']);
         $updated = $register->sheet(2)['rows'][45];
         $this->assertSame(1230, $updated['vat']);
         $this->assertSame('manual', $updated['vatMode']);
@@ -73,9 +67,6 @@ class OpimDashboardTest extends TestCase
         $division = DataEntryAssignment::factory()->create()->division;
         DB::table('divisions')->where('id', $division->id)->update(['opim_import' => true]);
         $this->actingAs(MoonshineUser::factory()->moderator()->create(['division_id' => $division->id]), 'moonshine');
-        $this->get(app(OpimRegistersPage::class)->getUrl().'?mode=entry')->assertForbidden();
-        $this->get(app(OpimRegistersPage::class)->getUrl().'?mode=import')->assertNotFound();
-        $this->post(route('moonshine.opim.save', 1))->assertForbidden();
         $register = app(OpimRegister::class);
         $path = tempnam(storage_path('framework/cache'), 'opim-test-');
         try {
@@ -111,7 +102,13 @@ class OpimDashboardTest extends TestCase
             $this->assertSame($sheet['rows'][0], $result['rows'][0]);
             $this->assertSame(61, $result['rows'][32]['vat']);
             $this->assertCount(45, $register->sheet(2)['rows']);
-            $publish([$known], replace: true);
+            $book->write($path, [$headers, $known]);
+            $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')
+                ->post(route('moonshine.register-import.store', 'opim'), [
+                    'sheet' => 1, 'as_of' => '2026-12-01', 'mode' => 'replace',
+                    'workbook' => new UploadedFile($path, 'opim.xlsx', test: true),
+                ])->assertRedirect(url()->query(app(OpimImportPage::class)->getUrl(), ['sheet' => 1]))
+                ->assertSessionHasNoErrors();
             $this->assertSame($sheet['rows'][0]['id'], $register->sheet(1)['rows'][0]['id']);
             $this->assertSame(12345600, $register->sheet(1)['rows'][0]['base']);
         } finally {

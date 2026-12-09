@@ -110,7 +110,7 @@ class DataEntryService
                 throw ValidationException::withMessages(['version' => 'Запись изменилась. Проверьте её перед удалением.']);
             }
             if ($assignment->form_key === 'quality_positions' && $report->revisions()->where('status', DataEntryReport::STATUS_COMPLETED)->exists()) {
-                throw ValidationException::withMessages(['report' => 'Опубликованные позиции брака удаляются по отдельности в реестре качества.']);
+                throw ValidationException::withMessages(['report' => 'Опубликованные позиции удаляются по отдельности в журнале «Позиции актов брака».']);
             }
 
             $versions = DB::table('form_versions')->whereIn('revision_id', $report->revisions()->reorder()->select('id'))->pluck('id');

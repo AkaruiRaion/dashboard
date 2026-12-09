@@ -51,7 +51,8 @@ abstract class DataEntryReportResource extends ModelResource
         }
 
         return parent::isCan($ability)
-            && app(DataEntryService::class)->scopeAssignments($user)->where('form_key', static::FORM_KEY)->exists();
+            && (($ability === Ability::VIEW_ANY && $user->isSuperUser() && $this instanceof QualityPositionsResource)
+                || app(DataEntryService::class)->scopeAssignments($user)->where('form_key', static::FORM_KEY)->exists());
     }
 
     protected function modifyQueryBuilder(Builder $builder): Builder
