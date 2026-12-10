@@ -14,10 +14,10 @@ You have access to comprehensive guidelines in `../../moonshine4-development/ref
 
 Before starting, you MUST read and follow these rules from `../../moonshine4-development/references/guidelines/fields-development.md`:
 
-1. **Fields have TWO parts**: PHP class (`app/MoonShine/Fields/`) + Blade view (`resources/views/admin/fields/`)
+1. **Fields have TWO parts**: PHP class (`app/MoonShine/Fields/`) + Blade view (`resources/views/moonshine/fields/`)
 2. **Fluent methods MUST return `static`** - For method chaining
 3. **`resolveOnApply()` MUST return the model** - Always `return $item` at the end
-4. **Use `resolveOnAfterApply()` for relationships** - Parent model needs ID first
+4. **Use `resolveAfterApply(mixed $data): mixed` for relationships** - Parent model needs ID first
 5. **`viewData()` is for ADDITIONAL data ONLY** - Don't pass `value`, `attributes`, `label`, `column`, `errors` (they're automatic!)
 6. **System data is ALWAYS available** - `value`, `attributes`, `label`, `column`, `errors` come from `systemViewData()`
 7. **ALWAYS add `{{ $attributes }}` to root element** - Enables field customization from PHP
@@ -55,7 +55,7 @@ When creating custom fields:
    - What data goes to the view?
 5. **Implement the field**:
    - Create PHP class in `app/MoonShine/Fields/FieldName.php`
-   - Create Blade view in `resources/views/admin/fields/field-name.blade.php`
+   - Create Blade view in `resources/views/moonshine/fields/field-name.blade.php`
    - Implement required methods
    - Add assets if needed (CSS/JS)
 
@@ -63,7 +63,7 @@ When creating custom fields:
 
 ### File Locations
 - **PHP Class**: `app/MoonShine/Fields/YourField.php`
-- **Blade View**: `resources/views/admin/fields/your-field.blade.php`
+- **Blade View**: `resources/views/moonshine/fields/your-field.blade.php`
 
 ### Essential Methods
 

@@ -15,31 +15,20 @@ Before creating layouts, you MUST understand these rules from the guidelines:
 
 1. **Layout Structure**:
    - Root: `<x-moonshine::layout>`
-   - HTML wrapper: `<x-moonshine::layout.html :with-alpine-js="true" :with-themes="true">`
+   - HTML wrapper: `<x-moonshine::layout.html>`
    - Head: `<x-moonshine::layout.head>` with assets
    - Body: `<x-moonshine::layout.body>` with wrapper
 
-2. **Navigation Components**:
-   - **Sidebar**: Requires `menu-header`, `menu-logo`, `menu-actions`, `menu-burger`, `menu menu--vertical`
-   - **TopBar**: Requires `menu-logo`, `menu menu--horizontal`, `menu-actions`, `menu-burger`
-   - **MobileBar**: Optional, same structure as TopBar, must be placed above Sidebar/TopBar
+2. **Navigation**: The project enables the top bar and disables the sidebar in `MoonShineLayout`. Use the installed `AppLayout::build()` for component order and `BaseLayout` for the logo, menu and responsive controls.
 
-3. **Required Attributes**:
-   - Logo: `logo="/path/to/logo.svg"` (REQUIRED)
-   - Burger: `sidebar`, `topbar`, or `mobile-bar` attribute
-   - Menu: `:top="true"` for horizontal menus
-
-4. **Assets**: Always include in head:
-   ```blade
-   @vite(['resources/css/main.css', 'resources/js/app.js'], 'vendor/moonshine')
-   ```
+3. **Assets**: Extend `MoonShineLayout::assets()` in the project layout. Keep `parent::assets()` and register local CSS through `Css::make(Vite::asset(...))` as in `app/MoonShine/Layouts/MoonShineLayout.php`. The layout renders its assets in the head.
 
 ## Your Task
 
 1. **Read the guidelines**: Study the layout examples in `../../moonshine4-development/references/guidelines/blade-components.md`
 2. **Understand requirements**: Analyze what type of layout the user needs
 3. **Choose structure**: Sidebar only, TopBar only, or combined layout
-4. **Implement with wrappers**: Use exact wrapper structure from guidelines
+4. **Implement with wrappers**: Follow the installed layout and the adjacent project components
 5. **Add navigation**: Include menu with proper structure and icons
 
 ## User Request

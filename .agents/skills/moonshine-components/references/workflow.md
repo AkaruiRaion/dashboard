@@ -15,7 +15,7 @@ Before starting, you MUST read and follow these rules from `../../moonshine4-dev
 1. **NEVER duplicate HTML tags** - MoonShine components generate HTML structure automatically
 2. **ALWAYS use required CSS wrapper classes** - Each component has specific wrapper requirements
 3. **ALWAYS include MoonShine assets** - Required for proper styling
-4. **Logo component requires `logo` attribute** - Path to image file is mandatory
+4. Use the installed Layout Logo component to supply its image, link and attribute bags to the Blade view.
 
 ## Your Task
 
@@ -29,7 +29,7 @@ When working with MoonShine Blade components, you should:
 
 ## Important Notes
 
-- **Always start Blade files with** `<x-moonshine::layout>` (never with `<!DOCTYPE html>`)
+- Page fragments and field views inherit the existing page layout. Use `<x-moonshine::layout>` when building a complete layout.
 - **For tables with HTML/components**: Use slot-based tables, not arrays
 - **For action buttons in tables**: Wrap in `<x-moonshine::layout.flex>` with proper classes
 - **For navigation components**: Use correct wrappers (`menu-logo`, `menu menu--vertical`, etc.)

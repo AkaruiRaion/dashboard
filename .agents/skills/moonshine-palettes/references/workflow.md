@@ -15,7 +15,7 @@ You have access to comprehensive guidelines in `../../moonshine4-development/ref
 
 Before starting, you MUST read and follow these rules from `../../moonshine4-development/references/guidelines/palettes.md`:
 
-1. **OKLCH Format** - Colors use `L C H` format (e.g., `0.58 0.24 293.756`)
+1. **Project format** - Follow the hex colors in DashboardPalette. The installed color manager also accepts `L C H` format (e.g., `0.58 0.24 293.756`)
 2. **Contrast Requirements** - Ensure sufficient contrast between background and text colors
 3. **Base Shades Inversion** - Dark theme inverts base shades: 50 is darkest, 900 is lightest
 4. **Color Harmony** - Keep same hue angle for primary, secondary, and base colors
@@ -34,11 +34,11 @@ When creating color palettes:
 
 ## Important Notes
 
-- **Color format**: Always use OKLCH format `L C H` (e.g., `0.58 0.24 240`)
+- **Color format**: Use the formats supported by the installed ColorMutator (including hex and OKLCH).
 - **For transparency**: Add `/ opacity%` (e.g., `0.58 0.24 240 / 20%`)
 - **Base shades**: Must progress smoothly from 50 to 900
 - **Dark theme**: Lighter colors for primary/secondary, inverted base shades
-- **File location**: Store in `app/MoonShine/Palettes/YourPaletteName.php`
+- **File location**: Store in `app/MoonShine/Layouts/DashboardPalette.php`
 - **Registration**: Add to `config/moonshine.php` under `'palette'` key
 
 ## Palette Structure

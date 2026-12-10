@@ -1,7 +1,7 @@
 
 # MoonShine AI Guidelines
 
-Comprehensive guide for AI assistants working with MoonShine admin panel framework.
+Historical FortyFive 1.3.0 references for MoonShine 3.x. For this application use the project workflows and verify each example against the installed 4.x source.
 
 ## Quick Navigation
 

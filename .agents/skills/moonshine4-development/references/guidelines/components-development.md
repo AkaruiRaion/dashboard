@@ -425,7 +425,7 @@ public function text(string|Closure $text): static
 For properties that accept closures:
 
 ```php
-use function MoonShine\UI\Components\Layout\value;
+use function value;
 
 public function getCopyright(): string
 {
@@ -876,7 +876,7 @@ protected function prepareBeforeRender(): void
 ### 4. Use `value()` for Closure Support
 
 ```php
-use function MoonShine\UI\Components\Layout\value;
+use function value;
 
 // ✅ CORRECT - Supports closures
 protected function viewData(): array

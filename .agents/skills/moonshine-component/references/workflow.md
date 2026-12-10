@@ -17,8 +17,8 @@ Before starting, you MUST read and follow these rules from `../../moonshine4-dev
 2. **No field modes** - Components don't have default/preview/raw modes
 3. **Fluent methods MUST return `static`** - For method chaining
 4. **ALWAYS add `{{ $attributes }}`** - To root element for customization
-5. **Use `value()` for closures** - Import `use function MoonShine\UI\Components\Layout\value`
-6. **`viewData()` passes ALL data** - Unlike fields, no automatic system data
+5. **Use `value()` for closures** - Call Laravel’s global `\value($this->title)`
+6. **`viewData()` supplies custom values** - The base component supplies public properties, `name` and `attributes`. `AbstractWithComponents` also supplies its children.
 7. **`assets()` method MUST be `protected`** - NOT public
 8. **Extend correct base class** - `MoonShineComponent` or `AbstractWithComponents`
 9. **Move logic to `prepareBeforeRender()`** - NEVER write `@php` blocks in Blade views
@@ -32,7 +32,7 @@ Before starting, you MUST read and follow these rules from `../../moonshine4-dev
 | Purpose | Data input/output | UI decoration |
 | Saves data | Yes | No |
 | Has modes | Yes | No |
-| System data | Auto (value, attributes, etc.) | None |
+| System data | Value, label, column, errors and attributes | Name, attributes and public properties |
 | Used for | Forms, Tables | Layouts, Pages |
 
 **When to use Components:**
@@ -54,7 +54,7 @@ When creating custom components:
 1. **Read the guidelines**: Open and study `../../moonshine4-development/references/guidelines/components-development.md`
 2. **Understand the request**: What kind of component does the user need?
 3. **Choose base class**:
-   - `MoonShineComponent` - Simple components
+   - `MoonShineComponent` - Simple components (both base classes are in `MoonShine\UI\Components`)
    - `AbstractWithComponents` - Components that contain other components
 4. **Plan component structure**:
    - What properties does it need?
@@ -74,7 +74,7 @@ When creating custom components:
 
 ### Essential Methods
 
-**`viewData()`** - Pass ALL data to Blade view:
+**`viewData()`** - Provide component-specific values for the Blade view:
 ```php
 protected function viewData(): array
 {
