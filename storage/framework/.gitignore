@@ -1,3 +1,4 @@
+/4e2b78c771bf632269345a6d69b1abe4
 compiled.php
 config.php
 down
@@ -7,5 +8,6 @@ maintenance.php
 routes.php
 routes.scanned.php
 schedule-*
+/sf_proc_*
 /report-windows/
 services.json
