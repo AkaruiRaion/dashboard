@@ -26,7 +26,7 @@ const arrow=key=>sortBy.value===key ? (desc.value?'▼':'▲') : '↕';
 </script>
 <template>
     <div class="eq-heatwrap"><table><thead><tr>
-        <th><button @click="sort('unit')">Цех {{ arrow('unit') }}</button></th>
+        <th><button @click="sort('unit')">Подразделение {{ arrow('unit') }}</button></th>
         <th v-for="c in columns" :key="c.key"><button @click="sort(c.key)">{{ c.label }} {{ arrow(c.key) }}</button><small v-if="c.cutoff">по {{ dateLabel(c.cutoff).slice(0,5) }}</small></th>
     </tr></thead><tbody><tr v-for="g in groups" :key="g.unit">
         <th>{{ g.label }}</th><td v-for="c in columns" :key="c.key"><button v-if="value(g,c.key)!=null"

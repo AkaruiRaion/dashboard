@@ -12,7 +12,7 @@ const maximum = computed(() => Math.max(1, ...months.value.map(m => m.unplanned)
 <template>
         <Link :href="url" class="eq-result">
             <header><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 21V7h6V3h12v18z M6 11v2 M6 16v2 M13 7h4 M13 11h4 M13 15h4 M13 19h4"/></svg>Оборудование · ППР и внеплановые ремонты <b>↗</b></header>
-            <div class="eq-overview-stats"><div><small>Парк · {{ totals.units }} цехов</small><strong>{{ count(totals.park) }}</strong></div>
+            <div class="eq-overview-stats"><div><small>Парк · подразделения ({{ totals.units }})</small><strong>{{ count(totals.park) }}</strong></div>
                 <div><small>Плановые ремонты</small><strong>{{ count(totals.plan) }}</strong></div>
                 <div><small>Внеплановые ремонты</small><strong>{{ count(totals.unplanned) }}</strong></div></div>
             <small>Внеплановые ремонты по месяцам</small>

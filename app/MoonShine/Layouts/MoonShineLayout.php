@@ -16,11 +16,9 @@ use App\MoonShine\Pages\RegisterImportPage;
 use App\MoonShine\Pages\ReportJournalPage;
 use App\MoonShine\Pages\SszImportPage;
 use App\MoonShine\Resources\Division\DivisionResource;
+use App\MoonShine\Resources\EquipmentDivision\EquipmentDivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
-use App\MoonShine\Resources\NomenDivision\NomenDivisionResource;
-use App\MoonShine\Resources\ProductDivision\ProductDivisionResource;
-use App\MoonShine\Resources\ProductType\ProductTypeResource;
 use Illuminate\Support\Facades\Vite;
 use MoonShine\AssetManager\Css;
 use MoonShine\Contracts\AssetManager\AssetElementContract;
@@ -101,9 +99,7 @@ final class MoonShineLayout extends AppLayout
                 MenuItem::make(DivisionFormAssignmentsPage::class, 'Назначение форм')->icon('clipboard-document-list'),
             ], 'users')->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             MenuGroup::make('Справочники', [
-                MenuItem::make(ProductDivisionResource::class, 'Подразделения продукции'),
-                MenuItem::make(ProductTypeResource::class, 'Типы продукции'),
-                MenuItem::make(NomenDivisionResource::class, 'Номенклатурные подразделения'),
+                MenuItem::make(EquipmentDivisionResource::class),
             ], 'book-open')->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
         ];
     }

@@ -87,7 +87,7 @@ class RegisterInput
         $optionalDate = ['nullable', 'date_format:Y-m-d', 'after_or_equal:1000-01-01'];
 
         return match ($dataset) {
-            'equipment' => ['year' => ['required', 'integer', 'between:1900,9998'], 'month' => ['required', 'integer', 'between:1,12'], 'unit' => $text, 'unit_label' => $text,
+            'equipment' => ['year' => ['required', 'integer', 'between:1900,9998'], 'month' => ['required', 'integer', 'between:1,12'], 'unit' => $text, 'unit_label' => $optional,
                 'park' => $number, 'plan' => $number, 'fact' => ['nullable', 'integer', 'between:0,4294967295'], 'unplanned' => $number, 'snapshot' => $optionalDate],
             'emergency' => ['number' => ['required', 'string', 'max:100'], 'issue_date' => $date, 'recipient' => $text, 'summary' => $text,
                 'description' => ['required', 'string', 'max:20000'], 'owner' => $optional, 'due_date' => $optionalDate, 'source' => ['required', 'string', 'max:5000'],
@@ -115,6 +115,7 @@ class RegisterInput
         }
 
         $row['snapshot'] ??= $existing->snapshot ?? null;
+        $row['unit_label'] ??= $existing->unit_label ?? $row['unit'];
         $metrics = ['park', 'plan', 'fact', 'unplanned'];
         foreach ($metrics as $metric) {
             $row[$metric] = $row[$metric] === null ? null : (int) $row[$metric];

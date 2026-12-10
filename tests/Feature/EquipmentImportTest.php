@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Models\EquipmentDivision;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\EquipmentImportPage;
 use App\Services\Dashboard\RegisterWorkbook;
@@ -46,7 +47,7 @@ class EquipmentImportTest extends TestCase
 
         $this->assertDatabaseCount('equipment_repair_archive', 117);
         $this->assertDatabaseHas('equipment_repair_archive', [
-            'year' => 2026, 'month' => 1, 'unit' => '1', 'unit_label' => 'Цех 1',
+            'year' => 2026, 'month' => 1, 'unit' => '1', 'unit_label' => '1',
             'park' => 592, 'plan' => 12, 'fact' => 12, 'unplanned' => 2, 'snapshot' => null,
         ]);
         $this->get(route('dashboard.equipment', ['year' => 2026]))->assertInertia(fn (Page $page) => $page
@@ -79,7 +80,7 @@ class EquipmentImportTest extends TestCase
             ->assertSessionHas('register_import_status', 'Добавлено: 3. Изменено: 0. Пропущено: 1.');
         $this->assertDatabaseHas('equipment_repair_archive', [...$janKey, 'park' => 592, 'fact' => null]);
         $this->assertDatabaseHas('equipment_repair_archive', [...$febKey, 'park' => 600, 'fact' => 0]);
-        $this->assertDatabaseHas('equipment_repair_archive', ['year' => 2028, 'month' => 2, 'unit' => '4', 'unit_label' => 'Участок 4']);
+        $this->assertDatabaseHas('equipment_repair_archive', ['year' => 2028, 'month' => 2, 'unit' => '4', 'unit_label' => '4']);
         $this->assertDatabaseHas('equipment_repair_archive', ['year' => 2028, 'month' => 2, 'unit' => '138', 'unit_label' => '138']);
 
         $this->upload([self::HEADER, $january, $february], ['year' => 2028, 'mode' => 'replace'])
@@ -98,6 +99,32 @@ class EquipmentImportTest extends TestCase
         $this->assertSame(592, $previous['park']);
         $this->assertNull($previous['fact']);
         $this->assertSame('2028-01-20', $previous['snapshot']);
+        $this->assertSame('Цех 1', $previous['unit_label']);
+        $this->assertDatabaseHas('equipment_repair_archive', [...$janKey, 'unit_label' => 'Цех 1']);
+    }
+
+    public function test_both_formats_accept_codes_and_display_catalog_or_fallback_labels(): void
+    {
+        $this->withoutVite();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->upload([
+            array_values(RegisterWorkbook::fields('equipment')),
+            [2028, 1, '272', null, 10, 0, 0, 0],
+            [2028, 1, '143', 'Название из старого шаблона', 10, 0, 0, 0],
+            [2028, 1, '991', 'Новое подразделение', 10, 0, 0, 0],
+        ])->assertSessionHasNoErrors();
+        $this->upload([self::HEADER, ['Январь', '997', 12, 0, 0, 0]], ['year' => 2028])->assertSessionHasNoErrors();
+
+        $url = route('dashboard.equipment', ['year' => 2028]);
+        $this->get($url)->assertInertia(fn (Page $page) => $page
+            ->where('equipment.rows', static fn ($rows): bool => collect($rows)->pluck('unit_label', 'unit')->sortKeys()->all() === [
+                143 => 'Энергохоз.', 272 => 'ИЦ', 991 => 'Новое подразделение', 997 => '997',
+            ]));
+
+        EquipmentDivision::factory()->create(['number' => '997', 'short_name' => 'Уч.997']);
+        $this->get($url)->assertInertia(fn (Page $page) => $page
+            ->where('equipment.rows', static fn ($rows): bool => collect($rows)->firstWhere('unit', '997')['unit_label'] === 'Уч.997'));
+        $this->assertDatabaseHas('equipment_repair_archive', ['year' => 2028, 'unit' => '997', 'unit_label' => '997']);
     }
 
     #[TestWith(['skip'])]
@@ -157,6 +184,7 @@ class EquipmentImportTest extends TestCase
             ->assertSee('Отчётный год')
             ->assertSee('name="year" required', escape: false)
             ->assertSee('Скачать шаблон XLSX')
+            ->assertSee('Подразделения оборудования')
             ->assertSee('value="skip" selected', escape: false);
 
         $response = $this->get(route('moonshine.register-import.template', 'equipment'))->assertDownload();

@@ -8,9 +8,6 @@ use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
 use App\Models\Division;
 use App\Models\EmergencyTask;
-use App\Models\NomenDivision;
-use App\Models\ProductDivision;
-use App\Models\ProductType;
 use App\MoonShine\Fields\ModalRows;
 use App\MoonShine\Pages\DataEntryPage;
 use App\Services\Dashboard\EmergencyQuery;
@@ -263,8 +260,8 @@ class DataEntryFormRenderer
 
             return $task ? '№ '.$task->number.' · '.$task->issue_date.' · '.$task->summary : '—';
         }
-        if (in_array($field['type'], ['division', 'product_division', 'product_type', 'nomen_division'], true)) {
-            return $this->options($field['type'])[$value] ?? $value;
+        if ($field['type'] === 'division') {
+            return $this->divisionOptions()[$value] ?? $value;
         }
 
         return $value;
@@ -279,7 +276,7 @@ class DataEntryFormRenderer
 
         $field = match ($definition['type']) {
             'hidden_id' => Hidden::make($column),
-            'task_division' => Select::make($label, $column)->options(request()->user()?->isSuperUser() ? $this->options('division')
+            'task_division' => Select::make($label, $column)->options(request()->user()?->isSuperUser() ? $this->divisionOptions()
                 : Division::query()->whereKey(request()->user()?->division_id)->pluck('name', 'id')->all())->native()->nullable(),
             'boolean' => Select::make($label, $column)->options([0 => 'Нет', 1 => 'Да'])->native(),
             'number' => Number::make($label, $column)->min($definition['min'] ?? 0)->step(1),
@@ -294,23 +291,16 @@ class DataEntryFormRenderer
                     $row->planned_date.' | '.$row->model => $row->planned_date.' · '.$row->model,
                 ])->all())->nullable()->searchable(),
             'emergency_task' => Select::make($label, $column)->options($this->options['emergency_task'] ?? [])->nullable()->searchable(),
-            'division', 'product_division', 'product_type', 'nomen_division' => Select::make($label, $column)->options($this->options($definition['type']))->nullable()->searchable(),
+            'division' => Select::make($label, $column)->options($this->divisionOptions())->nullable()->searchable(),
             default => Text::make($label, $column)->customAttributes(['maxlength' => $definition['max'] ?? 255]),
         };
 
         return $field->nullable();
     }
 
-    private function options(string $type): array
+    private function divisionOptions(): array
     {
-        $model = match ($type) {
-            'division' => Division::class,
-            'nomen_division' => NomenDivision::class,
-            'product_division' => ProductDivision::class,
-            'product_type' => ProductType::class,
-        };
-
-        return $this->options[$type] ??= $model::query()->orderBy('name')->pluck('name', 'id')->all();
+        return $this->options['division'] ??= Division::query()->orderBy('name')->pluck('name', 'id')->all();
     }
 
     public function statusLabel(?string $status): string

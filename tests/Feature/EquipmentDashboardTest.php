@@ -25,6 +25,10 @@ class EquipmentDashboardTest extends TestCase
                 $rows = collect($rows);
                 $complete = $rows->where('month', '<', 11);
                 $november = $rows->where('month', 11);
+                $this->assertSame([
+                    1 => 'Цех 1', 2 => 'Цех 2', 4 => 'Уч.4', 5 => 'Цех 5', 6 => 'Цех 6', 9 => 'Цех 9', 10 => 'Цех 10',
+                    11 => 'Цех 11', 17 => 'Цех 17', 18 => 'Цех 18', 138 => 'Цех 138', 143 => 'Энергохоз.', 272 => 'ИЦ',
+                ], $rows->pluck('unit_label', 'unit')->sortKeys()->all());
                 $this->assertSame(4430, $rows->unique('unit')->sum('park'));
                 $this->assertSame(5155, $complete->sum('plan'));
                 $this->assertSame(5155, $complete->sum('fact'));
@@ -37,6 +41,26 @@ class EquipmentDashboardTest extends TestCase
                 return true;
             }));
         $this->get(route('dashboard.equipment', ['year' => 2025]))->assertInertia(fn (Page $page) => $page->has('equipment.rows', 0));
+    }
+
+    public function test_latest_month_names_a_division_without_a_catalog_entry_and_detail_keeps_each_original_name(): void
+    {
+        $this->withoutVite();
+        foreach ([2 => 'Новый участок', 1 => 'Старый участок'] as $month => $name) {
+            DB::table('equipment_repair_archive')->insert([
+                'source_key' => '2028-'.$month.'-997', 'year' => 2028, 'month' => $month,
+                'unit' => '997', 'unit_label' => $name, 'park' => 10, 'plan' => 1,
+                'unplanned' => 0, 'source_row' => 1, 'source' => 'ОГМех',
+            ]);
+        }
+
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')
+            ->get(route('dashboard.equipment', ['year' => 2028]))
+            ->assertInertia(fn (Page $page) => $page->has('equipment.rows', 2)
+                ->where('equipment.rows.0.unit_label', 'Новый участок')
+                ->where('equipment.rows.1.unit_label', 'Новый участок')
+                ->where('equipment.rows.0.archive_label', 'Старый участок')
+                ->where('equipment.rows.1.archive_label', 'Новый участок'));
     }
 
     public function test_equipment_grant_controls_overview_detail_and_refresh_for_the_division(): void

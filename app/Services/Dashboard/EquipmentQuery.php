@@ -14,12 +14,17 @@ class EquipmentQuery
     {
         $years = DB::table('equipment_repair_archive')->distinct()->orderByDesc('year')->pluck('year');
         $year ??= $years->first() ?? (int) now()->format('Y');
-        $columns = ['unit', 'month', 'park', 'plan', 'fact', 'unplanned', 'snapshot'];
+        $columns = ['archive.unit', 'archive.month', 'archive.park', 'archive.plan', 'archive.fact', 'archive.unplanned', 'archive.snapshot'];
+        $query = DB::table('equipment_repair_archive as archive')->where('archive.year', $year)
+            ->orderBy('archive.month')->orderBy('archive.source_row')->select($columns);
         if (! $overview) {
-            array_push($columns, 'unit_label', 'source', 'source_row');
+            $query->leftJoin('equipment_divisions as division', 'division.number', '=', 'archive.unit')
+                ->addSelect('archive.source', 'archive.source_row', 'archive.unit_label as archive_label')
+                ->selectRaw('COALESCE(division.short_name, FIRST_VALUE(archive.unit_label) OVER (
+                    PARTITION BY archive.unit ORDER BY archive.month DESC
+                )) as unit_label');
         }
-        $rows = DB::table('equipment_repair_archive')->where('year', $year)
-            ->orderBy('month')->orderBy('source_row')->get($columns);
+        $rows = $query->get();
 
         return compact('year', 'years', 'rows');
     }

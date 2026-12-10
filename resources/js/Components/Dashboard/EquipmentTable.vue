@@ -5,7 +5,7 @@ import { unitOrder } from './equipmentNumbers.js';
 
 const props = defineProps({ rows: Array, series: Boolean });
 defineEmits(['select']);
-const fields = computed(() => [[props.series ? 'month' : 'unit',props.series ? 'Месяц' : 'Цех'],['park','Парк'],['plan','План ППР'],['fact','Факт ППР'],['ratio','Выполнение'],...(props.series ? [['unplanned','Внеплановый']] : [])]);
+const fields = computed(() => [[props.series ? 'month' : 'unit',props.series ? 'Месяц' : 'Подразделение'],['park','Парк'],['plan','План ППР'],['fact','Факт ППР'],['ratio','Выполнение'],...(props.series ? [['unplanned','Внеплановый']] : [])]);
 const by = ref(props.series ? 'month' : 'plan');
 const desc = ref(!props.series);
 function sort(key) {

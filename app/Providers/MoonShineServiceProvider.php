@@ -20,11 +20,9 @@ use App\MoonShine\Pages\ReportJournalPage;
 use App\MoonShine\Pages\SszImportPage;
 use App\MoonShine\Resources\DataEntry\DataEntryReportResource;
 use App\MoonShine\Resources\Division\DivisionResource;
+use App\MoonShine\Resources\EquipmentDivision\EquipmentDivisionResource;
 use App\MoonShine\Resources\MoonShineUser\MoonShineUserResource;
 use App\MoonShine\Resources\MoonShineUserRole\MoonShineUserRoleResource;
-use App\MoonShine\Resources\NomenDivision\NomenDivisionResource;
-use App\MoonShine\Resources\ProductDivision\ProductDivisionResource;
-use App\MoonShine\Resources\ProductType\ProductTypeResource;
 use Illuminate\Support\ServiceProvider;
 use MoonShine\Contracts\Core\DependencyInjection\ConfiguratorContract;
 use MoonShine\Contracts\Core\DependencyInjection\CoreContract;
@@ -59,9 +57,7 @@ class MoonShineServiceProvider extends ServiceProvider
                 MoonShineUserResource::class,
                 MoonShineUserRoleResource::class,
                 DivisionResource::class,
-                ProductDivisionResource::class,
-                ProductTypeResource::class,
-                NomenDivisionResource::class,
+                EquipmentDivisionResource::class,
             ])
             ->pages([
                 ...$core->getConfig()->getPages(),

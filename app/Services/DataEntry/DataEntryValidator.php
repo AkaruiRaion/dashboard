@@ -68,8 +68,6 @@ class DataEntryValidator
             'payload_complete.accepted' => 'Форма передана не полностью. Повторите сохранение.',
             'row_editors.*.required' => 'Редактор строк не загружен. Обновите страницу перед сохранением.',
             'row_editors.*.accepted' => 'Редактор строк не загружен. Обновите страницу перед сохранением.',
-            'rows.divisions.*.nomen_division_id.distinct' => 'Это подразделение уже добавлено в форму.',
-            'rows.measures.*.nomen_division_id.distinct' => 'Укажите одну итоговую строку мероприятий для каждого подразделения.',
             'required' => 'Заполните поле «:attribute».',
             'array' => 'Поле «:attribute» содержит недопустимые данные.',
             'integer' => 'Поле «:attribute» должно содержать целое число.',
@@ -159,9 +157,6 @@ class DataEntryValidator
             'task_division', 'division' => ['integer', Rule::exists('divisions', 'id')],
             'fan_release' => ['string', 'max:270'],
             'quality_act', 'emergency_task' => ['integer', 'min:1'],
-            'product_division' => ['integer', Rule::exists('product_divisions', 'id')],
-            'product_type' => ['integer', Rule::exists('product_types', 'id')],
-            'nomen_division' => ['integer', Rule::exists('nomen_divisions', 'id')],
             'textarea' => ['string', 'max:'.($field['max'] ?? 5000)],
             default => ['string', 'max:'.($field['max'] ?? 255)],
         });

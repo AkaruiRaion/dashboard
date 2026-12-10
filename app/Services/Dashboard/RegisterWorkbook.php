@@ -111,14 +111,7 @@ class RegisterWorkbook extends XlsxWorksheet
             if ($month === false) {
                 $this->invalidSheet($sheet, "Ячейка A$line. Укажите название месяца на русском языке.");
             }
-            $unit = $cells[1] ?? '';
-            $label = match ($unit) {
-                '' => null,
-                '4' => 'Участок 4',
-                '138', '143', '272' => $unit,
-                default => 'Цех '.$unit,
-            };
-            $normalized[$line] = [(string) $year, (string) ($month + 1), $unit, $label,
+            $normalized[$line] = [(string) $year, (string) ($month + 1), $cells[1] ?? null, null,
                 $cells[2] ?? null, $cells[3] ?? null, $cells[4] ?? null, $cells[5] ?? null];
         }
 

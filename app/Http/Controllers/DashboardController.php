@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\DataEntryAssignment;
 use App\Models\Division;
 use App\Models\EmergencyTask;
+use App\Models\EquipmentDivision;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use App\Services\Dashboard\AttendanceHistoryQuery;
@@ -507,8 +508,9 @@ class DashboardController extends Controller
         }
         $state[] = $user->canViewSection('opim') ? ['opim', DB::table('opim_registers')->orderBy('id')->pluck('revision', 'id')] : null;
         $state[] = $user->canViewSection('map') ? ['map', DB::table('register_input_revisions')->where('dataset', 'map')->value('revision')] : null;
-        $state[] = $user->canViewSection('equipment');
-        $visibleRegisters = array_keys(array_filter(['equipment' => $user->canViewSection('equipment'), 'emergency' => $emergencyAllowed, 'ssz' => $sszAllowed]));
+        $equipmentAllowed = $user->canViewSection('equipment');
+        $state[] = $equipmentAllowed ? ['equipment', EquipmentDivision::query()->orderBy('number')->pluck('short_name', 'number')] : null;
+        $visibleRegisters = array_keys(array_filter(['equipment' => $equipmentAllowed, 'emergency' => $emergencyAllowed, 'ssz' => $sszAllowed]));
         if ($visibleRegisters) {
             $state[] = DB::table('register_input_revisions')->whereIn('dataset', $visibleRegisters)->orderBy('dataset')->pluck('revision', 'dataset');
         }
