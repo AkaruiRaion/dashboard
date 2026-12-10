@@ -46,7 +46,9 @@ class EmergencyTaskRegister
             if ($task->isDirty(['division_id', 'issue_date']) && $messages->exists()) {
                 throw ValidationException::withMessages(['task' => 'У задания есть сообщения об исполнении. Дату выдачи и подразделение изменить нельзя.']);
             }
-            if ($task->isDirty('positions') && (clone $messages)->whereNotNull('position_number')->exists()) {
+            $previousPositions = array_map(Arr::sortRecursive(...), $task->getOriginal('positions') ?? []);
+            if ($previousPositions !== array_map(Arr::sortRecursive(...), $row['positions'])
+                && (clone $messages)->whereNotNull('position_number')->exists()) {
                 throw ValidationException::withMessages(['positions_text' => 'К позициям задания привязаны сообщения. Состав и порядок позиций защищены.']);
             }
             $task->journal_revision++;

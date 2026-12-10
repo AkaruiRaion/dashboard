@@ -252,7 +252,7 @@ class FormJournalRecordsTest extends TestCase
         $input = [
             'number' => 'AZ-X-99', 'issue_date' => '2026-12-02', 'recipient' => 'Цех Д', 'summary' => 'Проверить привод',
             'description' => 'Задание целиком', 'source' => 'Документ Д', 'initial_state' => 'В работе',
-            'positions_text' => 'Привод | 1 | шт. | 2026-12-05',
+            'positions_text' => "Привод | 1 | шт. | 2026-12-05\nВал | 2 | шт. | 2026-12-06",
         ];
         $import = app(RegisterInput::class);
         $fields = RegisterWorkbook::fields('emergency');
@@ -268,6 +268,8 @@ class FormJournalRecordsTest extends TestCase
         $url = $this->writeUrl('update', 'emergency_updates', 'task', $id);
         $version = $this->token('emergency_updates', 'task', $id);
         $this->putJson($url, ['version' => $version, 'positions_text' => 'Другая позиция'])
+            ->assertUnprocessable()->assertJsonValidationErrors('positions_text');
+        $this->putJson($url, ['version' => $version, 'positions_text' => implode("\n", array_reverse(explode("\n", $input['positions_text'])))])
             ->assertUnprocessable()->assertJsonValidationErrors('positions_text');
         $this->putJson($url, ['version' => $version, 'number' => 'AZ-X-100', 'summary' => 'Проверить агрегат'])->assertOk();
         $this->assertSame('Проверить агрегат', app(EmergencyQuery::class)->record($id)['summary']);

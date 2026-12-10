@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 
 class SafetyQuery
 {
+    private const string EVENT_PARTITION = "PARTITION BY COALESCE(CAST(division_id AS CHAR), division_name, ''), LOWER(event_number)";
+
     public function overview(?string $from, ?string $to, ?string $reportDate): array
     {
         $summary = $this->period($from, $to);
@@ -54,22 +56,18 @@ class SafetyQuery
     public function activeEvents(?string $through = null, ?int $division = null): Builder
     {
         $ranked = $this->candidates($through, $division)->select('events.*')
-            ->selectRaw("ROW_NUMBER() OVER (PARTITION BY COALESCE(CAST(division_id AS CHAR), division_name, ''), LOWER(event_number)
-                ORDER BY CASE WHEN report_date IS NULL THEN 1 ELSE 0 END, report_date DESC, id DESC) as journal_rank");
+            ->selectRaw('ROW_NUMBER() OVER ('.self::EVENT_PARTITION.'
+                ORDER BY CASE WHEN report_date IS NULL THEN 1 ELSE 0 END, report_date DESC, id DESC) as journal_rank');
 
         return DB::query()->fromSub($ranked, 'ranked_events')->where('journal_rank', 1);
     }
 
     public function excludeEarlierCopies(int $id): void
     {
-        $events = $this->candidates();
-        $scope = "COALESCE(CAST(division_id AS CHAR), division_name, '')";
-        $target = (clone $events)->where('id', $id)->first(['id', 'event_number', DB::raw("$scope as division_key")]);
-        if ($target === null) {
-            return;
-        }
-        $copies = $events->where('id', '<>', $id)->whereRaw("$scope = ?", [$target->division_key])
-            ->whereRaw('LOWER(event_number) = LOWER(?)', [$target->event_number])->get(['id', 'publication_report_id', 'journal_key']);
+        $events = $this->candidates()->select('id', 'publication_report_id', 'journal_key')
+            ->selectRaw('MAX(CASE WHEN id = ? THEN 1 ELSE 0 END) OVER ('.self::EVENT_PARTITION.') as contains_target', [$id]);
+        $copies = DB::query()->fromSub($events, 'grouped_events')->where('contains_target', 1)
+            ->where('id', '<>', $id)->get(['id', 'publication_report_id', 'journal_key']);
         if ($copies->isNotEmpty()) {
             DB::table('safety_event_journal_exclusions')->insertOrIgnore($copies->map(fn (object $row): array => [
                 'event_id' => $row->id, 'report_id' => $row->publication_report_id, 'journal_key' => $row->journal_key,

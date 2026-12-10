@@ -130,12 +130,13 @@ class SszImportTest extends TestCase
         $this->upload(['07.01' => ['T5' => 8, 'U5' => 0]])->assertSessionHasNoErrors();
         $id = DB::table('ssz_rows')->where('canonical_unit', 'Цех 1')->value('id');
         $pageUrl = app(SszImportPage::class)->getUrl();
-        $editUrl = url()->query($pageUrl, ['row' => $id, 'field' => 'fact', 'run' => 1]);
+        $run = DB::table('ssz_import_runs')->sole()->id;
+        $editUrl = url()->query($pageUrl, ['row' => $id, 'field' => 'fact', 'run' => $run]);
 
-        $this->get(url()->query($pageUrl, ['run' => 1]))->assertOk()->assertSee('Исправить факт · Цех 1');
+        $this->get(url()->query($pageUrl, ['run' => $run]))->assertOk()->assertSee('Исправить факт · Цех 1');
         $form = $this->get($editUrl)->assertOk()->assertSee('Текущее значение: 0');
         $this->assertMatchesRegularExpression('/<input\b(?=[^>]*\bname="value")(?=[^>]*\btype="number")(?=[^>]*\bvalue="0")/s', $form->getContent());
-        $this->put(route('moonshine.ssz-import.update', $id), ['revision' => 1, 'field' => 'fact', 'run' => 1, 'value' => null])
+        $this->put(route('moonshine.ssz-import.update', $id), ['revision' => 1, 'field' => 'fact', 'run' => $run, 'value' => null])
             ->assertRedirect($editUrl)->assertSessionHasNoErrors();
 
         $this->get($editUrl)->assertOk()->assertSee('Текущее значение: —')->assertSee('История исправлений');
