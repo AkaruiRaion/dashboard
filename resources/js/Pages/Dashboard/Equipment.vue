@@ -54,7 +54,6 @@ function show(kind,data=null){
 function back(){if(history.value.length>1)history.value.pop();else dialog.value.close()}
 function openGroup(group){if(month.value==='all')show('unit',group.unit);else show('record',group.rows[0])}
 const series=computed(()=>unitRows.value.filter(r=>r.unit===active.value?.data).map(r=>({...r,label:monthName(r.month)+(r.snapshot?' · по '+dateLabel(r.snapshot).slice(0,5):'')})));
-const sources=computed(()=>[...new Set(props.equipment.rows.map(r=>r.source))]);
 watch(()=>[props.refreshToken,props.equipment.year],()=>dialog.value?.close());
 </script>
 <template>
@@ -65,7 +64,6 @@ watch(()=>[props.refreshToken,props.equipment.year],()=>dialog.value?.close());
     <div class="v31-filters"><label v-if="equipment.years.length>1">Год<select :value="equipment.year" @change="router.get(equipmentUrl,{year:$event.target.value})"><option v-for="year in equipment.years" :key="year">{{ year }}</option></select></label>
         <label>Месяц<select v-model="month"><option value="all">Все доступные месяцы</option><option v-for="m in visibleMonths" :key="m.month" :value="m.month">{{ monthName(m.month) }}{{ m.cutoff?' · по '+dateLabel(m.cutoff).slice(0,5):'' }}</option></select></label>
         <label>Цех<select v-model="unit"><option value="">Все</option><option v-for="u in units" :key="u" :value="u">{{ u }}</option></select></label>
-        <button class="source-link" @click="show('source')">Источник</button>
     </div>
     <div v-if="partial" class="eq-toggle"><span>{{ monthName(partial.month) }} {{ exclude?'исключён':'по '+dateLabel(partial.cutoff)+' · неполный месяц' }}</span>
         <label><input type="checkbox" v-model="exclude"> Исключить {{ monthName(partial.month).toLowerCase() }}</label></div>
@@ -78,20 +76,19 @@ watch(()=>[props.refreshToken,props.equipment.year],()=>dialog.value?.close());
     <div class="eq-grid"><Panel title="ППР · план / факт" :subtitle="planNote"><Chart kind="ppr" :months="chartMonths" @month="month=$event"/></Panel>
         <Panel title="Внеплановый ремонт по месяцам" :subtitle="periodText"><Chart kind="unplanned" :months="chartMonths" @month="month=$event"/></Panel></div>
     <div class="eq-mix"><Panel title="План ППР и внеплановый ремонт · по месяцам" subtitle="Доля внеплановых = внеплановые / (план ППР + внеплановые)."><Chart kind="mix" :months="chartMonths" @month="month=$event"/></Panel></div>
-    <div class="eq-grid eq-lower"><Panel title="Где и когда значения были выше?" subtitle="Σ — внеплановые ремонты за период."><Heatmap :groups="periodGroups" :months="chartMonths" @cell="selectCell"/></Panel>
+    <div class="eq-grid eq-lower"><Panel title="Где и когда значения были выше?" subtitle="Σ — внеплановые ремонты за период."><div><Heatmap :groups="periodGroups" :months="chartMonths" @cell="selectCell"/></div></Panel>
         <Panel title="Внеплановый ремонт по цехам" :subtitle="month==='all'?'Сумма доступных месяцев':'Выбранный месяц'">
             <div class="eq-rank"><button v-for="g in ranked" :key="g.unit" @click="show('unit',g.unit)"><span>{{ g.label }}</span><i><em :style="{width:g.unplanned/Math.max(1,ranked[0].unplanned)*100+'%'}"/></i><b>{{ count(g.unplanned) }}</b></button></div>
         </Panel></div>
-    <section class="v31-panel eq-register"><header class="v31-panelhead"><div><h2>{{ month==='all'?'Свод по цехам · доступный период':'Первичные строки оборудования' }}</h2><p v-if="coverage">{{ coverage }}</p></div><button class="source-link" @click="show('source')">Источник</button></header>
+    <section class="v31-panel eq-register"><header class="v31-panelhead"><div><h2>{{ month==='all'?'Свод по цехам · доступный период':'Первичные строки оборудования' }}</h2><p v-if="coverage">{{ coverage }}</p></div></header>
         <EquipmentTable :rows="selectedGroups" @select="openGroup"/></section>
     </template>
     <dialog ref="dialog" class="attendance-dialog" aria-labelledby="eq-dialog-title" @close="history=[]" @click.self="dialog.close()">
-        <template v-if="active"><header class="v31-modalhead"><h2 id="eq-dialog-title">{{ active.kind==='source'?'Источник данных':active.kind==='unit'?'Оборудование · '+series[0]?.unit_label:'Оборудование · '+active.data.unit_label+' · '+monthName(active.data.month) }}</h2><button aria-label="Закрыть" @click="dialog.close()">×</button></header>
+        <template v-if="active"><header class="v31-modalhead"><h2 id="eq-dialog-title">{{ active.kind==='unit'?'Оборудование · '+series[0]?.unit_label:'Оборудование · '+active.data.unit_label+' · '+monthName(active.data.month) }}</h2><button aria-label="Закрыть" @click="dialog.close()">×</button></header>
         <div class="v31-modalbody"><button v-if="history.length>1" class="source-link" @click="back">← Назад</button>
-            <template v-if="active.kind==='source'"><h3>Оборудование · ППР и внеплановые ремонты</h3><p v-for="s in sources" :key="s">{{ s }}</p><p>{{ periodLabel(months,equipment.year) }} · {{ equipment.rows.length }} строк</p></template>
-            <template v-else-if="active.kind==='unit'"><p>{{ periodText }}</p><EquipmentTable series :rows="series" @select="show('record',$event)"/></template>
+            <template v-if="active.kind==='unit'"><p>{{ periodText }}</p><EquipmentTable series :rows="series" @select="show('record',$event)"/></template>
             <dl v-else class="eq-details"><template v-for="[label,value] in [['Месяц',monthName(active.data.month)],['Парк',count(active.data.park)],['План ППР',count(active.data.plan)],['Факт ППР',active.data.fact==null?'Не представлен':count(active.data.fact)],['Выполнение',percent(active.data.fact,active.data.plan)],['Внеплановый ремонт',count(active.data.unplanned)],['Дата среза',dateLabel(active.data.snapshot)]]" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></template>
-                <dt>Источник</dt><dd>{{ active.data.source }}<span v-if="active.data.source_row"> · строка {{ active.data.source_row }}</span></dd></dl>
+            </dl>
         </div></template>
     </dialog>
 </div></DashboardLayout>

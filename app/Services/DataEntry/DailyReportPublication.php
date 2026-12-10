@@ -28,7 +28,9 @@ class DailyReportPublication
         $forms->put($assignment->id, $this->freezeForm($assignment, $revision, $date));
         $this->createVersion($dailyId, $assignment->division->name, $forms->values()->all(), $user?->id);
         if ($assignment->form_key === 'attendance_daily') {
-            DB::table('daily_reports')->where('id', $dailyId)->whereNotNull('closed_at')->update(['attendance_required' => true]);
+            $empty = $revision->snapshot['journal_empty'] ?? false;
+            DB::table('daily_reports')->where('id', $dailyId)->whereNotNull('closed_at')
+                ->update(['attendance_required' => true, 'closure_status' => $empty ? 'incomplete' : 'completed', 'eligible_forms' => (int) ! $empty]);
         }
     }
 
@@ -61,6 +63,14 @@ class DailyReportPublication
     public function freezeForm(DataEntryAssignment $assignment, DataEntryRevision $revision, string $date): int
     {
         $definition = $this->entry->definition($assignment);
+        $versions = DB::table('form_versions');
+        $existing = (clone $versions)->where('revision_id', $revision->id)->value('id');
+        if ($existing !== null) {
+            return (int) $existing;
+        }
+        if ($revision->snapshot['journal_empty'] ?? false) {
+            return $versions->insertGetId(['revision_id' => $revision->id, 'assignment_id' => $assignment->id, 'form_key' => $assignment->form_key]);
+        }
         try {
             $data = $this->validator->validate([
                 ...$revision->snapshot, 'report_date' => $date, 'version' => $revision->version,
@@ -70,19 +80,16 @@ class DailyReportPublication
         } catch (ValidationException $error) {
             throw ValidationException::withMessages(['forms' => $definition['title'].': '.collect($error->errors())->flatten()->first()]);
         }
-        $versions = DB::table('form_versions');
-        $existing = (clone $versions)->where('revision_id', $revision->id)->value('id');
-        if ($existing !== null) {
-            return (int) $existing;
-        }
         $id = $versions->insertGetId(['revision_id' => $revision->id, 'assignment_id' => $assignment->id, 'form_key' => $assignment->form_key]);
         if (isset($definition['model'])) {
             DB::table($definition['table'])->insert(['form_version_id' => $id, ...$data['values']]);
         }
         foreach ($definition['tables'] as $key => $table) {
             foreach ($data['rows'][$key] as $position => $row) {
+                $journalKey = in_array($assignment->form_key, ['fan_daily_fact', 'safety_events'], true)
+                    ? ['journal_key' => $revision->snapshot['journal_row_keys'][$key][$position] ?? $row['_row_id'] ?? null] : [];
                 DB::table($table['table'])->insert([
-                    ...Arr::except($row, '_row_id'), 'position' => $position, 'form_version_id' => $id,
+                    ...Arr::except($row, '_row_id'), ...$journalKey, 'position' => $position, 'form_version_id' => $id,
                 ]);
             }
         }

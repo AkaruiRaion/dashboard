@@ -23,9 +23,7 @@ use App\MoonShine\Resources\ProductDivision\ProductDivisionResource;
 use App\MoonShine\Resources\ProductType\ProductTypeResource;
 use Illuminate\Support\Facades\Vite;
 use MoonShine\AssetManager\Css;
-use MoonShine\ColorManager\ColorManager;
-use MoonShine\Contracts\ColorManager\ColorManagerContract;
-use MoonShine\Contracts\ColorManager\PaletteContract;
+use MoonShine\Contracts\AssetManager\AssetElementContract;
 use MoonShine\Contracts\UI\ComponentContract;
 use MoonShine\Laravel\Layouts\AppLayout;
 use MoonShine\MenuManager\MenuGroup;
@@ -55,7 +53,7 @@ final class MoonShineLayout extends AppLayout
     }
 
     /**
-     * @var null|class-string<PaletteContract>
+     * @return list<AssetElementContract>
      */
     protected function assets(): array
     {
@@ -75,6 +73,8 @@ final class MoonShineLayout extends AppLayout
                 MenuItem::make(FanSchedulePage::class, 'График вентиляторов')->icon('calendar-days')
                     ->canSee(static fn (): bool => request()->user()?->canEnterFanSchedule() ?? false),
                 MenuItem::make(EnterpriseCalendarPage::class, 'Календарь предприятия')->icon('calendar-days')
+                    ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
+                MenuItem::make(ReportJournalPage::class, 'Журнал и контроль заполнения')->icon('clipboard-document-list')
                     ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
             ], 'clipboard-document-list'),
             MenuGroup::make('Импорт данных', [
@@ -110,10 +110,7 @@ final class MoonShineLayout extends AppLayout
 
     private function formJournals(): MenuGroup
     {
-        $items = [
-            MenuItem::make(ReportJournalPage::class, 'Журнал и контроль заполнения')->icon('clipboard-document-list')
-                ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
-        ];
+        $items = [];
 
         foreach (array_column(config('data_entry.forms'), 'resource') as $resourceClass) {
             $resource = app($resourceClass);
@@ -122,16 +119,6 @@ final class MoonShineLayout extends AppLayout
         }
 
         return MenuGroup::make('Журналы форм', $items, 'folder');
-    }
-
-    /**
-     * @param  ColorManager  $colorManager
-     */
-    protected function colors(ColorManagerContract $colorManager): void
-    {
-        parent::colors($colorManager);
-
-        // $colorManager->primary('#00000');
     }
 
     protected function getFooterCopyright(): string

@@ -9,6 +9,7 @@ use App\Models\MoonshineUser;
 use App\MoonShine\Resources\DataEntry\Pages\DataEntryReportFormPage;
 use App\MoonShine\Resources\DataEntry\Pages\DataEntryReportIndexPage;
 use App\Services\DataEntry\DataEntryService;
+use App\Services\DataEntry\FormJournalRecords;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Resources\ModelResource;
@@ -51,7 +52,8 @@ abstract class DataEntryReportResource extends ModelResource
         }
 
         return parent::isCan($ability)
-            && (($ability === Ability::VIEW_ANY && $user->isSuperUser() && $this instanceof QualityPositionsResource)
+            && (($ability === Ability::VIEW_ANY && $user->isSuperUser() && (isset(FormJournalRecords::TABLES[static::FORM_KEY])
+                || in_array(static::FORM_KEY, ['emergency_updates', 'quality_positions'], true)))
                 || app(DataEntryService::class)->scopeAssignments($user)->where('form_key', static::FORM_KEY)->exists());
     }
 

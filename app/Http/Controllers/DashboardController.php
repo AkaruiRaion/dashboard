@@ -23,6 +23,7 @@ use App\Services\Dashboard\SafetyQuery;
 use App\Services\Dashboard\ServiceKpiQuery;
 use App\Services\Dashboard\SszQuery;
 use App\Services\DataEntry\DataEntryService;
+use App\Services\DataEntry\FormJournalHistory;
 use App\Services\DataEntry\PublishedAttendance;
 use App\Services\DataEntry\ReportingCalendar;
 use Carbon\CarbonImmutable;
@@ -491,12 +492,14 @@ class DashboardController extends Controller
             $state[] = DB::table('meeting_report_revisions')->selectRaw('MAX(id) as latest, COUNT(*) as total')->first();
         }
         if ($allowed) {
+            $state[] = app(FormJournalHistory::class)->latest('attendance_daily');
             $state[] = $this->publicationState(['attendance_daily']);
             $state[] = DB::table('daily_reports')->where('attendance_required', true)->whereNotNull('closed_at')->count();
             $state[] = DataEntryAssignment::query()->where('form_key', 'attendance_daily')->where('is_active', true)->orderBy('id')->pluck('id');
         }
         if ($safetyAllowed) {
             $state[] = $this->publicationState(['safety_events']);
+            $state[] = app(FormJournalHistory::class)->latest('safety_events');
         }
         if ($sszAllowed) {
             $state[] = DB::table('ssz_rows')->count();
@@ -510,7 +513,7 @@ class DashboardController extends Controller
             $state[] = DB::table('register_input_revisions')->whereIn('dataset', $visibleRegisters)->orderBy('dataset')->pluck('revision', 'dataset');
         }
         $state[] = $user->canViewSection('kpi') ? ['kpi', DB::table('service_kpi_registers')->orderBy('year')->pluck('revision', 'year')] : null;
-        $state[] = $user->canViewSection('fans') ? ['fans', $this->publicationState(['fan_daily_fact']), DB::table('fan_schedule_months')->orderBy('month')->pluck('revision', 'month')] : null;
+        $state[] = $user->canViewSection('fans') ? ['fans', $this->publicationState(['fan_daily_fact']), DB::table('fan_schedule_months')->orderBy('month')->pluck('revision', 'month'), app(FormJournalHistory::class)->latest('fan_daily_fact')] : null;
         $state[] = $user->canViewSection('cash_flow') ? ['cash_flow', DB::table('cash_flow_statements')->orderBy('year')->pluck('revision', 'year')] : null;
         if ($qualityAllowed) {
             $state[] = DB::table('quality_act_records')->max('id');
@@ -518,6 +521,7 @@ class DashboardController extends Controller
             $state[] = $this->publicationState(['quality_act_link']);
         }
         if ($emergencyAllowed) {
+            $state[] = app(FormJournalHistory::class)->latest('emergency_updates');
             $state[] = DB::table('emergency_tasks')->orderBy('id')->pluck('division_id', 'id');
             $state[] = $user->canRegisterEmergencyTasks();
             $state[] = DB::table('data_entry_revisions as v')->join('data_entry_reports as r', 'r.id', '=', 'v.report_id')

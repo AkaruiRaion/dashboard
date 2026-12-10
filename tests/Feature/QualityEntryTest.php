@@ -146,14 +146,16 @@ class QualityEntryTest extends TestCase
         $edit = route('moonshine.quality-positions.update', $first);
         $delete = route('moonshine.quality-positions.destroy', $first);
         $resource = app(QualityPositionsResource::class);
-        $journal = $resource->getIndexPageUrl(['number' => 'УТК-55']);
+        $params = ['tab' => 'records', 'number' => 'УТК-55'];
+        $journal = $resource->getIndexPageUrl($params);
         $form = $resource->getIndexPageUrl(['position' => $first]);
-        $secondForm = $resource->getIndexPageUrl(['position' => $second]);
+        $firstLink = $resource->getIndexPageUrl([...$params, 'position' => $first]);
+        $secondForm = $resource->getIndexPageUrl([...$params, 'position' => $second]);
         $this->get($form)->assertForbidden();
         $this->putJson($edit)->assertForbidden();
         $this->deleteJson($delete)->assertForbidden();
         $this->actingAs($admin, 'moonshine')->get($journal)
-            ->assertSeeText('Опубликованные позиции')->assertSee($form)->assertSee($secondForm)
+            ->assertSeeText('Опубликованные позиции')->assertSee($firstLink)->assertSee($secondForm)
             ->assertDontSeeText('Реестр позиций брака');
         $this->get($form)->assertSeeText('Опубликовать исправление')->assertSee($edit)->assertSee($delete);
         $this->get(app(ReportJournalPage::class)->entryUrl(['division_id' => $assignment->division_id, 'date' => '2026-12-05']))
@@ -176,7 +178,7 @@ class QualityEntryTest extends TestCase
 
         $this->deleteJson($delete, ['version' => 2])->assertOk();
 
-        $this->get($journal)->assertDontSee($form)->assertSee($secondForm);
+        $this->get($journal)->assertSee($secondForm)->assertSeeText('Удалённые позиции');
         $this->get($form)->assertNotFound();
         $this->getJson(route('dashboard.quality.record', $first))->assertNotFound();
         $this->getJson(route('dashboard.quality.record', $second))->assertOk()->assertJsonPath('quantity', 4);
@@ -218,14 +220,16 @@ class QualityEntryTest extends TestCase
         ];
         $id = DB::table('quality_act_records')->insertGetId($imported);
         $resource = app(QualityPositionsResource::class);
-        $journal = $resource->getIndexPageUrl();
+        $journal = $resource->getIndexPageUrl(['tab' => 'records']);
         $form = $resource->getIndexPageUrl(['position' => $id]);
         $update = route('moonshine.quality-positions.update', $id);
         $delete = route('moonshine.quality-positions.destroy', $id);
         $this->actingAs($admin, 'moonshine');
 
-        $this->get($resource->getIndexPageUrl(['number' => $imported['act_number']]))
-            ->assertSee($form)->assertSeeText('ИМП-8742')->assertSeeText('Внешний источник');
+        $this->get($resource->getIndexPageUrl(['tab' => 'records', 'q' => $imported['act_number']]))
+            ->assertSee('aria-label="Исправить"', false)->assertSeeText('ИМП-8742')->assertSeeText('Внешний источник');
+        $this->get($resource->getIndexPageUrl(['tab' => 'records', 'position' => $id, 'action' => 'show'], fragment: 'journal-record'))
+            ->assertOk()->assertSeeText('Д-4')->assertDontSee('name="version"', false);
         $this->get($form)->assertSee($update)->assertSee($delete);
 
         $this->from($form)->put($update, [...$imported, 'part' => 'Д-5', 'quantity' => '', 'version' => 1])
@@ -234,7 +238,7 @@ class QualityEntryTest extends TestCase
         $this->assertDatabaseHas('quality_position_revisions', ['record_id' => $id, 'version' => 1, 'author_id' => null]);
 
         $this->from($form)->delete($delete, ['version' => 2])->assertRedirect($journal);
-        $this->get($journal)->assertDontSeeText('ИМП-8742');
+        $this->get($journal)->assertSeeText('Удалённые позиции');
         $this->assertDatabaseHas('quality_position_revisions', ['record_id' => $id, 'version' => 3, 'author_id' => $admin->id]);
     }
 

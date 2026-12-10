@@ -9,6 +9,7 @@ use App\Http\Controllers\EmergencyTaskController;
 use App\Http\Controllers\EngineRegisterController;
 use App\Http\Controllers\EngineRegisterImportController;
 use App\Http\Controllers\FanScheduleController;
+use App\Http\Controllers\FormJournalRecordController;
 use App\Http\Controllers\MeetingReportImportController;
 use App\Http\Controllers\OpimController;
 use App\Http\Controllers\QualityPositionController;
@@ -65,6 +66,8 @@ Route::moonshine(static function (Router $router): void {
         $router->put('ssz-import/rows/{row}', [SszImportController::class, 'update'])->where('row', 'xlsx:[a-f0-9]{64}')->name('ssz-import.update');
         $router->put('quality-positions/{position}', [QualityPositionController::class, 'update'])->whereNumber('position')->name('quality-positions.update');
         $router->delete('quality-positions/{position}', [QualityPositionController::class, 'destroy'])->whereNumber('position')->name('quality-positions.destroy');
+        $router->put('form-journal/{form}/{kind}/{record}', [FormJournalRecordController::class, 'update'])->name('form-journal.update');
+        $router->delete('form-journal/{form}/{kind}/{record}', [FormJournalRecordController::class, 'destroy'])->name('form-journal.destroy');
         $router->post('engine-register', [EngineRegisterController::class, 'save'])->name('map.create');
         $router->put('engine-register/{id}', [EngineRegisterController::class, 'save'])->whereNumber('id')->name('map.update');
         $router->put('engine-register/assignment', [EngineRegisterController::class, 'assign'])->name('map.assign');
@@ -72,6 +75,7 @@ Route::moonshine(static function (Router $router): void {
         $router->post('engine-register/import/preview', [EngineRegisterImportController::class, 'preview'])->name('map.import.preview');
         $router->post('engine-register/import/publish', [EngineRegisterImportController::class, 'publish'])->name('map.import.publish');
         $router->post('fans/rows', [FanScheduleController::class, 'save'])->name('fans.save');
+        $router->match(['PUT', 'DELETE'], 'fans/baseline', [FanScheduleController::class, 'baseline'])->name('fans.baseline');
         $router->put('fans/assignment', [FanScheduleController::class, 'assign'])->name('fans.assign');
     });
     $router->post('emergency-tasks', [EmergencyTaskController::class, 'store'])->middleware([Authenticate::class, EnsureAdminAccess::class])->name('emergency.store');

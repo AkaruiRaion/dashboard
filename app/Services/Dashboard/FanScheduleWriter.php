@@ -4,11 +4,52 @@ declare(strict_types=1);
 
 namespace App\Services\Dashboard;
 
+use App\Models\MoonshineUser;
+use App\Services\DataEntry\FormJournalHistory;
+use App\Services\DataEntry\FormJournalRecords;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class FanScheduleWriter
 {
+    public function baseline(string $date, string $model): object
+    {
+        return $this->baselineQuery($date, $model)->firstOrFail();
+    }
+
+    public function baselineKey(string $date, string $model): string
+    {
+        return 'baseline:'.hash('sha256', $date.' | '.$model);
+    }
+
+    public function correctBaseline(string $date, string $model, string $version, MoonshineUser $user, ?array $input): void
+    {
+        abort_unless($user->isSuperUser(), 403);
+        DB::transaction(function () use ($date, $model, $version, $user, $input): void {
+            $month = substr($date, 0, 7);
+            $this->lockMonth($month);
+            $query = $this->baselineQuery($date, $model);
+            $row = (clone $query)->lockForUpdate()->firstOrFail();
+            if (! hash_equals(app(FormJournalRecords::class)->token($row), $version)) {
+                throw ValidationException::withMessages(['version' => 'Строка графика уже изменилась. Откройте её заново.']);
+            }
+            $before = Arr::only((array) $row, ['fact', 'actual_date']) + ['release_key' => $date.' | '.$row->model];
+            $query->increment('journal_revision', 1, $input === null
+                ? ['baseline_excluded_at' => now(), 'fact' => null]
+                : [...$input, 'baseline_excluded_at' => null]);
+            app(FormJournalHistory::class)->record('fan_daily_fact', $this->baselineKey($date, $row->model), $user, $before,
+                $input === null ? null : $input + ['release_key' => $before['release_key']]);
+            $this->publish($month);
+        }, attempts: 3);
+    }
+
+    private function baselineQuery(string $date, string $model): Builder
+    {
+        return DB::table('fan_schedule_rows')->where('planned_date', $date)->where('model', $model);
+    }
+
     public function savePlan(string $month, array $rows, int $revision): void
     {
         DB::transaction(function () use ($month, $rows, $revision): void {

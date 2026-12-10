@@ -15,6 +15,18 @@ class QualityPositionRegister
 {
     public const string MANUAL_SOURCE_PREFIX = 'quality:manual:';
 
+    public const string IMPORT_SOURCE_PREFIX = 'quality:import:';
+
+    public static function sourceLabel(object $record): string
+    {
+        return match (true) {
+            filled($record->source_file) => $record->source_file,
+            str_starts_with($record->source_key, self::MANUAL_SOURCE_PREFIX) => 'Ручной ввод',
+            str_starts_with($record->source_key, self::IMPORT_SOURCE_PREFIX) => 'Внешний источник',
+            default => 'Источник не указан',
+        };
+    }
+
     /** @param list<array> $rows */
     public function snapshot(DataEntryReport $report, array $rows, MoonshineUser $user): array
     {

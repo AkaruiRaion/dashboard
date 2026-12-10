@@ -7,12 +7,37 @@ namespace App\Http\Controllers;
 use App\Models\Division;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\FanSchedulePage;
+use App\MoonShine\Resources\DataEntry\FanFactResource;
 use App\Services\Dashboard\FanScheduleWriter;
+use App\Services\DataEntry\FormJournalRecords;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class FanScheduleController extends Controller
 {
+    public function baseline(Request $request, FanScheduleWriter $writer): JsonResponse|RedirectResponse
+    {
+        abort_unless($request->user()->isSuperUser(), 403);
+        $target = $request->validate([
+            'planned_date' => ['required', 'date_format:Y-m-d'],
+            'model' => ['required', 'string', 'max:255'],
+            'version' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+        ]);
+        $filters = app(FormJournalRecords::class)->filters($request->query());
+        $changes = $request->isMethod('DELETE') ? null : $request->validate([
+            'fact' => ['required', 'integer', 'between:0,4294967295'],
+            'actual_date' => ['present', 'nullable', 'date_format:Y-m-d', 'after_or_equal:1000-01-01'],
+        ]);
+        $writer->correctBaseline($target['planned_date'], $target['model'], $target['version'], $request->user(), $changes);
+        $message = $changes === null ? 'Исходный факт исключён из учёта.' : 'Исходный факт графика исправлен.';
+
+        return $request->expectsJson() ? response()->json(['message' => $message])
+            : ($request->boolean('from_schedule')
+                ? redirect(url()->query(app(FanSchedulePage::class)->getUrl(), ['month' => substr($target['planned_date'], 0, 7)]))->with('fans_status', $message)
+                : redirect(app(FanFactResource::class)->getIndexPageUrl(['tab' => 'records', ...$filters]))->with('journal_status', $message));
+    }
+
     public function save(Request $request, FanScheduleWriter $writer): RedirectResponse
     {
         abort_unless($request->user()->canEnterFanSchedule(), 403);

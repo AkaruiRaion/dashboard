@@ -22,7 +22,9 @@ class EnterpriseCalendarTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2026-11-10 12:00 Europe/Moscow'));
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $page = app(EnterpriseCalendarPage::class);
-        $this->get($page->getUrl())->assertOk()->assertSeeText('2026 год')->assertSee($page->yearUrl(2027));
+        $this->get($page->getUrl())->assertOk()
+            ->assertSeeInOrder(['<!-- Breadcrumbs -->', 'Календарь предприятия', '<!-- END: Breadcrumbs -->'], false)
+            ->assertSeeText('2026 год')->assertSee($page->yearUrl(2027));
 
         $form = $this->calendarForm(2028);
         $this->assertSame(366, $form->query('//input[@name="working_dates[]"]')->length);

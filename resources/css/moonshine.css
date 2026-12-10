@@ -1,3 +1,43 @@
+:root {
+    --ms-form-default-border-color: var(--color-base-500);
+    --ms-form-default-placeholder-color: var(--color-base-600);
+    --ms-form-readonly-placeholder-color: var(--color-base-600);
+    --ms-form-disabled-border-color: var(--color-base-300);
+    --ms-form-disabled-color: var(--color-base-600);
+    --ms-form-disabled-placeholder-color: var(--color-base-600);
+    --ms-form-hint-color: var(--color-base-600);
+    --ms-form-error-color: var(--color-error-text);
+    --ms-dropzone-border-color: var(--ms-form-default-border-color);
+    --ms-file-upload-button-bg-color: var(--color-secondary);
+    --ms-file-upload-button-color: var(--color-secondary-text);
+}
+
+.form-label > .required,
+th > .required {
+    color: var(--color-error);
+}
+
+.ts-control input::placeholder {
+    color: var(--ms-form-default-placeholder-color);
+    opacity: 1;
+}
+
+:is(.form-input, .form-textarea, .form-select, .form-multiselect, .form-file-upload)[aria-invalid='true'],
+.form-invalid .ts-control {
+    border-color: var(--ms-form-error-border-color);
+}
+
+:is(.form-input, .form-textarea, .form-select, .form-multiselect, .form-file-upload, .form-checkbox, .form-radio, .btn):focus-visible,
+.form-switcher-control:focus-visible + .form-switcher-toggler,
+.ts-control:has(:focus-visible) {
+    outline: 2px solid var(--ms-form-focus-ring-color);
+    outline-offset: 2px;
+}
+
+:is(.form-invalid, [aria-invalid='true']) {
+    --ms-form-focus-ring-color: var(--ms-form-error-ring-color);
+}
+
 .layout-menu .menu-logo img {
     object-fit: contain;
 }
@@ -52,6 +92,38 @@
 
 .enterprise-calendar-day:has(:focus-visible) { outline: 2px solid currentColor; }
 .enterprise-calendar-day:has(:disabled) { cursor: default; }
+
+.fan-schedule-toolbar,
+.fan-schedule-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem;
+}
+
+.fan-schedule-toolbar {
+    justify-content: space-between;
+}
+
+.fan-schedule-controls input[type='month'] {
+    width: auto;
+}
+
+.fan-schedule-table input[type='date'] {
+    min-width: 9rem;
+}
+
+.fan-schedule-table input[data-field='model'] {
+    min-width: 12rem;
+}
+
+.fan-schedule-table input[type='number'] {
+    width: 7rem;
+}
+
+.fan-schedule-table time {
+    white-space: nowrap;
+}
 
 .layout-menu-horizontal .menu-logo img {
     object-fit: contain;

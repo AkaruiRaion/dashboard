@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
 import DashboardLayout from '../../Components/Dashboard/DashboardLayout.vue';
 import Filters from '../../Components/Dashboard/AttendanceFilters.vue';
 import Panel from '../../Components/Dashboard/AttendancePanel.vue';
@@ -14,7 +14,7 @@ import { count } from '../../Components/Dashboard/attendanceNumbers.js';
 const props = defineProps({
     quality: Object, qualityUrl: String, overviewUrl: String, recordUrl: String, unit: String, units: Array,
     search: String, excludedCause: String, causes: Array, from: String, to: String, today: String, period: String,
-    refreshToken: String, errors: Object, sszUrl: String, emergencyUrl: String, attendanceUrl: String,
+    refreshToken: String, errors: Object,
 });
 const query = ref(props.search ?? '');
 const evidence = ref(null);
@@ -26,10 +26,6 @@ const units = computed(() => [...props.units].sort((a, b) => a.localeCompare(b, 
 const normalizeCause = value => (value ?? '').trim().toLocaleLowerCase('ru').replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ');
 const causes = computed(() => [...props.causes].sort((a, b) => a.localeCompare(b, 'ru')));
 const selectedCause = computed(() => causes.value.find(cause => normalizeCause(cause) === normalizeCause(props.excludedCause)) ?? props.excludedCause ?? '');
-const tabs = computed(() => [
-    { label: 'ССЗ', url: props.sszUrl }, { label: 'Качество', url: props.qualityUrl, active: true },
-    { label: 'Аварийные задания', url: props.emergencyUrl }, { label: 'Персонал', url: props.attendanceUrl },
-].filter(tab => tab.url));
 function filter(unit, search, excludedCause = props.excludedCause) {
     const query = { period: props.period, unit: unit || undefined, search: search.trim() || undefined, excludedCause: excludedCause || undefined };
     if (props.period === 'custom') Object.assign(query, { from: props.from, to: props.to });
@@ -48,10 +44,6 @@ watch(() => [props.from, props.to, props.unit, props.search, props.excludedCause
             <h1>Производство</h1>
             <p class="quality-subtitle">ССЗ (сменно-суточное задание), результаты цехов и производственные события</p>
             <Filters :url="qualityUrl" day-label="Сутки" :show-division="false" v-bind="{ period, today, from, to, selection }"/>
-            <nav class="quality-tabs" aria-label="Разделы производства">
-                <Link v-for="tab in tabs" :key="tab.label" :href="tab.url" :class="{ active: tab.active }"
-                    :aria-current="tab.active ? 'page' : undefined">{{ tab.label }}</Link>
-            </nav>
             <div class="v31-filters">
                 <label>Цех / подразделение
                     <select :value="unit || ''" @change="filter($event.target.value, query)">

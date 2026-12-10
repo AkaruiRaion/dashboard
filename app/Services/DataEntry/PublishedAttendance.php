@@ -19,13 +19,23 @@ class PublishedAttendance
             ->when($division, fn ($q, $id) => $q->where('d.division_id', $id))
             ->selectRaw('MAX(v.id) as version_id')->groupBy('d.id');
 
-        $rows = DB::table('entry_attendance as a')
-            ->join('published_report_forms as f', 'f.form_version_id', '=', 'a.form_version_id')
-            ->joinSub($published, 'current_versions', 'current_versions.version_id', '=', 'f.daily_report_version_id')
-            ->join('daily_report_versions as v', 'v.id', '=', 'f.daily_report_version_id')
+        $forms = DB::table('published_report_forms as p')
+            ->joinSub($published, 'current_versions', 'current_versions.version_id', '=', 'p.daily_report_version_id')
+            ->join('daily_report_versions as v', 'v.id', '=', 'p.daily_report_version_id')
             ->join('daily_reports as d', 'd.id', '=', 'v.daily_report_id')
+            ->join('form_versions as f', 'f.id', '=', 'p.form_version_id')->where('f.form_key', 'attendance_daily');
+        $rows = (clone $forms)->join('entry_attendance as a', 'a.form_version_id', '=', 'p.form_version_id')
             ->orderBy('d.report_date')->orderBy('v.division_name')
             ->get(['d.division_id', 'd.report_date', 'v.division_name', 'a.plan', 'a.actual', 'a.absent', 'a.unexcused', 'a.comment']);
+        $historical = DB::table('entry_attendance as a')->join('divisions as d', 'd.id', '=', 'a.division_id')
+            ->whereNull(['a.report_id', 'a.form_version_id', 'a.deleted_at'])
+            ->whereBetween('a.report_date', [$from, $to])->whereNotNull(['a.plan', 'a.actual'])
+            ->when($division, fn ($q, $id) => $q->where('a.division_id', $id))
+            ->whereNotExists((clone $forms)->whereColumn('d.report_date', 'a.report_date')->whereColumn('d.division_id', 'a.division_id'))
+            ->orderByDesc('a.id')->get(['a.division_id', 'a.report_date', 'd.name as division_name',
+                'a.plan', 'a.actual', 'a.absent', 'a.unexcused', 'a.comment'])
+            ->unique(fn ($row): string => $row->division_id.'.'.$row->report_date);
+        $rows = $rows->concat($historical)->sortBy([['report_date', 'asc'], ['division_name', 'asc']])->values();
 
         $expected = 0;
         $expectedDates = [];

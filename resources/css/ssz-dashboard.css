@@ -1,10 +1,8 @@
 .ssz {min-width:0;--ssz-plan:#123761;--ssz-fact:#00c853}
 .dashboard.dark .ssz {--ssz-plan:#456da5;--ssz-fact:#48ff86}
 .ssz h1 {margin:0}.ssz-subtitle {color:var(--muted);margin:8px 0 20px;font-size:14px}
-.ssz-tabs,.ssz-actions,.ssz-legend {display:flex;flex-wrap:wrap;align-items:center;gap:7px}
-.ssz-tabs {margin-bottom:18px}
-.ssz-tabs a,.ssz-actions button {color:var(--button-text);background:var(--button-bg);border:1px solid var(--line);border-radius:5px;text-decoration:none}
-.ssz-tabs a {padding:11px 14px;font-size:13px}.ssz-tabs a[aria-current=page] {background:var(--button-active-bg);border-color:var(--focus-ring)}
+.ssz-actions,.ssz-legend {display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.ssz-actions button {color:var(--button-text);background:var(--button-bg);border:1px solid var(--line);border-radius:5px;text-decoration:none}
 .ssz-actions button {padding:6px 9px;font-size:12px}.ssz-actions button[aria-pressed=true] {background:var(--blue);color:var(--panel)}
 .ssz .ssz-summary {margin:16px 0;padding:16px 20px;border-top:3px solid var(--blue)}
 .ssz-summary header,.ssz-summary>div {display:flex;align-items:center;gap:12px}.ssz-summary header svg {color:var(--blue)}

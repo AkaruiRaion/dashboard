@@ -84,8 +84,9 @@ class AttendanceClosure
                 return false;
             }
             $dailyId = $daily->id ?? DB::table('daily_reports')->insertGetId($key);
-            $status = $this->publication->currentForms($dailyId)->has($assignmentId)
-                ? 'completed' : $this->publishDraft($assignment, $date);
+            $formVersion = $this->publication->currentForms($dailyId)->get($assignmentId);
+            $status = $formVersion === null ? $this->publishDraft($assignment, $date)
+                : (DB::table('entry_attendance')->where('form_version_id', $formVersion)->exists() ? 'completed' : 'incomplete');
 
             DB::table('daily_reports')->where('id', $dailyId)->update([
                 'closure_status' => $status, 'cutoff_at' => $cutoff->utc(), 'closed_at' => now(),

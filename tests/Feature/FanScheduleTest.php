@@ -52,7 +52,9 @@ class FanScheduleTest extends TestCase
         $assign = ['division_id' => $division->id, 'fan_schedule_entry' => 1];
         $this->put(route('moonshine.fans.assign'), $assign)->assertForbidden();
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')->put(route('moonshine.fans.assign'), $assign)->assertSessionHasNoErrors();
-        $this->actingAs($moderator, 'moonshine')->get($page)->assertOk()->assertSee('Сохранить месячный план')->assertDontSee('Импортировать график');
+        $this->actingAs($moderator, 'moonshine')->get($page)->assertOk()
+            ->assertSeeInOrder(['<!-- Breadcrumbs -->', 'График вентиляторов', '<!-- END: Breadcrumbs -->'], false)
+            ->assertSee('Сохранить месячный план')->assertDontSee('Импортировать график');
         $token = $this->getJson(route('dashboard.changes'))->json('token');
         $plan = ['month' => '2027-01', 'revision' => 0, 'rows' => [$row], 'complete' => 1];
         $this->post($url, $plan)->assertSessionHasNoErrors();
@@ -79,6 +81,8 @@ class FanScheduleTest extends TestCase
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $page = app(FanSchedulePage::class)->getUrl().'?month=2026-10';
         $this->get($page)->assertOk()->assertSee('8А-6311-00')->assertSee('Ещё дата')
+            ->assertSee(app(FanSchedulePage::class)->getUrl().'?month=2026-09')
+            ->assertSee(app(FanSchedulePage::class)->getUrl().'?month=2026-11')
             ->assertSee('Итого за месяц')->assertSee('max="2026-10-31"', false)->assertDontSee('Импортировать график');
         $this->assertFalse(Route::has('moonshine.fans.import'));
         $this->assertFalse(Route::has('moonshine.fans.template'));

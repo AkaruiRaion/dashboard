@@ -22,6 +22,7 @@ class AttendanceHistoryQuery
 
         return DB::table('attendance_history_facts as f')
             ->join('attendance_history_meetings as m', 'm.id', '=', 'f.meeting_id')
+            ->whereNull('f.deleted_at')
             ->when($from !== null, fn ($query) => $query->whereBetween('m.date', [$from, $to]))
             ->orderBy('m.position')->orderBy('f.report_position')->orderBy('f.fact_position')
             ->get(['m.date as selector_date', 'f.report', 'f.fact as payload'])

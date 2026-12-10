@@ -7,11 +7,14 @@ namespace App\Models;
 use Database\Factories\EmergencyTaskFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class EmergencyTask extends Model
 {
     /** @use HasFactory<EmergencyTaskFactory> */
     use HasFactory;
+
+    use SoftDeletes;
 
     public const array STATES = ['Нет сведений', 'В работе', 'Выполнено частично', 'Выполнено'];
 

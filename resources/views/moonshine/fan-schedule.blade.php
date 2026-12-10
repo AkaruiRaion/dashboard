@@ -1,43 +1,92 @@
 @if(session('fans_status'))
-    <p role="status" class="alert alert-success mb-4">{{ session('fans_status') }}</p>
+    <x-moonshine::alert type="success" role="status" class="mb-4">{{ session('fans_status') }}</x-moonshine::alert>
 @endif
 @if(($errors = session('errors')) && $errors->any())
-    <div role="alert" class="alert alert-error mb-4">
+    <x-moonshine::alert type="error" role="alert" class="mb-4">
         <ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
-        @if($errors->has('revision'))<a href="{{ $pageUrl }}?month={{ $month }}">Открыть актуальный план</a>@endif
-    </div>
+        @if($errors->has('revision'))
+            <x-moonshine::link-button href="{{ $pageUrl }}?month={{ $month }}" class="btn-sm mt-2">Открыть актуальный план</x-moonshine::link-button>
+        @endif
+    </x-moonshine::alert>
 @endif
 
-<form method="get" action="{{ $pageUrl }}" class="mb-4">
-    <label>Месяц плана <input class="form-input" type="month" name="month" required value="{{ $month }}"></label>
-    <button class="btn" type="submit">Открыть месяц</button>
-</form>
+<div class="fan-schedule-toolbar mb-4">
+    <x-moonshine::heading tag="h2" id="fan-plan-heading">
+        План выпуска · {{ $date->locale('ru')->isoFormat('MMMM YYYY') }}
+    </x-moonshine::heading>
+    <nav class="fan-schedule-controls" aria-label="Навигация по месяцам">
+        @if($date->year > 1000 || $date->month > 1)
+            <x-moonshine::link-button href="{{ $pageUrl }}?month={{ $date->subMonth()->format('Y-m') }}" aria-label="Предыдущий месяц">
+                <x-moonshine::icon icon="chevron-left" />
+            </x-moonshine::link-button>
+        @endif
+        <form method="get" action="{{ $pageUrl }}" class="fan-schedule-controls">
+            <x-moonshine::form.input type="month" name="month" aria-label="Месяц плана" min="1000-01" max="9999-12" required :value="$month" />
+            <x-moonshine::form.button type="submit">Открыть месяц</x-moonshine::form.button>
+        </form>
+        @if($date->year < 9999 || $date->month < 12)
+            <x-moonshine::link-button href="{{ $pageUrl }}?month={{ $date->addMonth()->format('Y-m') }}" aria-label="Следующий месяц">
+                <x-moonshine::icon icon="chevron-right" />
+            </x-moonshine::link-button>
+        @endif
+    </nav>
+</div>
 
 <form method="post" action="{{ route('moonshine.fans.save') }}" id="fan-monthly-plan" class="space-y-4">
     @csrf
     <input type="hidden" name="month" value="{{ $month }}">
     <input type="hidden" name="revision" value="{{ $revision }}">
-    <h2>План выпуска · {{ $date->locale('ru')->isoFormat('MMMM YYYY') }}</h2>
+    <div class="fan-schedule-toolbar">
+        <div class="fan-schedule-controls" aria-label="Итого за месяц" role="group">
+            <x-moonshine::badge color="primary">
+                План: <output id="fan-plan-total">{{ collect($rows)->sum(fn ($row) => (int) ($row['plan'] ?? 0)) }}</output> шт.
+            </x-moonshine::badge>
+            <x-moonshine::badge>
+                Факт: {{ $releases->contains(fn ($row) => $row->fact !== null) ? $releases->sum('fact').' шт.' : 'нет данных' }}
+            </x-moonshine::badge>
+        </div>
+        <x-moonshine::form.button type="submit" class="btn-primary">
+            Сохранить месячный план
+        </x-moonshine::form.button>
+    </div>
+    @if(!$rows)
+        <x-moonshine::alert type="default">На этот месяц пока нет плана. Укажите дату выпуска, изделие и количество.</x-moonshine::alert>
+    @endif
     <datalist id="fan-models">
         @foreach($models as $model)<option value="{{ $model }}"></option>@endforeach
     </datalist>
-    <div class="overflow-auto">
-        <table class="table">
-            <thead><tr><th scope="col">Дата выпуска</th><th scope="col">Изделие</th><th scope="col">План, шт.</th><th scope="col">Факт, шт.</th><th scope="col">Действия</th></tr></thead>
-            <tbody>
-                @foreach($rows ?: [[]] as $index => $row)
-                    @include('moonshine.fan-plan-row', ['release' => $row['release'] ?? null])
-                @endforeach
-            </tbody>
-            <tfoot><tr><th scope="row" colspan="2">Итого за месяц</th><td><output id="fan-plan-total">{{ collect($rows)->sum(fn ($row) => (int) ($row['plan'] ?? 0)) }}</output></td><td>{{ $releases->contains(fn ($row) => $row->fact !== null) ? $releases->sum('fact') : '—' }}</td><td></td></tr></tfoot>
-        </table>
-    </div>
+    <x-moonshine::table aria-labelledby="fan-plan-heading" class="fan-schedule-table">
+        <x-slot:thead>
+            <tr>
+                <th scope="col">Дата выпуска</th>
+                <th scope="col">Изделие</th>
+                <th scope="col">План, шт.</th>
+                <th scope="col">Факт, шт.</th>
+                <th scope="col">Действия</th>
+            </tr>
+        </x-slot:thead>
+        <x-slot:tbody>
+            @foreach($rows ?: [[]] as $index => $row)
+                @include('moonshine.fan-plan-row', ['release' => $row['release'] ?? null])
+            @endforeach
+        </x-slot:tbody>
+    </x-moonshine::table>
     <template id="fan-plan-new-row">
         @include('moonshine.fan-plan-row', ['index' => 0, 'row' => [], 'release' => null])
     </template>
     <input type="hidden" name="complete" value="1">
-    <button type="button" class="btn" data-add>Добавить выпуск</button>
-    <button type="submit" class="btn btn-primary">Сохранить месячный план</button>
+    <div class="fan-schedule-toolbar">
+        <div class="fan-schedule-controls">
+            <x-moonshine::form.button data-add>
+                <x-moonshine::icon icon="plus" />
+                Добавить выпуск
+            </x-moonshine::form.button>
+            <span data-limit hidden>Достигнут лимит в 200 строк на месяц.</span>
+        </div>
+        @if(count($rows) > 5)
+            <x-moonshine::form.button type="submit" class="btn-primary">Сохранить месячный план</x-moonshine::form.button>
+        @endif
+    </div>
 </form>
 
 <script>
@@ -46,6 +95,17 @@
         const body = form.querySelector('tbody');
         const template = form.querySelector('template');
         const total = form.querySelector('output');
+        const addButton = form.querySelector('[data-add]');
+        const limitMessage = form.querySelector('[data-limit]');
+
+        function warnBeforeLeaving(event) {
+            event.preventDefault();
+            event.returnValue = true;
+        }
+
+        function markUnsaved() {
+            window.addEventListener('beforeunload', warnBeforeLeaving);
+        }
 
         function updateTotal() {
             total.value = Array.from(body.querySelectorAll('[data-field="plan"]'))
@@ -60,7 +120,8 @@
                 }
                 row.querySelector('[data-repeat]').disabled = full;
             });
-            form.querySelector('[data-add]').disabled = full;
+            addButton.disabled = full;
+            limitMessage.hidden = !full;
             updateTotal();
         }
 
@@ -78,15 +139,27 @@
         form.addEventListener('click', event => {
             const button = event.target.closest('button');
             if (!button) return;
-            if (button.hasAttribute('data-add')) addRow(null);
-            if (button.hasAttribute('data-repeat')) addRow(button.closest('tr'));
+            if (button.hasAttribute('data-add') || button.hasAttribute('data-repeat')) {
+                addRow(button.hasAttribute('data-repeat') ? button.closest('tr') : null);
+                markUnsaved();
+            }
             if (button.hasAttribute('data-remove')) {
+                const nextRow = button.closest('tr').nextElementSibling;
                 button.closest('tr').remove();
-                if (body.rows.length === 0) addRow(null);
-                else updateRows();
+                if (body.rows.length === 0) {
+                    addRow(null);
+                } else {
+                    updateRows();
+                    (nextRow?.querySelector('[data-repeat]') ?? addButton).focus();
+                }
+                markUnsaved();
             }
         });
-        body.addEventListener('input', updateTotal);
+        body.addEventListener('input', () => {
+            updateTotal();
+            markUnsaved();
+        });
+        form.addEventListener('submit', () => window.removeEventListener('beforeunload', warnBeforeLeaving));
         updateRows();
     })();
 </script>

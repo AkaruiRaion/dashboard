@@ -2,9 +2,6 @@
 .dashboard:not(.dark) .quality { --muted: #465e76; --line: #b8cadb; --button-bg: #f2f6fb; --button-text: #20394e; --button-active-bg: #d4e4f5; }
 .quality h1 { margin: 0; line-height: 1.2; }
 .quality .quality-subtitle { color: var(--muted); margin: 8px 0 20px; font-size: 14px; }
-.quality .quality-tabs { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 18px; }
-.quality .quality-tabs a { border: 1px solid var(--line); border-radius: 5px; padding: 11px 14px; font-size: 13px; font-weight: 400; color: var(--button-text); background: var(--button-bg); text-decoration: none; }
-.quality .quality-tabs a.active { border-color: var(--focus-ring); color: var(--button-active-text); background: var(--button-active-bg); }
 .quality .v31-filters { background: transparent; border: 0; border-radius: 0; }
 .quality .quality-cause-filter { width: 558px; max-width: 100%; }
 .quality .quality-cause-filter select { width: 100%; }

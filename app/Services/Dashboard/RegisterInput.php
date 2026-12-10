@@ -35,7 +35,7 @@ class RegisterInput
 
         return DB::transaction(function () use ($dataset, $rows, $replace, $source, $fields, $location): array {
             $revision = DB::table('register_input_revisions')->where('dataset', $dataset);
-            if ($dataset === 'equipment' && DB::getDriverName() === 'sqlite') {
+            if (in_array($dataset, ['equipment', 'emergency'], true) && DB::getDriverName() === 'sqlite') {
                 $revision->increment('revision', 0);
             }
             $nextRevision = (clone $revision)->lockForUpdate()->firstOrFail()->revision + 1;
@@ -64,7 +64,7 @@ class RegisterInput
                     $row = Validator::make($data, $rules, $messages, $fields)->validate();
                     $status = $dataset === 'equipment'
                         ? $this->storeEquipment($row, $replace, $source, $line, $nextRevision, $seen)
-                        : $this->storeEmergency($row, $replace);
+                        : $this->storeEmergency($row, $replace, $source);
                     $counts[$status]++;
                 } catch (ValidationException $e) {
                     throw ValidationException::withMessages(['workbook' => $location.'Строка '.$line.'. '.collect($e->errors())->flatten()->first()]);
@@ -138,10 +138,17 @@ class RegisterInput
         return $this->persist($query, $row, $existing !== null);
     }
 
-    private function storeEmergency(array $row, bool $replace): string
+    private function storeEmergency(array $row, bool $replace, string $source): string
     {
-        $query = DB::table('emergency_tasks')->where(Arr::only($row, ['number', 'issue_date']));
+        $key = Arr::only($row, ['number', 'issue_date']);
+        if (DB::table('emergency_task_import_keys')->where($key)->exists()) {
+            throw ValidationException::withMessages(['number' => 'Задание было исправлено или удалено администратором. Исключите строку из файла импорта.']);
+        }
+        $query = DB::table('emergency_tasks')->where($key);
         $existing = (clone $query)->lockForUpdate()->first();
+        if ($existing?->deleted_at !== null) {
+            throw ValidationException::withMessages(['number' => 'Задание было исключено из учёта.']);
+        }
         if ($existing && ! $replace) {
             return 'skipped';
         }
@@ -154,6 +161,7 @@ class RegisterInput
         }
         $row['positions'] = json_encode($positions, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         $row['preliminary'] ??= false;
+        $row['import_file'] = $source;
         $row['updated_at'] = now();
         if (! $existing) {
             $row['created_at'] = $row['updated_at'];

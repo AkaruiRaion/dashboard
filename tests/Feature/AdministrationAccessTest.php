@@ -117,7 +117,10 @@ class AdministrationAccessTest extends TestCase
         $controlJournal = app(ReportJournalPage::class)->getUrl();
 
         $this->actingAs($admin, 'moonshine')->get($entryUrl)
-            ->assertSeeInOrder(['Отчётность', 'Журналы форм', $controlJournal, $attendanceJournal, $qualityJournal]);
+            ->assertSeeInOrder([
+                'Отчётность', 'Журналы форм', $attendanceJournal, $qualityJournal,
+                'График вентиляторов', 'Календарь предприятия', $controlJournal, 'Импорт данных',
+            ]);
         $this->actingAs($moderator, 'moonshine')->get($entryUrl)
             ->assertSeeInOrder(['Отчётность', 'Журналы форм', $attendanceJournal])
             ->assertDontSee($controlJournal)->assertDontSee($qualityJournal);

@@ -9,7 +9,9 @@
     $description = trim(($name === 'region' ? 'engine-geography-hint ' : '').($suggestions !== null ? 'engine-'.$name.'-hint ' : '').($hasError ? 'engine-'.$name.'-error' : ''));
 @endphp
 <div>
-    <label class="form-label" for="engine-{{ $name }}">{{ $fields[$name] }}@if(in_array($name, ['engine', 'place'], true)) <span aria-hidden="true">*</span>@endif</label>
+    <x-moonshine::form.label for="engine-{{ $name }}" :required="in_array($name, ['engine', 'place'], true)">
+        {{ $fields[$name] }}
+    </x-moonshine::form.label>
     @if($name === 'runtime')
         <x-moonshine::form.input type="number" id="engine-runtime" name="runtime" :value="is_scalar($value) ? $value : null"
             min="0" max="4294967295" step="1" :aria-invalid="$hasError ? 'true' : 'false'" :aria-describedby="$description ?: null" />

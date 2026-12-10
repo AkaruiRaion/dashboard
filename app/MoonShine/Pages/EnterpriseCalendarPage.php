@@ -13,6 +13,12 @@ use MoonShine\UI\Components\Layout\Box;
 
 class EnterpriseCalendarPage extends Page
 {
+    /** @return array<string, string> */
+    public function getBreadcrumbs(): array
+    {
+        return ['#' => $this->getTitle()];
+    }
+
     public function getTitle(): string
     {
         return 'Календарь предприятия';

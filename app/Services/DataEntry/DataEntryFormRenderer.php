@@ -270,9 +270,13 @@ class DataEntryFormRenderer
         return $value;
     }
 
-    private function field(array $definition, string $column): Field
+    public function field(array $definition, string $column): Field
     {
-        $label = $definition['label'].(($definition['required'] ?? false) ? ' *' : '');
+        $label = e($definition['label']);
+        if ($definition['required'] ?? false) {
+            $label .= ' <span class="required">*</span>';
+        }
+
         $field = match ($definition['type']) {
             'hidden_id' => Hidden::make($column),
             'task_division' => Select::make($label, $column)->options(request()->user()?->isSuperUser() ? $this->options('division')

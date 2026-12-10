@@ -6,6 +6,7 @@ namespace App\Services\DataEntry;
 
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
+use App\Models\DataEntryRevision;
 use App\Models\Division;
 use App\Models\EmergencyTask;
 use App\Models\MoonshineUser;
@@ -141,7 +142,7 @@ class DataEntryService
             if (DB::table('entry_emergency_updates')->whereIn('task_id', $tasks->modelKeys())->exists()) {
                 throw ValidationException::withMessages(['report' => 'На задания этой записи ссылается журнал исполнения. Сначала удалите связанные записи исполнения.']);
             }
-            EmergencyTask::query()->whereKey($tasks->modelKeys())->delete();
+            EmergencyTask::query()->whereKey($tasks->modelKeys())->forceDelete();
         });
     }
 
@@ -228,13 +229,19 @@ class DataEntryService
             $values = $entry === null ? [] : Arr::only($entry->attributesToArray(), array_keys($definition['fields']));
         }
         $rows = [];
+        $journalRowKeys = [];
         foreach ($definition['tables'] as $key => $table) {
-            $rows[$key] = $table['model']::query()->where('report_id', $report->id)->orderBy('position')->get()
+            $entries = $table['model']::query()->where('report_id', $report->id)->orderBy('position')->get();
+            $rows[$key] = $entries
                 ->map(fn ($entry): array => ['_row_id' => $entry->id, ...Arr::only($entry->attributesToArray(), array_keys($table['fields']))])
                 ->all();
+            if (in_array($report->assignment->form_key, ['safety_events', 'fan_daily_fact'], true)) {
+                $journalRowKeys[$key] = $entries->map(fn ($entry): string => (string) ($entry->journal_key ?? $entry->id))->all();
+            }
         }
 
-        return ['values' => $values, 'rows' => $rows, 'no_events' => $report->no_events ?? []];
+        return ['values' => $values, 'rows' => $rows, 'no_events' => $report->no_events ?? []]
+            + ($journalRowKeys === [] ? [] : ['journal_row_keys' => $journalRowKeys]);
     }
 
     public function save(MoonshineUser $user, DataEntryAssignment $assignment, array $input): DataEntryReport
@@ -345,6 +352,133 @@ class DataEntryService
         }
 
         return $this->payload($report);
+    }
+
+    public function correctPublished(
+        string $form,
+        object $record,
+        DataEntryReport $report,
+        MoonshineUser $user,
+        ?array $input,
+    ): ?array {
+        $assignment = $report->assignment;
+        $definition = $this->definition($assignment);
+        $published = $report->revisions()->findOrFail($record->revision_id)->snapshot;
+        $working = $this->payload($report);
+        $isDraft = $report->status === DataEntryReport::STATUS_DRAFT;
+        $date = $record->report_date;
+        $table = match ($form) {
+            'safety_events' => 'events',
+            'fan_daily_fact' => 'releases',
+            default => null,
+        };
+        $empty = false;
+        if ($table === null) {
+            $published['values'] = $input ?? [];
+            $working['values'] = $published['values'];
+            $empty = $input === null;
+        } else {
+            $tableName = $definition['tables'][$table]['table'];
+            $frozen = DB::table($tableName)->where('form_version_id', $record->form_version_id)->orderBy('position')->get();
+            $journalKeys = [];
+            $published['rows'][$table] = $frozen->map(function (object $row) use ($definition, $published, $table, &$journalKeys): array {
+                $workingId = $published['rows'][$table][$row->position]['_row_id'] ?? null;
+                $journalKeys[] = (string) ($row->journal_key ?? $workingId ?? '-'.$row->id);
+
+                return Arr::only((array) $row, array_keys($definition['tables'][$table]['fields']))
+                    + ($workingId === null ? [] : ['_row_id' => $workingId]);
+            })->all();
+            $position = $frozen->search(fn (object $row): bool => $row->id === $record->id);
+            $original = $published['rows'][$table][$position];
+            $rowId = $original['_row_id'] ?? null;
+            $replacement = $input === null ? null : array_replace($original, $input);
+            array_splice($published['rows'][$table], $position, 1, $replacement === null ? [] : [$replacement]);
+            $journalKey = $journalKeys[$position];
+            if ($replacement === null) {
+                array_splice($journalKeys, $position, 1);
+            }
+            $empty = $published['rows'][$table] === [];
+            $workingPosition = $rowId === null
+                ? ($isDraft ? false : ($position < count($working['rows'][$table]) ? $position : false))
+                : array_search((int) $rowId, array_column($working['rows'][$table], '_row_id'), true);
+            if ($workingPosition === false) {
+                $identity = $form === 'safety_events' ? 'event_number' : 'release_key';
+                $workingPosition = collect($working['rows'][$table])->search(fn (array $candidate): bool => filled($original[$identity] ?? null)
+                    && mb_strtolower($candidate[$identity] ?? '') === mb_strtolower($original[$identity]));
+            }
+
+            if ($workingPosition !== false) {
+                array_splice($working['rows'][$table], $workingPosition, 1, $replacement === null ? [] : [
+                    array_replace($working['rows'][$table][$workingPosition], Arr::except($replacement, '_row_id')),
+                ]);
+            } elseif ($replacement !== null) {
+                $working['rows'][$table][] = Arr::except($replacement, '_row_id');
+            }
+            if ($replacement !== null || $working['rows'][$table] !== []) {
+                $working['no_events'][$table] = false;
+            }
+        }
+
+        if (! $empty) {
+            $published = $this->validateCorrection($form, $definition, $published, $date);
+        } else {
+            $published['journal_empty'] = true;
+        }
+        if ($table === null && $empty) {
+            $definition['model']::query()->where('report_id', $report->id)->delete();
+        } else {
+            if ($table === null) {
+                $working['values'] = $published['values'];
+            }
+            $working = $this->storeEntries($report, $definition, $working, $user);
+        }
+
+        $after = null;
+        if ($input !== null) {
+            if ($table === null) {
+                $after = $published['values'];
+            } else {
+                $newPosition = $workingPosition === false ? count($working['rows'][$table]) - 1 : $workingPosition;
+                $workingId = $working['rows'][$table][$newPosition]['_row_id'];
+                $published['rows'][$table][$position]['_row_id'] = $workingId;
+                DB::table($tableName)->where('id', $workingId)->update(['journal_key' => $journalKey]);
+                $working['journal_row_keys'][$table][$newPosition] = $journalKey;
+                $after = Arr::except($published['rows'][$table][$position], '_row_id');
+            }
+        }
+        if ($table !== null) {
+            $published['journal_row_keys'][$table] = $journalKeys;
+        }
+        $revision = $this->journalRevision($report, $user, $published, $date, DataEntryReport::STATUS_COMPLETED);
+        app(DailyReportPublication::class)->publishForm($assignment, $revision, $date, $user);
+        if ($isDraft && $table !== null) {
+            $this->journalRevision($report, $user, $working, $date, DataEntryReport::STATUS_DRAFT);
+        }
+
+        return $after;
+    }
+
+    public function validateCorrection(string $form, array $definition, array $payload, string $date, bool $complete = true): array
+    {
+        return Arr::only($this->validator->validate([
+            ...$payload, 'report_date' => $date, 'version' => 0,
+            'intent' => $complete ? 'completed' : 'draft', 'payload_complete' => 1,
+        ], $definition, $form), ['values', 'rows', 'no_events']);
+    }
+
+    public function journalRevision(DataEntryReport $report, MoonshineUser $user, array $payload, string $date, string $status): DataEntryRevision
+    {
+        $report->update([
+            'version' => $report->version + 1, 'status' => $status, 'updated_by' => $user->id,
+            'no_events' => $payload['no_events'] ?? [],
+            'completed_at' => $status === DataEntryReport::STATUS_COMPLETED ? now() : null,
+        ]);
+
+        return $report->revisions()->create([
+            'version' => $report->version, 'status' => $status, 'user_id' => $user->id,
+            'snapshot' => $payload, 'reporting_date' => $date,
+            'ingress_id' => request()->server('DASHBOARD_REQUEST_ID') ?: null,
+        ]);
     }
 
     public function validateBusinessRules(DataEntryAssignment $assignment, array $data): void

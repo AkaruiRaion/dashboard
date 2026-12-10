@@ -9,7 +9,7 @@ import { dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
 
 defineOptions({ inheritAttrs: false });
 defineProps({
-    archiveDivision: String, overviewUrl: String, attendanceUrl: String, sszUrl: String, qualityUrl: String, emergencyUrl: String,
+    archiveDivision: String, overviewUrl: String, attendanceUrl: String,
     from: String, to: String, period: String, today: String, division: [Number, String],
     rows: Array, errors: Object,
 });
@@ -28,10 +28,6 @@ defineProps({
                         <Link :href="attendanceUrl" :data="period === 'custom' ? { period, from, to } : { period }">Сбросить отбор</Link>
                 </template>
             </AttendanceFilters>
-            <nav class="attendance-production-tabs" aria-label="Разделы производства">
-                <Link v-if="sszUrl" :href="sszUrl">ССЗ</Link><Link v-if="qualityUrl" :href="qualityUrl">Качество</Link>
-                <Link v-if="emergencyUrl" :href="emergencyUrl">Аварийные задания</Link><Link :href="attendanceUrl" aria-current="page">Персонал</Link>
-            </nav>
             <p v-for="message in errors" :key="message" role="alert">{{ message }}</p>
             <AttendanceArchive :published-rows="rows">
                 <template #empty>
@@ -53,8 +49,5 @@ defineProps({
 <style scoped>
 .attendance h1 { margin: 0; line-height: 1.2; }
 .attendance-subtitle { color: var(--muted); margin: 8px 0 20px; }
-.attendance-production-tabs { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 18px; }
-.attendance-production-tabs a { border:1px solid var(--line); border-radius:5px; padding:11px 14px; font-size:13px; color:var(--button-text); background:var(--button-bg); text-decoration:none; }
-.attendance-production-tabs a[aria-current=page] { border-color:var(--focus-ring); color:var(--button-active-text); background:var(--button-active-bg); }
 .archive-link { display:inline-block; text-decoration:none; }
 </style>
