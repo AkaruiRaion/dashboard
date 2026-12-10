@@ -147,6 +147,19 @@ class MeetingReportImportTest extends TestCase
         $this->get($page.'?date=2026-12-04')->assertSeeText('За указанную дату редакций нет.');
     }
 
+    public function test_empty_journal_page_links_back_to_revisions_for_the_selected_date(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(CarbonImmutable::parse('2026-12-04 10:00 Europe/Moscow'));
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->upload('2026-12-03', [['shop-18', 'Цех 18', 'Тезисы']])->assertSessionHasNoErrors();
+        $page = app(MeetingReportImportPage::class)->getUrl();
+
+        $this->get($page.'?date=2026-12-03&revisions=2')
+            ->assertSeeText('На этой странице редакций нет.')
+            ->assertSee('href="'.e($page.'?date=2026-12-03&revisions=1').'"', escape: false);
+    }
+
     public function test_only_admins_can_import_and_text_revisions_are_invisible_to_viewers_without_all_grants(): void
     {
         $this->withoutVite();

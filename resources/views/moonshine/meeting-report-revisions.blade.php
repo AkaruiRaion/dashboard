@@ -15,7 +15,11 @@
         <x-moonshine::alert type="error" role="alert">{{ $message }}</x-moonshine::alert>
     @enderror
     @if ($revisions->isEmpty())
-        <p>{{ $date ? 'За указанную дату редакций нет.' : 'Редакций пока нет. Они появятся после первой публикации.' }}</p>
+        @if ($revisions->onFirstPage())
+            <p>{{ $date ? 'За указанную дату редакций нет.' : 'Редакций пока нет. Они появятся после первой публикации.' }}</p>
+        @else
+            <p>На этой странице редакций нет.</p>
+        @endif
     @else
         <div class="overflow-x-auto">
             <table class="table" aria-label="Редакции докладов">
@@ -46,6 +50,10 @@
                 </tbody>
             </table>
         </div>
-        {{ $revisions->links() }}
+    @endif
+    @if ($revisions->hasPages())
+        <nav aria-label="Страницы журнала редакций">
+            {!! \MoonShine\Crud\Components\Paginator::make($revisions) !!}
+        </nav>
     @endif
 </div>

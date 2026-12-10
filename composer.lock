@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5e1ce46454a0082f552ce0fab30c458a",
+    "content-hash": "6d1f563fc1c968db4970fcaf941280bc",
     "packages": [
         {
             "name": "brick/math",
@@ -2457,16 +2457,16 @@
         },
         {
             "name": "moonshine/moonshine",
-            "version": "4.19.2",
+            "version": "4.21.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/moonshine-software/moonshine.git",
-                "reference": "2c24edc0ca0dd44da591d2808b55d988fed53778"
+                "reference": "a00c72cfccc741e27ea658be72293c4c360b4fcd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/moonshine-software/moonshine/zipball/2c24edc0ca0dd44da591d2808b55d988fed53778",
-                "reference": "2c24edc0ca0dd44da591d2808b55d988fed53778",
+                "url": "https://api.github.com/repos/moonshine-software/moonshine/zipball/a00c72cfccc741e27ea658be72293c4c360b4fcd",
+                "reference": "a00c72cfccc741e27ea658be72293c4c360b4fcd",
                 "shasum": ""
             },
             "require": {
@@ -2565,7 +2565,7 @@
                     "type": "boosty"
                 }
             ],
-            "time": "2026-09-11T07:17:55+00:00"
+            "time": "2026-11-06T14:49:58+00:00"
         },
         {
             "name": "moonshine/ru",
@@ -9353,12 +9353,12 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": [],
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
         "php": "^8.3"
     },
-    "platform-dev": [],
+    "platform-dev": {},
     "plugin-api-version": "2.6.0"
 }

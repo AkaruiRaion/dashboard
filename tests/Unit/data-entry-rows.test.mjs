@@ -1,24 +1,38 @@
-import { test } from 'node:test';
+import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../public/assets/js/data-entry-rows.js';
+
+const editors = new Map();
+beforeEach(() => {
+    globalThis.document = {getElementById: id => editors.get(id)};
+});
+afterEach(() => {
+    editors.clear();
+    delete globalThis.document;
+});
 
 function editor(rows = [], limit = 200, inputName = 'entries[10][rows][packages]') {
     const state = globalThis.dataEntryRows({
         rows, limit, inputName, columns: ['_row_id', 'project', 'plan', 'state'],
-        labels: {state: {'1': 'В работе'}}, modalName: inputName, editorId: 'editor',
+        labels: {state: {'1': 'В работе'}}, modalName: inputName, editorId: inputName,
     });
     const inputs = ['project', 'plan', 'state'].map(column => ({
         dataset: {entryColumn: column}, value: '', valid: true,
         checkValidity() { return this.valid; },
         validationMessage: 'Некорректное значение',
         reportValidity() { this.reported = true; },
+        closest(selector) { return selector === 'details[data-entry-optional]' && optional.contains(this) ? optional : null; },
         focus() {},
     }));
-    state.entryInputs = () => inputs;
+    const optional = {open: false, contains: input => input === inputs[1]};
+    editors.set(inputName, {
+        querySelectorAll: selector => selector === '[data-entry-column]' ? inputs : [],
+        querySelector: selector => selector === 'details[data-entry-optional]' ? optional : null,
+    });
     state.$nextTick = callback => callback();
     state.events = [];
     state.$dispatch = event => state.events.push(event);
-    return {state, inputs};
+    return {state, inputs, optional};
 }
 
 test('opening and cancelling creation do not insert a row; confirmation inserts once', () => {
@@ -65,8 +79,9 @@ test('editing is isolated until confirmed and keeps the database row id', () => 
 });
 
 test('empty and invalid input cannot be confirmed', () => {
-    const {state, inputs} = editor();
+    const {state, inputs, optional} = editor();
     state.beginEntryRow();
+    assert.equal(optional.open, false);
     assert.equal(state.confirmEntryRow(), false);
     assert.equal(state.entryRows.length, 0);
     inputs[1].value = '-1';
@@ -74,6 +89,7 @@ test('empty and invalid input cannot be confirmed', () => {
     assert.equal(state.confirmEntryRow(), false);
     assert.equal(state.entryRows.length, 0);
     assert.equal(inputs[1].reported, true);
+    assert.equal(optional.open, true);
 });
 
 test('the row limit blocks additions but allows editing and adding after deletion', () => {
