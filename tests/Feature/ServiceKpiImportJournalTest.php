@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -148,6 +149,41 @@ class ServiceKpiImportJournalTest extends TestCase
         $this->assertDatabaseMissing('service_kpi_indicators', ['code' => 'Dit_Never']);
         $this->assertDatabaseMissing('service_kpi_registers', ['year' => self::YEAR]);
         $this->assertDatabaseCount('service_kpi_month_versions', 0);
+    }
+
+    #[TestWith(['Dit_Duplicate'])]
+    #[TestWith(['dit_duplicate'])]
+    public function test_duplicate_code_reports_both_workbook_cells(string $duplicate): void
+    {
+        $this->withoutVite();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+
+        $response = $this->upload([self::HEADER, ['ДИТ (252)'], ['Dit_Duplicate', 'Срок', 60], [$duplicate, 'Факт', 75]], 'duplicate.xlsx', 'replace');
+
+        $run = DB::table('register_import_runs')->sole();
+        $response->assertRedirect($this->journalUrl(['run' => $run->id]))->assertSessionHasErrors('workbook');
+        $this->assertSame('failed', $run->status);
+        $this->assertDatabaseHas('register_import_items', [
+            'run_id' => $run->id, 'sheet' => 'Лист1', 'row_number' => 4, 'cell' => 'A4',
+            'item_key' => $duplicate, 'result' => 'rejected', 'reason' => 'validation',
+        ]);
+        $this->get($this->journalUrl(['run' => $run->id]))
+            ->assertSee("Код «{$duplicate}» в ячейке A4 повторяется. Первое вхождение в ячейке A3.");
+        $this->assertDatabaseMissing('service_kpi_registers', ['year' => self::YEAR]);
+        $this->assertDatabaseMissing('service_kpi_indicators', ['code' => 'Dit_Duplicate']);
+    }
+
+    public function test_duplicate_group_is_reported_as_a_validation_failure(): void
+    {
+        $this->withoutVite();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+
+        $this->upload([self::HEADER, ['ДИТ (252)'], ['Dit_First', 'Срок', 60], ['дит (252)'], ['Dit_Second', 'Факт', 75]], 'duplicate-group.xlsx');
+
+        $run = DB::table('register_import_runs')->sole();
+        $this->assertDatabaseHas('register_import_items', ['run_id' => $run->id, 'sheet' => 'Лист1', 'row_number' => 4, 'result' => 'rejected', 'reason' => 'validation']);
+        $this->get($this->journalUrl(['run' => $run->id]))->assertSee('Строка 4: служба «дит (252)» повторяется.');
+        $this->assertDatabaseMissing('service_kpi_registers', ['year' => self::YEAR]);
     }
 
     public function test_failure_to_finalize_the_journal_rolls_back_details_snapshots_register_and_catalog(): void

@@ -66,7 +66,7 @@ class ServiceKpiWorkbook extends XlsxWorksheet
         if (! $months) {
             $this->invalidSheet(self::SHEET, 'В заголовке отсутствуют месяцы.', 1, 'C1');
         }
-        $groups = $names = $numbers = [];
+        $groups = $names = $codeRows = [];
         $current = null;
         foreach ($rows as $line => $cells) {
             $number = trim($cells[0] ?? '');
@@ -81,7 +81,7 @@ class ServiceKpiWorkbook extends XlsxWorksheet
                     $this->invalidSheet(self::SHEET, "Строка $line: укажите название показателя.", $line);
                 }
                 if (isset($names[mb_strtolower($label)])) {
-                    $this->invalidSheet(self::SHEET, "Строка $line: служба «$label» повторяется.", $line);
+                    $this->invalidSheet(self::SHEET, "Строка $line: служба «{$label}» повторяется.", $line);
                 }
                 $names[mb_strtolower($label)] = true;
                 $current = $line;
@@ -91,13 +91,21 @@ class ServiceKpiWorkbook extends XlsxWorksheet
             }
             $key = strtolower($number);
             if ($current === null || ! preg_match('/\A[A-Za-z0-9_]{1,80}\z/', $number)
-                || $name === '' || mb_strlen($name) > 512 || isset($numbers[$key])) {
-                $this->invalidSheet(self::SHEET, "Строка $line: проверьте группу, название и уникальность постоянного кода в книге.", $line);
+                || $name === '' || mb_strlen($name) > 512) {
+                $this->invalidSheet(self::SHEET, "Строка $line: проверьте группу, постоянный код и название показателя.", $line);
+            }
+            if (isset($codeRows[$key])) {
+                throw RegisterImportValidationException::at([
+                    'workbook' => 'Лист «'.self::SHEET.'». '."Код «{$number}» в ячейке A$line повторяется. Первое вхождение в ячейке A{$codeRows[$key]}.",
+                ], [
+                    'sheet' => self::SHEET, 'row_number' => $line, 'cell' => 'A'.$line, 'item_key' => $number,
+                    'details' => ['group' => $groups[$current]['name'], 'name' => $name],
+                ]);
             }
             if ($data && max(array_keys($data)) >= count($months) + 2) {
                 $this->invalidSheet(self::SHEET, "Строка $line: значение находится за пределами указанных месяцев.", $line, chr(65 + max(array_keys($data))).$line);
             }
-            $numbers[$key] = true;
+            $codeRows[$key] = $line;
             $values = [];
             foreach ($months as $i => $month) {
                 $values[] = $this->percentage($cells[$i + 2] ?? null, $month, $line, chr(67 + $i).$line, $number, $name, $groups[$current]['name']);
