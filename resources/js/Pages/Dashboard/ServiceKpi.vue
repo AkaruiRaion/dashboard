@@ -45,7 +45,7 @@ watch(() => props.refreshToken, () => dialog.value?.close());
             <dialog ref="dialog" class="attendance-dialog kpi-dialog" @click.self="dialog.close()" aria-labelledby="kpi-dialog-heading">
                 <template v-if="detail"><header class="v31-modalhead"><h2 id="kpi-dialog-heading">{{ source ? 'Источник KPI' : detail.group.name+' · '+kpi.months[detail.month] }}</h2>
                     <form method="dialog"><button autofocus aria-label="Закрыть">×</button></form></header>
-                    <div class="v31-modalbody"><template v-if="source"><p>{{ detail.period.file }}</p><p>Лист: {{ detail.period.sheet }} · Ячейка: {{ detail.period.column+source.row }}</p>
+                    <div class="v31-modalbody"><template v-if="source"><p>{{ source.source?.file ?? detail.period.file }}</p><p>Лист: {{ source.source?.sheet ?? detail.period.sheet }} · Ячейка: {{ (source.source?.column ?? detail.period.column) + (source.source?.row ?? source.row) }}</p>
                         <p>{{ detail.group.name }} · {{ source.number }} · {{ source.name }}</p><b>{{ kpiPercent(source.value) }}</b>
                         <p><button class="source-link" @click="source=null">← К показателям</button></p></template>
                         <ServiceKpiIndicators v-else :period="detail.period" @source="source=$event"/></div></template>

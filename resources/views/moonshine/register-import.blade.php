@@ -41,7 +41,7 @@
     @if (in_array($dataset, ['equipment', 'kpi'], true))
         <a class="btn" href="{{ url()->query(app(\App\MoonShine\Pages\RegisterImportJournalPage::class)->getUrl(), $dataset === 'equipment' ? ['dataset' => $dataset] : []) }}">История раздела</a>
         @if ($dataset === 'kpi')
-            <p>Журнал сейчас содержит попытки импорта оборудования. Подключение KPI ожидает согласования правил хранения истории.</p>
+            <p>В общем журнале пока доступны загрузки оборудования.</p>
         @endif
     @endif
 

@@ -10,6 +10,8 @@ class ServiceKpiWorkbook extends XlsxWorksheet
 {
     public const string SHEET = 'Лист1';
 
+    public const string CODE_HEADER = 'Код показателя';
+
     protected const bool PRESERVE_ROW_NUMBERS = true;
 
     protected const bool READ_PERCENT_STYLES = true;
@@ -25,32 +27,32 @@ class ServiceKpiWorkbook extends XlsxWorksheet
         $books = $record ? ServiceKpiRegister::books($record) : [];
         $existing = ! $allMonths && $record && (int) $record->year === $year ? array_merge(...array_column($books, 'months')) : [];
         $months = array_values(array_diff(ServiceKpiRegister::MONTHS, $existing)) ?: ServiceKpiRegister::MONTHS;
-        $latest = $books ? end($books) : [];
-        $rows = [['№', 'Наименование показателя', ...$months]];
-        foreach ($latest['services'] ?? [] as $group) {
-            $rows[$group['row'] - 1] = [$group['name']];
-            foreach ($group['rows'] as $row) {
-                $rows[$row['row'] - 1] = [$row['number'], $row['name']];
+        $rows = [[self::CODE_HEADER, 'Наименование', ...$months]];
+        $indicators = DB::table('service_kpi_indicators')->whereNull('archived_at')->orderBy('id')->get()->groupBy('group_id');
+        foreach (DB::table('service_kpi_groups')->orderBy('id')->get() as $group) {
+            if ($members = $indicators->get($group->id)) {
+                $rows[] = [$group->name];
+                foreach ($members as $row) {
+                    $rows[] = [$row->code, $row->name];
+                }
             }
         }
-        ksort($rows);
 
         return $rows;
     }
 
-    public function publish(int $year, string $filename, string $path, bool $replace = false): array
+    public function publish(int $year, string $filename, string $path, bool $replace = false, ?int $runId = null): array
     {
-        $record = DB::table('service_kpi_registers')->where('year', $year)->first();
-        $existing = $record ? array_merge(...array_column(ServiceKpiRegister::books($record), 'months')) : [];
-        $rows = $this->read($path, $replace ? [] : array_map('mb_strtolower', $existing));
-
-        return $this->publishRows($year, $filename, $rows, $replace);
+        return $this->publishRows($year, $filename, $this->read($path), $replace, $runId);
     }
 
-    public function publishRows(int $year, string $filename, array $rows, bool $replace): array
+    public function publishRows(int $year, string $filename, array $rows, bool $replace, ?int $runId = null): array
     {
         ksort($rows);
         $header = $rows[1] ?? [];
+        if (mb_strtolower(trim($header[0] ?? '')) !== mb_strtolower(self::CODE_HEADER)) {
+            $this->invalid('В колонке A укажите постоянные коды. Используйте утверждённый шаблон KPI.');
+        }
         unset($rows[1]);
         $months = [];
         for ($col = 2; $col <= ($header ? max(array_keys($header)) : 0); $col++) {
@@ -81,25 +83,26 @@ class ServiceKpiWorkbook extends XlsxWorksheet
                     $this->invalid("Строка $line: служба «$label» повторяется.");
                 }
                 $names[mb_strtolower($label)] = true;
-                $numbers = [];
                 $current = $line;
-                $groups[$line] = ['id' => (string) $line, 'row' => $line, 'name' => $label, 'rows' => []];
+                $groups[$line] = ['row' => $line, 'name' => $label, 'rows' => []];
 
                 continue;
             }
-            if ($current === null || $number === '' || $name === '' || isset($numbers[$number])) {
-                $this->invalid("Строка $line: проверьте службу, название и уникальность номера показателя в службе.");
+            $key = strtolower($number);
+            if ($current === null || ! preg_match('/\A[A-Za-z0-9_]{1,80}\z/', $number)
+                || $name === '' || mb_strlen($name) > 512 || isset($numbers[$key])) {
+                $this->invalid("Строка $line: проверьте группу, название и уникальность постоянного кода в книге.");
             }
             if ($data && max(array_keys($data)) >= count($months) + 2) {
                 $this->invalid("Строка $line: значение находится за пределами указанных месяцев.");
             }
-            $numbers[$number] = true;
+            $numbers[$key] = true;
             $values = [];
             foreach (array_keys($months) as $i) {
                 $value = $this->percentage($cells[$i + 2] ?? null, chr(67 + $i).$line);
                 $values[] = $value;
             }
-            $groups[$current]['rows'][] = ['row' => $line, 'number' => $number, 'name' => $name, 'values' => $values, 'heading' => ! count(array_filter($values, 'is_numeric'))];
+            $groups[$current]['rows'][] = ['row' => $line, 'indicator_code' => $number, 'name' => $name, 'values' => $values];
         }
         if (! $groups) {
             $this->invalid('В книге отсутствуют строки служб и показателей.');
@@ -110,12 +113,12 @@ class ServiceKpiWorkbook extends XlsxWorksheet
             }
         }
 
-        return $this->register->append($year, ['file' => $filename, 'sheet' => self::SHEET, 'months' => $months, 'services' => array_values($groups)], $replace);
+        return $this->register->append($year, ['file' => $filename, 'sheet' => self::SHEET, 'months' => $months, 'services' => array_values($groups)], $replace, $runId);
     }
 
-    private function percentage(?string $raw, string $cell): ?float
+    private function percentage(string|int|float|null $raw, string $cell): ?float
     {
-        $raw = trim($raw ?? '');
+        $raw = trim((string) $raw);
         if ($raw === '') {
             return null;
         }

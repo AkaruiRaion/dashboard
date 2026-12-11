@@ -6,6 +6,7 @@ namespace App\Services\Dashboard;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class ServiceKpiRegister
 {
@@ -24,10 +25,140 @@ class ServiceKpiRegister
         ], ...json_decode($register->additional_workbooks ?? '[]', true, flags: JSON_THROW_ON_ERROR)];
     }
 
+    public function lockForPublication(): void
+    {
+        $lock = DB::table('register_input_revisions')->where('dataset', 'kpi');
+        if (DB::getDriverName() === 'sqlite') {
+            $lock->increment('revision', 0);
+        }
+        $lock->lockForUpdate()->firstOrFail();
+    }
+
+    /** @return array{added:list<string>, updated:list<string>, skipped:list<string>, empty:list<string>, revisions:array<int, string>} */
+    public function append(int $year, array $book, bool $replace = false, ?int $runId = null): array
+    {
+        return DB::transaction(function () use ($year, $book, $replace, $runId): array {
+            $this->lockForPublication();
+            $yearRegister = DB::table('service_kpi_registers')->where('year', $year);
+            $register = (clone $yearRegister)->first();
+            $books = $register ? self::books($register) : [];
+            [$book, $catalog] = $this->identify($book);
+            $current = [];
+            foreach ($books as $stored) {
+                foreach ($stored['months'] as $index => $month) {
+                    $current[$month] = [$stored, $index];
+                }
+            }
+
+            $result = ['added' => [], 'updated' => [], 'skipped' => [], 'empty' => [], 'revisions' => []];
+            $changed = [];
+            $revision = (string) Str::uuid();
+            foreach ($book['months'] as $index => $month) {
+                $incoming = $this->month($book, $index, $catalog);
+                if (! $this->hasValues($incoming)) {
+                    $result['empty'][] = $month;
+
+                    continue;
+                }
+
+                $before = isset($current[$month]) ? $this->month($current[$month][0], $current[$month][1], $catalog) : null;
+                $after = $before === null ? $incoming : $this->mergeMonth($before, $incoming, $replace);
+                if ($after === null) {
+                    $result['skipped'][] = $month;
+
+                    continue;
+                }
+
+                $number = array_search($month, self::MONTHS, true) + 1;
+                if ($changed === [] && $register !== null) {
+                    $this->recordBaseline($year, $register->revision, $current, $catalog);
+                }
+                $this->recordMonth($year, $number, $after, $revision, $replace, $runId);
+                $changed[$month] = $after;
+                $result[$before === null ? 'added' : 'updated'][] = $month;
+                $result['revisions'][$number] = $revision;
+            }
+
+            if ($changed !== []) {
+                $books = array_map(fn (array $stored): array => $this->selectMonths($stored, array_diff($stored['months'], array_keys($changed))), $books);
+                array_push($books, ...array_values($changed));
+                $base = array_shift($books);
+                $books = array_values(array_filter($books, fn (array $stored): bool => $stored['months'] !== []));
+                $indices = array_map(fn (int $column): int => $column - 2, $base['columns']);
+                $values = [
+                    'file' => $base['file'], 'sheet' => $base['sheet'],
+                    'months' => $this->json(array_combine($indices, $base['months'])),
+                    'services' => $this->json($base['services']),
+                    'additional_workbooks' => $this->json($books), 'revision' => $revision,
+                ];
+                if ($register === null) {
+                    DB::table('service_kpi_registers')->insert(['year' => $year, ...$values]);
+                } else {
+                    $yearRegister->update($values);
+                }
+            }
+
+            return $result;
+        }, 3);
+    }
+
+    public function monthRevision(int $year, int $month, string $revision): ?array
+    {
+        $record = DB::table('service_kpi_month_versions')->where(compact('year', 'month', 'revision'))->first();
+
+        return $record === null ? null : [...(array) $record, 'snapshot' => json_decode($record->snapshot, true, flags: JSON_THROW_ON_ERROR)];
+    }
+
+    private function identify(array $book): array
+    {
+        $groups = DB::table('service_kpi_groups')->get()->groupBy(fn (object $group): string => mb_strtolower(Str::squish($group->name)));
+        $table = DB::table('service_kpi_indicators');
+        $catalog = $table->get()->keyBy('code_key')->all();
+        $new = [];
+
+        foreach ($book['services'] as &$group) {
+            $matches = $groups->get(mb_strtolower(Str::squish($group['name'])));
+            if ($matches?->count() !== 1) {
+                throw ValidationException::withMessages(['workbook' => "Строка {$group['row']}: у группы нет однозначного соответствия в справочнике KPI."]);
+            }
+
+            $registered = $matches->first();
+            $group['id'] = $group['group_code'] = $registered->code;
+            $group['name'] = $registered->name;
+            foreach ($group['rows'] as $row) {
+                $key = strtolower($row['indicator_code']);
+                $indicator = $catalog[$key] ?? null;
+                if ($indicator !== null && ($indicator->group_id !== $registered->id || $indicator->archived_at !== null)) {
+                    throw ValidationException::withMessages(['workbook' => "Строка {$row['row']}: код {$indicator->code} архивирован или закреплён за другой группой."]);
+                }
+                if ($indicator === null) {
+                    $data = ['group_id' => $registered->id, 'code' => $row['indicator_code'], 'name' => $row['name']];
+                    $id = $table->insertGetId($data);
+                    $catalog[$key] = (object) ['id' => $id, 'parent_id' => null, ...$data];
+                    $new[] = $key;
+                } elseif ($indicator->name !== $row['name']) {
+                    (clone $table)->where('id', $indicator->id)->update(['name' => $row['name']]);
+                }
+            }
+        }
+        unset($group);
+
+        foreach ($new as $key) {
+            $parent = preg_match('/\A(.+)_\d{2}\z/', (string) $key, $parts) ? ($catalog[$parts[1]] ?? null) : null;
+            if ($parent !== null && $parent->group_id === $catalog[$key]->group_id) {
+                (clone $table)->where('id', $catalog[$key]->id)->update(['parent_id' => $parent->id]);
+                $catalog[$key]->parent_id = $parent->id;
+            }
+        }
+
+        return [$book, $catalog];
+    }
+
     private function selectMonths(array $book, array $months): array
     {
         $indices = array_keys($months);
-        $book['columns'] = array_map(fn (int $i): int => $i + 2, $indices);
+        $columns = $book['columns'] ?? array_map(fn (int $i): int => $i + 2, array_keys($book['months']));
+        $book['columns'] = array_map(fn (int $i): int => $columns[$i], $indices);
         $book['months'] = array_values($months);
         foreach ($book['services'] as &$service) {
             foreach ($service['rows'] as &$row) {
@@ -36,74 +167,127 @@ class ServiceKpiRegister
             }
             unset($row);
         }
+        unset($service);
 
         return $book;
     }
 
-    /** @return array{added:array,skipped:array,empty:array} */
-    public function append(int $year, array $book, bool $replace = false): array
+    private function month(array $book, int $index, array $catalog): array
     {
-        $filled = [];
+        $book = $this->selectMonths($book, [$index => $book['months'][$index]]);
+        $codesById = array_column($catalog, 'code', 'id');
+        $parentIds = array_fill_keys(array_filter(array_column($catalog, 'parent_id')), true);
+        foreach ($book['services'] as &$group) {
+            foreach ($group['rows'] as &$row) {
+                $code = $row['indicator_code'] ?? '';
+                $indicator = $catalog[strtolower($code)] ?? null;
+                if ($indicator === null) {
+                    throw ValidationException::withMessages(['workbook' => 'Опубликованный месяц содержит показатель без постоянного кода. Проверьте перенос идентификаторов KPI.']);
+                }
+                $row['indicator_code'] = $indicator->code;
+                $row['number'] ??= $indicator->code;
+                $row['indicator_id'] = $indicator->id;
+                $row['parent_code'] = $codesById[$indicator->parent_id] ?? null;
+                $row['heading'] ??= isset($parentIds[$indicator->id]) && $row['values'][0] === null;
+                $row['source'] ??= [
+                    'file' => $book['file'], 'sheet' => $book['sheet'],
+                    'column' => chr(65 + $book['columns'][0]), 'row' => $row['row'],
+                ];
+            }
+            unset($row);
+        }
+        unset($group);
+
+        return $book;
+    }
+
+    private function hasValues(array $book): bool
+    {
         foreach ($book['services'] as $group) {
             foreach ($group['rows'] as $row) {
-                foreach ($row['values'] as $index => $value) {
-                    if ($value !== null) {
-                        $filled[$index] = true;
-                    }
+                if ($row['values'][0] !== null) {
+                    return true;
                 }
             }
         }
-        $available = array_intersect_key($book['months'], $filled);
-        if (! $available) {
-            $record = DB::table('service_kpi_registers')->where('year', $year)->first();
-            $existing = $record ? array_merge(...array_column(self::books($record), 'months')) : [];
 
-            return ['added' => [], 'skipped' => array_values(array_intersect($book['months'], $existing)),
-                'empty' => array_values(array_diff($book['months'], $existing))];
+        return false;
+    }
+
+    private function mergeMonth(array $before, array $incoming, bool $replace): ?array
+    {
+        $groups = array_column($before['services'], null, 'group_code');
+        $changed = false;
+        foreach ($incoming['services'] as $group) {
+            $key = $group['group_code'];
+            $filled = array_filter($group['rows'], fn (array $row): bool => $row['values'][0] !== null);
+            if ($filled === []) {
+                continue;
+            }
+
+            if (! isset($groups[$key])) {
+                $groups[$key] = $group;
+                $changed = true;
+
+                continue;
+            }
+
+            $rows = array_column($groups[$key]['rows'], null, 'indicator_code');
+            $incomingRows = array_column($group['rows'], null, 'indicator_code');
+            foreach ($filled as $row) {
+                $code = $row['indicator_code'];
+                $previous = $rows[$code] ?? null;
+                if ($previous === null || $previous['values'][0] === null
+                    || ($replace && (float) $previous['values'][0] !== (float) $row['values'][0])) {
+                    $rows[$code] = $row;
+                    $changed = true;
+                } elseif ($previous['name'] !== $row['name']) {
+                    $rows[$code]['name'] = $row['name'];
+                    $changed = true;
+                }
+
+                $parent = $row['parent_code'];
+                while ($parent !== null && ! isset($rows[$parent]) && isset($incomingRows[$parent])) {
+                    $rows[$parent] = $incomingRows[$parent];
+                    $parent = $rows[$parent]['parent_code'];
+                    $changed = true;
+                }
+            }
+            $groups[$key]['rows'] = array_values($rows);
         }
-        $empty = array_values(array_diff($book['months'], $available));
-        $json = fn (array $data): string => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
-        return DB::transaction(function () use ($year, $book, $available, $empty, $json, $replace): array {
-            $table = DB::table('service_kpi_registers');
-            $created = $table->insertOrIgnore(['year' => $year, 'file' => $book['file'], 'sheet' => $book['sheet'],
-                'months' => $json($available), 'services' => $json($this->selectMonths($book, $available)['services']), 'revision' => (string) Str::uuid()]);
-            if ($created) {
-                return ['added' => array_values($available), 'skipped' => [], 'empty' => $empty];
-            }
-            $yearRegister = $table->where('year', $year);
-            $register = (clone $yearRegister)->lockForUpdate()->firstOrFail();
-            $existing = array_merge(...array_column(self::books($register), 'months'));
-            if ($replace) {
-                $books = self::books($register);
-                foreach ($books as &$previous) {
-                    $keep = array_diff($previous['months'], $available);
-                    $columns = array_intersect_key($previous['columns'], $keep);
-                    $previous = $this->selectMonths($previous, $keep);
-                    $previous['columns'] = array_values($columns);
-                }
-                unset($previous);
-                $base = array_shift($books);
-                $baseMonths = [];
-                foreach ($base['months'] as $i => $label) {
-                    $baseMonths[$base['columns'][$i] - 2] = $label;
-                }
-                $books = array_values(array_filter($books, fn (array $old): bool => $old['months'] !== []));
-                $books[] = $this->selectMonths($book, $available);
-                $yearRegister->update(['months' => $json($baseMonths), 'services' => $json($base['services']),
-                    'additional_workbooks' => $json($books), 'revision' => (string) Str::uuid()]);
+        return $changed ? [...$incoming, 'services' => array_values($groups)] : null;
+    }
 
-                return ['added' => array_values($available), 'skipped' => [], 'empty' => $empty];
-            }
-            $new = array_diff($available, $existing);
-            if ($new) {
-                $extras = json_decode($register->additional_workbooks ?? '[]', true, flags: JSON_THROW_ON_ERROR);
-                $extras[] = $this->selectMonths($book, $new);
-                $yearRegister->update(['additional_workbooks' => $json($extras), 'revision' => (string) Str::uuid()]);
-            }
+    private function recordBaseline(int $year, string $revision, array $current, array $catalog): void
+    {
+        $history = DB::table('service_kpi_month_versions');
+        if ($history->where('year', $year)->exists()) {
+            return;
+        }
+        foreach ($current as $month => [$book, $index]) {
+            DB::table('service_kpi_month_versions')->insert([
+                'year' => $year, 'month' => array_search($month, self::MONTHS, true) + 1,
+                'version' => 1, 'revision' => $revision,
+                'snapshot' => $this->json($this->month($book, $index, $catalog)),
+            ]);
+        }
+    }
 
-            return ['added' => array_values($new), 'skipped' => array_values(array_intersect($book['months'], $existing)),
-                'empty' => array_values(array_diff($empty, $existing))];
-        }, 3);
+    private function recordMonth(int $year, int $month, array $after, string $revision, bool $replace, ?int $runId): void
+    {
+        $history = DB::table('service_kpi_month_versions');
+        $key = compact('year', 'month');
+        $version = (int) (clone $history)->where($key)->max('version');
+        $history->insert([
+            ...$key, 'version' => $version + 1, 'revision' => $revision,
+            'run_id' => $runId, 'mode' => $replace ? 'replace' : 'skip', 'published_at' => now(),
+            'snapshot' => $this->json($after),
+        ]);
+    }
+
+    private function json(array $data): string
+    {
+        return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
     }
 }

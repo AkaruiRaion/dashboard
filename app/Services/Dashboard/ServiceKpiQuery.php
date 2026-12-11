@@ -18,8 +18,11 @@ class ServiceKpiQuery
         $groups = $options = $months = $segments = [];
         $books = ServiceKpiRegister::books($register);
         $baseIds = [];
+        $groupKey = static fn (array $group): string => isset($group['group_code'])
+            ? 'code:'.strtolower($group['group_code'])
+            : 'name:'.mb_strtolower(preg_replace('/\s+/u', ' ', trim($group['name'])));
         foreach ($books[0]['services'] as $original) {
-            $baseIds[mb_strtolower(preg_replace('/\s+/u', ' ', trim($original['name'])))] = $original['id'];
+            $baseIds[$groupKey($original)] = $original['id'];
         }
         foreach ($books as $book) {
             foreach ($book['months'] as $index => $label) {
@@ -27,14 +30,16 @@ class ServiceKpiQuery
                 $months[$m] = $label;
                 $segments[$m] ??= [];
                 foreach ($book['services'] as $source) {
-                    $name = mb_strtolower(preg_replace('/\s+/u', ' ', trim($source['name'])));
-                    $options[$name] ??= ['id' => $baseIds[$name] ?? 's'.substr(hash('sha256', $name), 0, 18), 'name' => $source['name']];
-                    $id = $options[$name]['id'];
+                    $key = $groupKey($source);
+                    $fallbackId = ($source['group_code'] ?? null) === $source['id'] ? $source['id']
+                        : 's'.substr(hash('sha256', mb_strtolower(preg_replace('/\s+/u', ' ', trim($source['name'])))), 0, 18);
+                    $options[$key] ??= ['id' => $baseIds[$key] ?? $fallbackId, 'name' => $source['name']];
+                    $id = $options[$key]['id'];
                     if (($service !== null && $id !== $service) || ($month !== null && $month !== $m)) {
                         continue;
                     }
-                    $groups[$name] ??= [...$options[$name], 'periods' => [], 'sum' => 0.0, 'count' => 0, 'low' => 0, 'deviating' => false];
-                    $group = &$groups[$name];
+                    $groups[$key] ??= [...$options[$key], 'periods' => [], 'sum' => 0.0, 'count' => 0, 'low' => 0, 'deviating' => false];
+                    $group = &$groups[$key];
                     $values = $rows = [];
                     foreach ($source['rows'] as $row) {
                         $v = $row['values'][$index];
@@ -43,6 +48,8 @@ class ServiceKpiQuery
                         }
                         if (! $overview) {
                             $rows[] = ['row' => $row['row'], 'name' => $row['name'], 'number' => $row['number'], 'value' => $v,
+                                'code' => $row['indicator_code'] ?? null,
+                                'source' => $row['source'] ?? null,
                                 'heading' => $row['heading'] ?? ! count(array_filter($row['values'], 'is_numeric'))];
                         }
                     }

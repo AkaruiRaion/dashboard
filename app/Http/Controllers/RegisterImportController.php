@@ -47,7 +47,8 @@ class RegisterImportController extends Controller
         } elseif ($dataset === 'kpi') {
             $result = app(ServiceKpiWorkbook::class)->publish((int) $context['year'], $filename, $path, $replace);
             $message = 'Опубликованы месяцы: '.(implode(', ', $result['added']) ?: '—')
-                .'. Уже были в реестре: '.(implode(', ', $result['skipped']) ?: '—')
+                .'. Обновлены: '.(implode(', ', $result['updated']) ?: '—')
+                .'. Без изменений: '.(implode(', ', $result['skipped']) ?: '—')
                 .'. Без значений: '.(implode(', ', $result['empty']) ?: '—').'.';
         } else {
             $register = app(OpimRegister::class);

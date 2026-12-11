@@ -41,14 +41,14 @@ class MonthlyRegisterEntry
                     }
                 }
             }
-            $rows = [1 => ['№', 'Показатель', ServiceKpiRegister::MONTHS[$month - 1]]];
+            $rows = [1 => [ServiceKpiWorkbook::CODE_HEADER, 'Показатель', ServiceKpiRegister::MONTHS[$month - 1]]];
             foreach ($latest['services'] as $group) {
-                $rows[$group['row']] = [$group['name']];
+                $rows[] = [$group['name']];
                 foreach ($group['rows'] as $indicator) {
-                    $key = $indicator['row'];
+                    $key = array_key_last($rows) + 1;
                     $value = $index === false ? null : $indicator['values'][$index];
                     $cells[$key] = ['label' => $group['name'].' · '.$indicator['number'].' · '.$indicator['name'], 'value' => $value];
-                    $rows[$key] = [$indicator['number'], $indicator['name'], $value];
+                    $rows[$key] = [$indicator['indicator_code'], $indicator['name'], $value];
                 }
             }
         }
@@ -60,9 +60,12 @@ class MonthlyRegisterEntry
     public function save(string $kind, int $year, int $month, string $version, array $values): void
     {
         DB::transaction(function () use ($kind, $year, $month, $version, $values): void {
-            $table = $kind === 'cash_entry' ? 'cash_flow_statements' : 'service_kpi_registers';
-            DB::table($table)->where('year', 2026)->lockForUpdate()->firstOrFail();
-            DB::table($table)->where('year', $year)->lockForUpdate()->first();
+            if ($kind === 'cash_entry') {
+                DB::table('cash_flow_statements')->where('year', 2026)->lockForUpdate()->firstOrFail();
+                DB::table('cash_flow_statements')->where('year', $year)->lockForUpdate()->first();
+            } else {
+                app(ServiceKpiRegister::class)->lockForPublication();
+            }
             $grid = $this->grid($kind, $year, $month);
             if ($grid['version'] !== $version || array_diff_key($grid['cells'], $values) || array_diff_key($values, $grid['cells'])) {
                 throw ValidationException::withMessages(['version' => 'Данные месяца изменились или форма получена не полностью. Откройте месяц заново.']);
@@ -75,7 +78,7 @@ class MonthlyRegisterEntry
                 $this->cash->apply($year, $rows);
             } else {
                 $result = $this->kpi->publishRows($year, 'Ручной ввод', $rows, true);
-                if (! $result['added']) {
+                if ($result['empty'] !== []) {
                     throw ValidationException::withMessages(['values' => 'Введите хотя бы одно значение KPI.']);
                 }
             }

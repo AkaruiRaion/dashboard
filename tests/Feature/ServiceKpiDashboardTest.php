@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
+use App\Services\Dashboard\ServiceKpiRegister;
 use App\Services\Dashboard\ServiceKpiWorkbook;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -153,9 +154,9 @@ class ServiceKpiDashboardTest extends TestCase
         try {
             $workbook->write($path, $workbook->template(2026, false));
             $this->assertSame('Ноябрь', $workbook->read($path)[1][2]);
-            $rows = [['№', 'Показатель', 'Январь', 'Февраль'], ['Служба А'], ['1', 'Выпуск', 0.98, 0],
-                5 => ['2', 'Срок', ['formula' => '100-1', 'value' => 99]],
-                6 => ['3', 'Группа'], 7 => ['Служба Б'], 8 => ['1', 'Брак', '97,99999%']];
+            $rows = [[ServiceKpiWorkbook::CODE_HEADER, 'Показатель', 'Январь', 'Февраль'], ['ДИТ (252)'], ['Dit_Test_01', 'Выпуск', 0.98, 0],
+                5 => ['Dit_Test_02', 'Срок', ['formula' => '100-1', 'value' => 99]],
+                6 => ['Dit_Test_03', 'Группа'], 7 => ['ФЭО (259)'], 8 => ['Feo_Test_01', 'Брак', '97,99999%']];
             $workbook->write($path, $rows);
             $zip = new ZipArchive;
             $this->assertTrue($zip->open($path));
@@ -173,28 +174,131 @@ class ServiceKpiDashboardTest extends TestCase
                 ->where('kpi.matrix.0.periods.1.rows.1.row', 6)->where('kpi.matrix.0.periods.1.rows.1.value', 99)->where('kpi.matrix.0.periods.1.rows.2.value', null));
             $this->assertNotSame($token, $this->getJson(route('dashboard.changes'))->json('token'));
             $revision = DB::table('service_kpi_registers')->where('year', 2027)->value('revision');
-            $workbook->write($path, [...$rows, ['1', 'Повтор номера', 100]]);
+            $workbook->write($path, [...$rows, ['dit_test_01', 'Повтор кода в другой группе', 100]]);
             $this->assertThrows($publish, ValidationException::class);
-            $workbook->write($path, [['№', 'Показатель', 'Март'], ['Служба'], ['1', 'Брак', 120]]);
+            $workbook->write($path, [[ServiceKpiWorkbook::CODE_HEADER, 'Показатель', 'Январь'], ['ФЭО (259)'], ['Feo_Test_01', 'Брак', 120]]);
             $this->assertThrows($publish, ValidationException::class);
             $this->assertDatabaseHas('service_kpi_registers', ['year' => 2027, 'revision' => $revision]);
-            $workbook->write($path, [['№', 'Показатель', 'Март', 'Январь', 'Апрель'], ['Служба Б'], 5 => ['1', 'Брак', 0, 100],
-                8 => ['Служба А'], 10 => ['1', 'Выпуск', 100, 'исправление старого месяца']]);
-            $this->assertSame(['added' => ['Март'], 'skipped' => ['Январь'], 'empty' => ['Апрель']], $publish());
-            $this->get(route('dashboard.kpi', ['year' => 2027, 'service' => '2']))->assertInertia(fn (Page $p) => $p
+            $workbook->write($path, [[ServiceKpiWorkbook::CODE_HEADER, 'Показатель', 'Март', 'Январь', 'Апрель'], ['ФЭО (259)'], 5 => ['Feo_Test_01', 'Брак', 0, 100],
+                8 => ['ДИТ (252)'], 10 => ['Dit_Test_01', 'Выпуск', 100, 91]]);
+            $result = $publish();
+            $this->assertSame(['Март'], $result['added']);
+            $this->assertSame(['Январь'], $result['skipped']);
+            $this->assertSame(['Апрель'], $result['empty']);
+            $this->get(route('dashboard.kpi', ['year' => 2027, 'service' => 'Dit']))->assertInertia(fn (Page $p) => $p
                 ->where('kpi.matrix.0.periods.1.rows.0.value', 98)->where('kpi.matrix.0.periods.1.rows.0.row', 3)
                 ->where('kpi.matrix.0.periods.3.rows.0.value', 100)->where('kpi.matrix.0.periods.3.rows.0.row', 11)
                 ->where('kpi.matrix.0.periods.3.column', 'C')->missing('kpi.months.4'));
             $after = DB::table('service_kpi_registers')->where('year', 2027)->value('revision');
             $publish();
             $this->assertDatabaseHas('service_kpi_registers', ['year' => 2027, 'revision' => $after]);
-            $workbook->write($path, [['№', 'Наименование', 'Январь'], ['Служба А'], ['1', 'Выпуск', 55]]);
+            $workbook->write($path, [[ServiceKpiWorkbook::CODE_HEADER, 'Наименование', 'Январь'], ['ДИТ (252)'], ['Dit_Test_01', 'Выпуск', 55]]);
             $publish(replace: true);
-            $this->get(route('dashboard.kpi', ['year' => 2027, 'service' => '2']))->assertInertia(fn (Page $p) => $p
-                ->where('kpi.matrix.0.periods.1.rows.0.value', 55)->where('kpi.matrix.0.periods.3.rows.0.value', 100));
+            $this->get(route('dashboard.kpi', ['year' => 2027, 'service' => 'Dit']))->assertInertia(fn (Page $p) => $p
+                ->where('kpi.matrix.0.periods.1.rows.0.value', 55)->where('kpi.matrix.0.periods.1.rows.1.value', 99)
+                ->where('kpi.matrix.0.periods.1.rows.1.source.column', 'C')->where('kpi.matrix.0.periods.3.rows.0.value', 100));
             $this->get(route('dashboard.kpi', ['year' => 2026]))->assertInertia(fn (Page $p) => $p->where('kpi.count', 1660));
         } finally {
             unlink($path);
         }
+    }
+
+    public function test_monthly_versions_preserve_codes_values_names_and_all_publications_of_an_import(): void
+    {
+        $workbook = app(ServiceKpiWorkbook::class);
+        $register = app(ServiceKpiRegister::class);
+        $header = [ServiceKpiWorkbook::CODE_HEADER, 'Наименование', 'Январь', 'Февраль'];
+        $base = [1 => $header, ['ДИТ (252)'], ['Dit_History', 'Первое имя', 76], ['Dit_Fill', 'Заполнение'], ['Dit_Keep', 'Остаётся', 50]];
+        $first = $workbook->publishRows(2028, 'first.xlsx', $base, false);
+        $this->assertSame(['Январь'], $first['added']);
+        $this->assertSame(['Февраль'], $first['empty']);
+        $this->assertSame([], $workbook->publishRows(2028, 'copy.xlsx', $base, true)['revisions']);
+
+        $next = [1 => $header, ['ДИТ (252)'], ['Dit_Fill', 'Заполнение', 0], ['DIT_HISTORY', 'Первое имя', 12], ['Dit_New', 'Новый', 33]];
+        $second = $workbook->publishRows(2028, 'skip.xlsx', $next, false);
+        $this->assertSame(['Январь'], $second['updated']);
+        $run = DB::table('register_import_runs')->insertGetId([
+            'dataset' => 'kpi', 'source' => 'kpi', 'trigger' => 'manual', 'started_at' => now(), 'status' => 'running', 'stage' => 'registered',
+        ]);
+        $final = [1 => $header, ['ДИТ (252)'], ['Dit_New', 'Новый', null, 18], ['dit_history', 'Новое имя', 0, 32]];
+        $third = $workbook->publishRows(2028, 'replace.xlsx', $final, true, $run);
+        $this->assertSame(['Январь'], $third['updated']);
+        $this->assertSame(['Февраль'], $third['added']);
+        $this->assertSame($third['revisions'][1], $third['revisions'][2]);
+        $this->assertSame(2, DB::table('service_kpi_month_versions')->where('run_id', $run)->count());
+
+        $read = fn (array $result): array => array_column($register->monthRevision(2028, 1, $result['revisions'][1])['snapshot']['services'][0]['rows'], null, 'indicator_code');
+        $early = $read($first);
+        $filled = $read($second);
+        $latest = $read($third);
+        $this->assertEquals([76], $early['Dit_History']['values']);
+        $this->assertEquals([76], $filled['Dit_History']['values']);
+        $this->assertEquals([0], $filled['Dit_Fill']['values']);
+        $this->assertEquals([33], $latest['Dit_New']['values']);
+        $this->assertEquals([50], $latest['Dit_Keep']['values']);
+        $this->assertEquals([0], $latest['Dit_History']['values']);
+        $this->assertSame('Первое имя', $early['Dit_History']['name']);
+        $this->assertSame('Новое имя', $latest['Dit_History']['name']);
+        $this->assertSame($early['Dit_History']['indicator_id'], $latest['Dit_History']['indicator_id']);
+        $this->assertSame('first.xlsx', $latest['Dit_Keep']['source']['file']);
+        $this->assertSame([], $workbook->publishRows(2028, 'repeat.xlsx', [1 => $header, ['ДИТ (252)'], $final[4], $final[3]], true)['revisions']);
+        $this->assertDatabaseHas('service_kpi_registers', ['year' => 2028, 'revision' => $third['revisions'][1]]);
+
+        $nextYear = $workbook->publishRows(2029, 'new-year.xlsx', $final, true);
+        $this->assertNotSame($third['revisions'][1], $nextYear['revisions'][1]);
+        $this->assertSame($early['Dit_History']['indicator_id'], $register->monthRevision(2029, 1, $nextYear['revisions'][1])['snapshot']['services'][0]['rows'][1]['indicator_id']);
+    }
+
+    public function test_failure_during_second_month_rolls_back_first_month_and_new_codes(): void
+    {
+        $writes = 0;
+        DB::connection()->beforeExecuting(static function (string $sql) use (&$writes): void {
+            if (str_starts_with($sql, 'insert') && str_contains($sql, 'service_kpi_month_versions') && ++$writes === 2) {
+                throw new RuntimeException('Simulated KPI history write failure');
+            }
+        });
+        $rows = [1 => [ServiceKpiWorkbook::CODE_HEADER, 'Наименование', 'Январь', 'Февраль'], ['ДИТ (252)'], ['Dit_Rollback', 'Показатель', 60, 70]];
+        $publish = fn (): array => app(ServiceKpiWorkbook::class)->publishRows(2028, 'rollback.xlsx', $rows, true);
+        $this->assertThrows($publish, RuntimeException::class, 'Simulated KPI history write failure');
+        $this->assertDatabaseMissing('service_kpi_registers', ['year' => 2028]);
+        $this->assertDatabaseMissing('service_kpi_month_versions', ['year' => 2028]);
+        $this->assertDatabaseMissing('service_kpi_indicators', ['code' => 'Dit_Rollback']);
+        $this->assertCount(2, $publish()['revisions']);
+    }
+
+    public function test_first_change_keeps_the_legacy_months_and_parent_relationships_restorable(): void
+    {
+        $year = 2026;
+        $annual = DB::table('service_kpi_registers')->where('year', $year)->sole();
+        $previousBook = ServiceKpiRegister::books($annual)[0];
+        $indicator = $previousBook['services'][0]['rows'][0];
+        $rows = [1 => [ServiceKpiWorkbook::CODE_HEADER, 'Наименование', 'Январь'], [$previousBook['services'][0]['name']],
+            [$indicator['indicator_code'], $indicator['name'], 0]];
+        $result = app(ServiceKpiWorkbook::class)->publishRows($year, 'january.xlsx', $rows, true);
+        $register = app(ServiceKpiRegister::class);
+        $before = $register->monthRevision($year, 1, $annual->revision);
+        $after = $register->monthRevision($year, 1, $result['revisions'][1]);
+        $this->assertNull($before['published_at']);
+        $this->assertSame([$indicator['values'][0]], $before['snapshot']['services'][0]['rows'][0]['values']);
+        $this->assertEquals([0], $after['snapshot']['services'][0]['rows'][0]['values']);
+        $groups = array_column($before['snapshot']['services'], null, 'group_code');
+        $workshop = array_column($groups['Ceh_001']['rows'], null, 'indicator_code');
+        $this->assertSame('Ceh_001_03', $workshop['Ceh_001_03_01']['parent_code']);
+        $this->assertNotNull($register->monthRevision($year, 2, $annual->revision));
+        $this->assertNull($register->monthRevision($year, 2, $result['revisions'][1]));
+    }
+
+    public function test_approved_workbook_can_publish_and_repeat_in_a_new_year(): void
+    {
+        $path = storage_path('app/excel-templates/KPI.xlsx');
+        if (! is_file($path)) {
+            $this->markTestSkipped('Локальный утверждённый шаблон KPI отсутствует.');
+        }
+
+        $workbook = app(ServiceKpiWorkbook::class);
+        $first = $workbook->publish(2030, 'KPI.xlsx', $path);
+        $this->assertNotEmpty($first['revisions']);
+        $this->assertSame([], $workbook->publish(2030, 'KPI.xlsx', $path, true)['revisions']);
+        $this->assertSame(count($first['added']), DB::table('service_kpi_month_versions')->where('year', 2030)->count());
     }
 }
