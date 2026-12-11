@@ -6,7 +6,6 @@ namespace App\Services\Dashboard;
 
 use DOMXPath;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 
 class RegisterWorkbook extends XlsxWorksheet
 {
@@ -84,9 +83,13 @@ class RegisterWorkbook extends XlsxWorksheet
         $data = array_filter($rows, fn (int $line): bool => $line > $headerLine, ARRAY_FILTER_USE_KEY);
         $normalized = [1 => $legacyHeader];
         if ($monthly && $year === null) {
-            throw ValidationException::withMessages(['year' => 'Выберите отчётный год для книги ОГМех.']);
+            throw EquipmentImportValidationException::at(
+                ['year' => 'Выберите отчётный год для книги ОГМех.'],
+                ['sheet' => $sheet],
+            );
         }
         $merges = $monthly ? $this->monthMerges($xml) : [];
+        $placeholders = $filledBlocks = [];
         ksort($data);
         foreach ($data as $line => $cells) {
             $cells = array_filter(array_map(fn (?string $value): string => Str::trim($value ?? ''), $cells), fn (string $value): bool => $value !== '');
@@ -99,23 +102,46 @@ class RegisterWorkbook extends XlsxWorksheet
                 continue;
             }
             if (max(array_keys($cells)) >= count(self::EQUIPMENT_MONTHLY_HEADER)) {
-                $this->invalidSheet($sheet, "Строка $line. Лишние столбцы после F.");
+                $this->invalidSheet($sheet, "Строка $line. Лишние столбцы после F.", $line);
             }
 
             while ($merges !== [] && $merges[array_key_first($merges)] < $line) {
                 unset($merges[array_key_first($merges)]);
             }
             $anchor = array_key_first($merges);
-            $monthName = $anchor !== null && $anchor <= $line ? ($rows[$anchor][0] ?? '') : ($cells[0] ?? '');
+            $anchor = $anchor !== null && $anchor <= $line ? $anchor : null;
+            $monthName = $anchor === null ? ($cells[0] ?? '') : ($rows[$anchor][0] ?? '');
             $month = array_search(mb_strtolower(Str::trim($monthName)), self::MONTHS, true);
             if ($month === false) {
-                $this->invalidSheet($sheet, "Ячейка A$line. Укажите название месяца на русском языке.");
+                $this->invalidSheet($sheet, "Ячейка A$line. Укажите название месяца на русском языке.", $line, "A$line");
+            }
+            if ($anchor !== null) {
+                if (array_intersect_key($cells, [2 => true, 3 => true, 4 => true, 5 => true])) {
+                    $filledBlocks[$anchor] = true;
+                } else {
+                    $placeholders[$line] = $anchor;
+                }
             }
             $normalized[$line] = [(string) $year, (string) ($month + 1), $cells[1] ?? null, null,
                 $cells[2] ?? null, $cells[3] ?? null, $cells[4] ?? null, $cells[5] ?? null];
         }
+        foreach (array_diff($placeholders, array_keys($filledBlocks)) as $line => $anchor) {
+            unset($normalized[$line]);
+        }
 
         return ['sheet' => $sheet, 'rows' => $normalized];
+    }
+
+    protected function invalidSheet(string $name, string $message, ?int $row = null, ?string $cell = null): never
+    {
+        if ($this->dataset !== 'equipment') {
+            parent::invalidSheet($name, $message, $row, $cell);
+        }
+
+        throw EquipmentImportValidationException::at(['workbook' => 'Лист «'.$name.'». '.$message], [
+            'sheet' => $name, 'row_number' => $row >= 1 && $row <= 1048576 ? $row : null,
+            'cell' => $cell !== null && preg_match('/\A[A-Z]{1,3}[1-9][0-9]{0,6}\z/', $cell) ? $cell : null,
+        ]);
     }
 
     /** @return array<int, int> */

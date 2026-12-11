@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\MoonShine\Pages;
+
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use MoonShine\Laravel\MoonShineAuth;
+use MoonShine\Laravel\Pages\Page;
+use MoonShine\UI\Components\FlexibleRender;
+use MoonShine\UI\Components\Layout\Box;
+use stdClass;
+
+class RegisterImportJournalPage extends Page
+{
+    public const array DATASETS = ['equipment' => 'Оборудование'];
+
+    private const array RESULTS = ['added' => 'Добавлено', 'replaced' => 'Изменено', 'skipped' => 'Пропущено', 'rejected' => 'Отклонено'];
+
+    private const array SELECTS = [
+        'dataset' => ['Раздел', self::DATASETS],
+        'mode' => ['Режим', ['skip' => 'Пропуск', 'replace' => 'Замена']],
+        'trigger' => ['Способ запуска', ['manual' => 'Вручную', 'automatic' => 'Автоматически']],
+        'status' => ['Статус', ['running' => 'Не завершена', 'succeeded' => 'Обработана', 'failed' => 'Ошибка']],
+    ];
+
+    public function getTitle(): string
+    {
+        return 'Журнал загрузок';
+    }
+
+    public function getBreadcrumbs(): array
+    {
+        return [app(DataImportPage::class)->getUrl() => 'Импорт данных', '#' => $this->getTitle()];
+    }
+
+    protected function components(): iterable
+    {
+        abort_unless(MoonShineAuth::getGuard()->user()?->isSuperUser(), 403);
+        $filters = request()->validate([
+            'run' => ['nullable', 'integer', 'min:1'],
+            'item' => ['nullable', 'integer', 'min:1'],
+            'result' => ['nullable', 'in:'.implode(',', array_keys(self::RESULTS))],
+            'filename' => ['nullable', 'string', 'max:255'],
+            'dataset' => ['nullable', 'in:'.implode(',', array_keys(self::DATASETS))],
+            'year' => ['nullable', 'integer', 'between:1900,9998'],
+            'month' => ['nullable', 'integer', 'between:1,12'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+            'mode' => ['nullable', 'in:skip,replace'],
+            'trigger' => ['nullable', 'in:manual,automatic'],
+            'status' => ['nullable', 'in:running,succeeded,failed'],
+        ]);
+        abort_if(isset($filters['item']) && ! isset($filters['run']), 404);
+        $pageUrl = $this->getUrl();
+        $selects = self::SELECTS;
+        $results = self::RESULTS;
+        $run = isset($filters['run']) ? DB::table('register_import_runs')->where('id', $filters['run'])->firstOrFail() : null;
+        $viewData = $run ? $this->details($run, $filters) : $this->listing($filters);
+
+        return [Box::make($run ? 'Попытка №'.$run->id : 'Попытки импорта', [
+            FlexibleRender::make(view('moonshine.register-import-journal', [
+                ...compact('filters', 'pageUrl', 'run', 'selects', 'results'), ...$viewData,
+            ])),
+        ])];
+    }
+
+    private function listing(array $filters): array
+    {
+        $query = DB::table('register_import_runs');
+        foreach (array_keys(self::SELECTS) as $field) {
+            if (isset($filters[$field])) {
+                $query->where($field, $filters[$field]);
+            }
+        }
+        if (isset($filters['filename'])) {
+            $search = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($filters['filename']));
+            $query->whereRaw("filename_search LIKE ? ESCAPE '!'", ["%$search%"]);
+        }
+        if (isset($filters['year']) || isset($filters['month'])) {
+            $query->where(function (Builder $query) use ($filters): void {
+                $query->whereExists(function (Builder $items) use ($filters): void {
+                    $items->selectRaw('1')->from('register_import_items')->whereColumn('run_id', 'register_import_runs.id');
+                    foreach (['year', 'month'] as $field) {
+                        if (isset($filters[$field])) {
+                            $items->where($field, $filters[$field]);
+                        }
+                    }
+                });
+                if (! isset($filters['month'])) {
+                    $query->orWhere(fn (Builder $run) => $run->where('report_year', $filters['year'])
+                        ->whereNotExists(fn (Builder $items) => $items->selectRaw('1')->from('register_import_items')
+                            ->whereColumn('run_id', 'register_import_runs.id')->whereNotNull('year')));
+                }
+            });
+        }
+        if (isset($filters['from'])) {
+            $query->where('started_at', '>=', Carbon::parse($filters['from'], 'Europe/Moscow')->startOfDay()->utc());
+        }
+        if (isset($filters['to'])) {
+            $query->where('started_at', '<', Carbon::parse($filters['to'], 'Europe/Moscow')->startOfDay()->addDay()->utc());
+        }
+        $runs = $query->orderByDesc('started_at')->orderByDesc('id')->simplePaginate(20)->withQueryString();
+        $summaries = DB::table('register_import_items')->whereIn('run_id', $runs->pluck('id'))
+            ->select('run_id', 'result')
+            ->selectRaw('MIN(year * 100 + month) AS first_period, MAX(year * 100 + month) AS last_period, COUNT(*) AS quantity')
+            ->where(fn (Builder $items) => $items->where('result', '<>', 'rejected')->orWhereNotNull('row_number'))
+            ->groupBy('run_id', 'result')->get()->groupBy('run_id');
+
+        return compact('runs', 'summaries');
+    }
+
+    private function details(stdClass $run, array $filters): array
+    {
+        $query = DB::table('register_import_items')->where('run_id', $run->id);
+        $items = (clone $query)->when(isset($filters['result']), fn (Builder $items) => $items->where('result', $filters['result']))
+            ->orderBy('id')->simplePaginate(40)->withQueryString();
+        $counts = (clone $query)->where(fn (Builder $items) => $items->where('result', '<>', 'rejected')->orWhereNotNull('row_number'))
+            ->select('result')->selectRaw('COUNT(*) AS quantity')->groupBy('result')->pluck('quantity', 'result');
+        $periods = (clone $query)->whereNotNull('year')->distinct()->orderBy('year')->pluck('year');
+        $item = isset($filters['item']) ? $query->where('id', $filters['item'])->firstOrFail() : null;
+        $history = $item ? $this->equipmentHistory($run, $item) : null;
+        $currentRevision = $run->revision === null ? null : DB::table('register_input_revisions')
+            ->where('dataset', $run->dataset)->value('revision');
+
+        return compact('items', 'counts', 'periods', 'item', 'history', 'currentRevision');
+    }
+
+    private function equipmentHistory(stdClass $run, stdClass $item): array
+    {
+        abort_unless($run->dataset === 'equipment' && $item->source_key && $item->history_revision, 404);
+        $revision = (int) $item->history_revision;
+        $versions = DB::table('equipment_repair_versions')->select('previous')->where('source_key', $item->source_key);
+        $row = DB::table('equipment_repair_archive')->where('source_key', $item->source_key)
+            ->select('unit_label', 'park', 'plan', 'fact', 'unplanned', 'snapshot')
+            ->selectSub((clone $versions)->where('revision', $revision)->limit(1), 'before_values')
+            ->selectSub($versions->where('revision', '>', $revision)->orderBy('revision')->limit(1), 'after_values')
+            ->firstOrFail();
+
+        return [
+            'before' => $row->before_values === null ? null : json_decode($row->before_values, true, flags: JSON_THROW_ON_ERROR),
+            'after' => $row->after_values === null ? (array) $row : json_decode($row->after_values, true, flags: JSON_THROW_ON_ERROR),
+        ];
+    }
+}

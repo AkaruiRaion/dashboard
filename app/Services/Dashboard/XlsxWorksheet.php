@@ -137,30 +137,30 @@ abstract class XlsxWorksheet
                 $raw = $xml->query('s:v', $cell)->item(0)?->textContent;
                 $value = match ($type) {
                     'inlineStr' => $this->strings($xml, $cell),
-                    's' => $strings[$raw] ?? $this->invalidSheet($name, "Некорректная строка в ячейке $ref."),
-                    'b', 'e' => $this->invalidSheet($name, "Исправьте значение в ячейке $ref."),
+                    's' => $strings[$raw] ?? $this->invalidSheet($name, "Некорректная строка в ячейке $ref.", $number, $ref),
+                    'b', 'e' => $this->invalidSheet($name, "Исправьте значение в ячейке $ref.", $number, $ref),
                     default => $raw,
                 };
                 if ($value === null && ! $xml->query('s:f', $cell)->length) {
                     continue;
                 }
                 if (! preg_match($cellAddress, $ref, $match)) {
-                    $this->invalidSheet($name, "Лишний столбец или неверный адрес ячейки $ref.");
+                    $this->invalidSheet($name, "Лишний столбец или неверный адрес ячейки $ref.", $number, $ref);
                 }
                 $index = ord($match[1]) - 65;
                 if (array_key_exists($index, $cells)) {
-                    $this->invalidSheet($name, "Повторяется ячейка $ref.");
+                    $this->invalidSheet($name, "Повторяется ячейка $ref.", $number, $ref);
                 }
                 if (in_array($index, $this->dateColumns(), true) && in_array($type, ['', 'n'], true) && is_numeric($value)) {
                     $serial = (float) $value;
                     if ($serial < 0 || $serial > 2958465 || floor($serial) !== $serial || (! $use1904 && $serial === 60.0)) {
-                        $this->invalidSheet($name, "Некорректная дата в ячейке $ref.");
+                        $this->invalidSheet($name, "Некорректная дата в ячейке $ref.", $number, $ref);
                     }
                     $epoch = $use1904 ? '1904-01-01' : ($serial < 60 ? '1899-12-31' : '1899-12-30');
                     $value = (new \DateTimeImmutable($epoch))->modify('+'.(int) $serial.' days')->format('Y-m-d');
                 }
                 if (static::PRESERVE_ROW_NUMBERS && substr($ref, 1) !== (string) $number) {
-                    $this->invalidSheet($name, "Адрес ячейки $ref расходится с номером строки.");
+                    $this->invalidSheet($name, "Адрес ячейки $ref расходится с номером строки.", $number, $ref);
                 }
                 if ($xml->query('s:f', $cell)->length) {
                     if (static::REJECT_FORMULAS) {
@@ -314,7 +314,7 @@ abstract class XlsxWorksheet
         }
     }
 
-    protected function invalidSheet(string $name, string $message): never
+    protected function invalidSheet(string $name, string $message, ?int $row = null, ?string $cell = null): never
     {
         $this->invalid('Лист «'.$this->sheetName().'». '.$message);
     }

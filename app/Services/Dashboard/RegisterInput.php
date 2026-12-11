@@ -16,7 +16,7 @@ class RegisterInput
 {
     public function __construct(private EngineRegister $engines) {}
 
-    public function import(string $dataset, array $rows, bool $replace, string $source, ?string $sheet = null): array
+    public function import(string $dataset, array $rows, bool $replace, string $source, ?string $sheet = null, ?callable $recordPublication = null): array
     {
         if ($dataset === 'map') {
             return $this->engines->import($rows, $replace, $source);
@@ -30,10 +30,13 @@ class RegisterInput
         $header = $rows[1] ?? null;
         unset($rows[1]);
         if ($header !== array_values($fields) || ! $rows) {
-            throw ValidationException::withMessages(['workbook' => $location.'Заполните хотя бы одну строку и сохраните заголовки шаблона.']);
+            throw EquipmentImportValidationException::at(
+                ['workbook' => $location.'Заполните хотя бы одну строку и сохраните заголовки шаблона.'],
+                ['sheet' => $sheet],
+            );
         }
 
-        return DB::transaction(function () use ($dataset, $rows, $replace, $source, $fields, $location): array {
+        return DB::transaction(function () use ($dataset, $rows, $replace, $source, $fields, $location, $sheet, $recordPublication): array {
             $revision = DB::table('register_input_revisions')->where('dataset', $dataset);
             if (in_array($dataset, ['equipment', 'emergency'], true) && DB::getDriverName() === 'sqlite') {
                 $revision->increment('revision', 0);
@@ -48,12 +51,18 @@ class RegisterInput
                 'date_format' => 'Поле «:attribute» должно содержать дату в формате ГГГГ-ММ-ДД.',
             ] : [];
             $seen = [];
+            $items = [];
+            $publishedMonths = [];
+            if ($recordPublication !== null && $dataset === 'equipment') {
+                $publishedMonths = DB::table('equipment_repair_archive')->select('year', 'month')->distinct()->get()
+                    ->groupBy('year')->map(fn ($periods) => $periods->pluck('month')->map(fn ($month): int => (int) $month)->all())->all();
+            }
             foreach ($rows as $line => $cells) {
+                $data = [];
                 try {
                     if (array_diff(array_keys($cells), range(0, count($fields) - 1))) {
                         throw ValidationException::withMessages(['workbook' => 'Лишние столбцы.']);
                     }
-                    $data = [];
                     foreach (array_keys($fields) as $index => $key) {
                         $text = trim((string) ($cells[$index] ?? ''));
                         $data[$key] = $text === '' ? null : $text;
@@ -62,16 +71,44 @@ class RegisterInput
                         $data['positions'] = EmergencyTask::parsePositions($data['positions_text'] ?? '');
                     }
                     $row = Validator::make($data, $rules, $messages, $fields)->validate();
-                    $status = $dataset === 'equipment'
-                        ? $this->storeEquipment($row, $replace, $source, $line, $nextRevision, $seen)
-                        : $this->storeEmergency($row, $replace, $source);
+                    if ($dataset === 'equipment') {
+                        $item = $this->storeEquipment($row, $replace, $source, $line, $nextRevision, $seen);
+                        $status = $item['result'];
+                        if ($recordPublication !== null) {
+                            if ($status === 'added') {
+                                $months = $publishedMonths[$row['year']] ?? [];
+                                $item['reason'] = match (true) {
+                                    $months === [] => 'first_year',
+                                    in_array((int) $row['month'], $months, true) => 'new_key',
+                                    default => 'new_period',
+                                };
+                            }
+                            $items[] = [...$item, 'sheet' => $sheet, 'row_number' => $line];
+                        }
+                    } else {
+                        $status = $this->storeEmergency($row, $replace, $source);
+                    }
                     $counts[$status]++;
                 } catch (ValidationException $e) {
-                    throw ValidationException::withMessages(['workbook' => $location.'Строка '.$line.'. '.collect($e->errors())->flatten()->first()]);
+                    $errors = ['workbook' => $location.'Строка '.$line.'. '.collect($e->errors())->flatten()->first()];
+                    if ($dataset !== 'equipment') {
+                        throw ValidationException::withMessages($errors);
+                    }
+
+                    throw EquipmentImportValidationException::at($errors, [
+                        ...$this->equipmentLocation($data, $rules),
+                        ...($e instanceof EquipmentImportValidationException ? $e->location : []),
+                        'sheet' => $sheet,
+                        'row_number' => $line,
+                    ]);
                 }
             }
-            if ($counts['added'] || $counts['replaced']) {
+            $published = $counts['added'] || $counts['replaced'];
+            if ($published) {
                 $revision->increment('revision');
+            }
+            if ($recordPublication !== null) {
+                $recordPublication($items, $published ? $nextRevision : null);
             }
 
             return $counts;
@@ -96,7 +133,19 @@ class RegisterInput
         };
     }
 
-    private function storeEquipment(array $row, bool $replace, string $source, int $line, int $revision, array &$seen): string
+    private function equipmentLocation(array $data, array $rules): array
+    {
+        $validated = [];
+        foreach (['year', 'month', 'unit'] as $field) {
+            if (Validator::make($data, [$field => $rules[$field]])->passes()) {
+                $validated[$field === 'unit' ? 'item_key' : $field] = $data[$field];
+            }
+        }
+
+        return $validated;
+    }
+
+    private function storeEquipment(array $row, bool $replace, string $source, int $line, int $revision, array &$seen): array
     {
         if ($row['snapshot'] !== null && substr($row['snapshot'], 0, 7) !== sprintf('%04d-%02d', $row['year'], $row['month'])) {
             throw ValidationException::withMessages(['snapshot' => 'Дата среза должна относиться к указанному месяцу.']);
@@ -107,12 +156,13 @@ class RegisterInput
         $existing = (clone $query)->lockForUpdate()->first();
         $sourceKey = $existing->source_key ?? 'input:'.hash('sha256', json_encode($key, JSON_THROW_ON_ERROR));
         if (isset($seen[$sourceKey])) {
-            throw ValidationException::withMessages(['unit' => "Повторяется сочетание года, месяца и кода цеха из строки {$seen[$sourceKey]}."]);
+            throw EquipmentImportValidationException::at(
+                ['unit' => "Повторяется сочетание года, месяца и кода цеха из строки {$seen[$sourceKey]}."],
+                ['source_key' => $sourceKey],
+            );
         }
         $seen[$sourceKey] = $line;
-        if ($existing && ! $replace) {
-            return 'skipped';
-        }
+        $item = ['year' => $row['year'], 'month' => $row['month'], 'item_key' => $row['unit'], 'source_key' => $sourceKey];
 
         $row['snapshot'] ??= $existing->snapshot ?? null;
         $row['unit_label'] ??= $existing->unit_label ?? $row['unit'];
@@ -123,8 +173,9 @@ class RegisterInput
         if ($existing) {
             $previous = (array) $existing;
             $previousMetrics = array_map(fn (int|string|null $value): ?int => $value === null ? null : (int) $value, Arr::only($previous, $metrics));
-            if ($row['snapshot'] === $existing->snapshot && Arr::only($row, $metrics) === $previousMetrics) {
-                return 'skipped';
+            $unchanged = $row['snapshot'] === $existing->snapshot && Arr::only($row, $metrics) === $previousMetrics;
+            if ($unchanged || ! $replace) {
+                return [...$item, 'result' => 'skipped', 'reason' => $unchanged ? 'unchanged' : 'different'];
             }
             DB::table('equipment_repair_versions')->insert([
                 'source_key' => $sourceKey,
@@ -136,7 +187,9 @@ class RegisterInput
 
         $row += ['source_key' => $sourceKey, 'source_year' => $row['year'], 'source_row' => $line, 'source' => $source];
 
-        return $this->persist($query, $row, $existing !== null);
+        $result = $this->persist($query, $row, $existing !== null);
+
+        return [...$item, 'result' => $result, 'history_revision' => (string) $revision];
     }
 
     private function storeEmergency(array $row, bool $replace, string $source): string

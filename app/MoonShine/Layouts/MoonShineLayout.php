@@ -12,6 +12,7 @@ use App\MoonShine\Pages\EngineRegisterPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
 use App\MoonShine\Pages\FanSchedulePage;
 use App\MoonShine\Pages\MeetingReportImportPage;
+use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\MoonShine\Pages\RegisterImportPage;
 use App\MoonShine\Pages\ReportJournalPage;
 use App\MoonShine\Pages\SszImportPage;
@@ -27,6 +28,8 @@ use MoonShine\Laravel\Layouts\AppLayout;
 use MoonShine\MenuManager\MenuGroup;
 use MoonShine\MenuManager\MenuItem;
 use MoonShine\Support\Enums\Ability;
+use MoonShine\UI\Components\FlexibleRender;
+use MoonShine\UI\Components\Layout\Head;
 use MoonShine\UI\Components\Layout\Header;
 
 final class MoonShineLayout extends AppLayout
@@ -34,6 +37,20 @@ final class MoonShineLayout extends AppLayout
     protected bool $topBar = true;
 
     protected bool $sidebar = false;
+
+    protected function getHeadComponent(bool $withAssetsFragment = true): Head
+    {
+        $head = parent::getHeadComponent($withAssetsFragment);
+        $page = $this->getPage();
+        if ($page instanceof RegisterImportPage || $page instanceof RegisterImportJournalPage) {
+            $head->setComponents([
+                ...$head->getComponents(),
+                FlexibleRender::make('<noscript><style>body[x-cloak] { display: block !important; }</style></noscript>'),
+            ]);
+        }
+
+        return $head;
+    }
 
     protected function getHeaderComponent(): Header
     {
@@ -78,6 +95,8 @@ final class MoonShineLayout extends AppLayout
             MenuGroup::make('Импорт данных', [
                 MenuItem::make(DataImportPage::class, 'Все источники')->icon('list-bullet')
                     ->canSee(static fn (): bool => request()->user()?->canEnterEngineRegister() ?? false),
+                MenuItem::make(RegisterImportJournalPage::class, 'Журнал загрузок')->icon('clipboard-document-list')
+                    ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
                 MenuItem::make(EngineRegisterPage::class, 'Реестр двигателей')->icon('map')
                     ->canSee(static fn (): bool => request()->user()?->canEnterEngineRegister() ?? false),
                 MenuItem::make(MeetingReportImportPage::class, 'Доклады')->icon('document-text')

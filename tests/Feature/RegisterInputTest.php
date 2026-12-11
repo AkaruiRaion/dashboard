@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\MoonshineUser;
-use App\MoonShine\Pages\EquipmentImportPage;
+use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\Services\Dashboard\MonthlyRegisterEntry;
 use App\Services\Dashboard\RegisterInput;
 use App\Services\Dashboard\RegisterWorkbook;
@@ -107,9 +107,11 @@ class RegisterInputTest extends TestCase
                 array_values(RegisterWorkbook::fields('equipment')),
                 [2028, 7, '18', 'Цех 18', 5, 2, null, 0, '2028-07-12'],
             ]);
-            $this->post(route('moonshine.register-import.store', 'equipment'), [
+            $response = $this->post(route('moonshine.register-import.store', 'equipment'), [
                 'mode' => 'skip', 'workbook' => new UploadedFile($path, 'equipment.xlsx', test: true),
-            ])->assertRedirect(app(EquipmentImportPage::class)->getUrl())
+            ]);
+            $run = DB::table('register_import_runs')->sole();
+            $response->assertRedirect(url()->query(app(RegisterImportJournalPage::class)->getUrl(), ['run' => $run->id]))
                 ->assertSessionHasNoErrors();
             $this->assertDatabaseHas('equipment_repair_archive', [
                 'year' => 2028, 'month' => 7, 'unit' => '18', 'fact' => null,

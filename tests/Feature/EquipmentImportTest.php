@@ -7,6 +7,8 @@ namespace Tests\Feature;
 use App\Models\EquipmentDivision;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\EquipmentImportPage;
+use App\MoonShine\Pages\RegisterImportJournalPage;
+use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterWorkbook;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -14,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Page;
 use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -38,10 +41,12 @@ class EquipmentImportTest extends TestCase
         $this->withoutVite();
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         DB::table('equipment_repair_archive')->delete();
-        $this->post(route('moonshine.register-import.store', 'equipment'), [
+        $response = $this->post(route('moonshine.register-import.store', 'equipment'), [
             'year' => 2026,
             'workbook' => new UploadedFile($sample, 'Оборудование.xlsx', test: true),
-        ])->assertRedirect(url()->query(app(EquipmentImportPage::class)->getUrl(), ['year' => 2026]))
+        ]);
+        $published = DB::table('register_import_runs')->sole();
+        $response->assertRedirect($this->journalUrl(['run' => $published->id]))
             ->assertSessionHasNoErrors()
             ->assertSessionHas('register_import_status', 'Добавлено: 117. Изменено: 0. Пропущено: 0.');
 
@@ -64,6 +69,9 @@ class EquipmentImportTest extends TestCase
         ])->assertSessionHas('register_import_status', 'Добавлено: 0. Изменено: 0. Пропущено: 117.');
         $this->assertDatabaseCount('equipment_repair_versions', 0);
         $this->assertDatabaseHas('register_input_revisions', ['dataset' => 'equipment', 'revision' => 1]);
+        $this->assertSame('1', $published->revision);
+        $this->assertDatabaseHas('register_import_runs', ['mode' => 'replace', 'revision' => null, 'status' => 'succeeded']);
+        $this->assertDatabaseCount('register_import_items', 234);
     }
 
     public function test_cumulative_upload_adds_only_new_keys_and_replacement_keeps_history_and_other_rows(): void
@@ -79,6 +87,7 @@ class EquipmentImportTest extends TestCase
         $this->upload([self::HEADER, ['январь', '1', 999, 12, null, 2], $february, ['Февраль', '4', 15, 0, 0, 0], ['Февраль', '138', 3, 0, 0, 0]], ['year' => 2028])
             ->assertSessionHas('register_import_status', 'Добавлено: 3. Изменено: 0. Пропущено: 1.');
         $this->assertDatabaseHas('equipment_repair_archive', [...$janKey, 'park' => 592, 'fact' => null]);
+        $this->assertDatabaseHas('register_import_items', ['year' => 2028, 'month' => 1, 'item_key' => '1', 'result' => 'skipped', 'reason' => 'different']);
         $this->assertDatabaseHas('equipment_repair_archive', [...$febKey, 'park' => 600, 'fact' => 0]);
         $this->assertDatabaseHas('equipment_repair_archive', ['year' => 2028, 'month' => 2, 'unit' => '4', 'unit_label' => '4']);
         $this->assertDatabaseHas('equipment_repair_archive', ['year' => 2028, 'month' => 2, 'unit' => '138', 'unit_label' => '138']);
@@ -158,6 +167,10 @@ class EquipmentImportTest extends TestCase
         $this->assertDatabaseMissing('equipment_repair_archive', ['year' => 2028, 'unit' => '3']);
         $this->assertDatabaseCount('equipment_repair_versions', 0);
         $this->assertDatabaseHas('register_input_revisions', ['dataset' => 'equipment', 'revision' => 1]);
+        $failed = DB::table('register_import_runs')->where('status', 'failed')->sole();
+        $this->assertNull($failed->revision);
+        $this->assertSame(1, DB::table('register_import_items')->where('run_id', $failed->id)->count());
+        $this->assertDatabaseHas('register_import_items', ['run_id' => $failed->id, 'row_number' => 4, 'sheet' => 'Оборудование', 'result' => 'rejected']);
     }
 
     public function test_import_requires_a_year_for_the_monthly_format(): void
@@ -210,6 +223,120 @@ class EquipmentImportTest extends TestCase
         $this->upload([self::HEADER, ['Январь', '1', 12, 0, 0, 0]], ['year' => 2028])->assertForbidden();
         $this->get(route('moonshine.register-import.template', 'equipment'))->assertForbidden();
         $this->assertDatabaseMissing('equipment_repair_archive', ['year' => 2028]);
+    }
+
+    public function test_repeated_local_file_imports_keep_independent_contexts_and_system_initiator(): void
+    {
+        $path = tempnam(storage_path('framework/cache'), 'equipment-test-');
+        try {
+            (new RegisterWorkbook('equipment'))->write($path, [self::HEADER, ['Январь', '1', 12, 0, 0, 0]]);
+            $journal = app(RegisterImportJournal::class);
+            $first = $journal->equipment($path, 'Оборудование.xlsx', 2028, trigger: 'automatic');
+            $second = $journal->equipment($path, 'Оборудование.xlsx', 2029, 'replace', trigger: 'automatic');
+
+            $this->assertDatabaseHas('register_import_runs', [
+                'id' => $first['id'], 'report_year' => 2028, 'mode' => 'skip', 'sha256' => hash_file('sha256', $path),
+                'trigger' => 'automatic', 'operator_id' => null, 'status' => 'succeeded',
+            ]);
+            $this->assertDatabaseHas('register_import_runs', [
+                'id' => $second['id'], 'report_year' => 2029, 'mode' => 'replace', 'sha256' => hash_file('sha256', $path),
+                'trigger' => 'automatic', 'operator_id' => null, 'status' => 'succeeded',
+            ]);
+            $this->assertDatabaseCount('register_import_runs', 2);
+            $this->assertDatabaseCount('register_import_items', 2);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function test_json_upload_returns_the_registered_attempt_for_early_errors(): void
+    {
+        $this->withoutVite();
+        $operator = MoonshineUser::factory()->create(['name' => 'Оператор импорта']);
+        $this->actingAs($operator, 'moonshine');
+        $url = route('moonshine.register-import.store', 'equipment');
+        $responses = [
+            $this->postJson($url, ['year' => 1899]),
+            $this->post($url, ['workbook' => UploadedFile::fake()->createWithContent('broken.xlsx', 'invalid')], ['Accept' => 'application/json']),
+            $this->post($url, ['workbook' => UploadedFile::fake()->createWithContent('large.xlsx', str_repeat(' ', 8 * 1024 * 1024 + 1))], ['Accept' => 'application/json']),
+        ];
+        $ids = DB::table('register_import_runs')->orderBy('id')->pluck('id');
+        foreach ($responses as $index => $response) {
+            $response->assertOk()->assertJsonPath('redirect', $this->journalUrl(['run' => $ids[$index]]));
+        }
+        $this->assertDatabaseCount('register_import_runs', 3);
+        $this->assertSame(3, DB::table('register_import_runs')->where('status', 'failed')->count());
+        $this->get($this->journalUrl(['run' => $ids[1]]))->assertOk()->assertSee('Выберите книгу Excel в формате XLSX.');
+        $this->get($this->journalUrl(['run' => $ids[2]]))->assertOk()->assertSee('Размер книги превышает 8 МиБ.');
+
+        $operator->delete();
+        $this->assertDatabaseHas('register_import_runs', ['id' => $ids[0], 'operator_id' => null, 'operator_name' => 'Оператор импорта']);
+    }
+
+    public function test_journal_filters_by_actual_period_and_links_each_historical_publication(): void
+    {
+        $this->withoutVite();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        foreach ([11, 22, 33] as $park) {
+            $this->upload([array_values(RegisterWorkbook::fields('equipment')), [2028, 3, '999', 'Исторический цех', $park, 1, null, 2]], [
+                'year' => 2029, 'mode' => 'replace',
+            ])->assertSessionHasNoErrors();
+        }
+        $filters = ['filename' => 'EQUIPMENT.XLSX', 'dataset' => 'equipment', 'year' => 2028, 'month' => 3,
+            'mode' => 'replace', 'trigger' => 'manual', 'status' => 'succeeded', 'from' => now('Europe/Moscow')->toDateString(),
+            'to' => now('Europe/Moscow')->toDateString()];
+        $this->get($this->journalUrl($filters))->assertOk()->assertSee('equipment.xlsx')->assertSee('03.2028');
+        $this->get($this->journalUrl([...$filters, 'year' => 2029]))->assertOk()->assertSee('По этим фильтрам загрузок нет.');
+        $items = DB::table('register_import_items')->orderBy('id')->get();
+        $this->get($this->journalUrl(['run' => $items[1]->run_id, 'item' => $items[1]->id]))->assertOk()
+            ->assertSee('появилась более новая редакция')->assertSee('<td>11</td><td>22</td>', false)
+            ->assertSee(route('dashboard.equipment', ['year' => 2028]));
+        $this->get($this->journalUrl(['run' => $items[0]->run_id, 'item' => $items[0]->id]))->assertOk()->assertSee('<td>—</td><td>11</td>', false);
+        $this->get($this->journalUrl(['run' => $items[0]->run_id, 'item' => $items[1]->id]))->assertNotFound();
+
+        $unfinished = DB::table('register_import_runs')->insertGetId([
+            'dataset' => 'equipment', 'source' => 'ogmeh-equipment', 'trigger' => 'manual',
+            'started_at' => now(), 'status' => 'running', 'stage' => 'registered',
+        ]);
+        $this->get($this->journalUrl(['run' => $unfinished]))->assertOk()->assertSee('Окончание не зафиксировано');
+        $this->actingAs(MoonshineUser::factory()->moderator()->create(), 'moonshine');
+        $this->get($this->journalUrl())->assertForbidden();
+        $this->get($this->journalUrl(['run' => $items[0]->run_id, 'item' => $items[0]->id]))->assertForbidden();
+        $this->upload([self::HEADER, ['Январь', '1', 12, 0, 0, 0]], ['year' => 2028])->assertForbidden();
+        $this->assertDatabaseCount('register_import_runs', 4);
+    }
+
+    public function test_journal_write_failure_rolls_back_publication_and_allows_retry(): void
+    {
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->upload([self::HEADER, ['Январь', '1', 12, 0, 0, 0]], ['year' => 2028])->assertSessionHasNoErrors();
+        $fail = true;
+        DB::connection()->beforeExecuting(static function (string $sql) use (&$fail): void {
+            if ($fail && str_starts_with($sql, 'update') && str_contains($sql, 'register_import_runs') && str_contains($sql, 'finished_at')) {
+                $fail = false;
+                throw new RuntimeException('Simulated journal write failure');
+            }
+        });
+        $rows = [self::HEADER, ['Январь', '1', 22, 0, 0, 0]];
+        $fields = ['year' => 2028, 'mode' => 'replace'];
+        $response = $this->upload($rows, $fields);
+        $failed = DB::table('register_import_runs')->where('status', 'failed')->sole();
+        $response->assertRedirect($this->journalUrl(['run' => $failed->id]))->assertSessionHasErrors('workbook');
+        $this->assertDatabaseHas('equipment_repair_archive', ['year' => 2028, 'unit' => '1', 'park' => 12]);
+        $this->assertDatabaseCount('equipment_repair_versions', 0);
+        $this->assertSame('read', $failed->stage);
+        $this->assertNull($failed->revision);
+        $this->assertSame(['rejected'], DB::table('register_import_items')->where('run_id', $failed->id)->pluck('result')->all());
+
+        $this->upload($rows, $fields)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('equipment_repair_archive', ['year' => 2028, 'unit' => '1', 'park' => 22]);
+        $this->assertDatabaseCount('equipment_repair_versions', 1);
+        $this->assertDatabaseHas('register_import_runs', ['status' => 'succeeded', 'revision' => '2']);
+    }
+
+    private function journalUrl(array $query = []): string
+    {
+        return url()->query(app(RegisterImportJournalPage::class)->getUrl(), $query);
     }
 
     private function upload(array $rows, array $fields = [], ?string $merge = null): TestResponse

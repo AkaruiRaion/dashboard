@@ -4,27 +4,34 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\MoonShine\Pages\RegisterImportPage;
 use App\Services\Dashboard\CashFlowImport;
 use App\Services\Dashboard\CashFlowWorkbook;
 use App\Services\Dashboard\OpimRegister;
 use App\Services\Dashboard\OpimWorkbook;
-use App\Services\Dashboard\RegisterInput;
+use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterWorkbook;
 use App\Services\Dashboard\ServiceKpiWorkbook;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 class RegisterImportController extends Controller
 {
-    public function store(Request $request, string $dataset): RedirectResponse
+    public function store(Request $request, string $dataset): RedirectResponse|JsonResponse
     {
         abort_unless($request->user()->isSuperUser(), 403);
+        if ($dataset === 'equipment') {
+            return $this->storeEquipment($request);
+        }
+
         $context = $request->validate($this->contextRules($dataset));
         $data = $request->validate([
-            'mode' => [$dataset === 'equipment' ? 'sometimes' : 'required', 'in:skip,replace'],
+            'mode' => ['required', 'in:skip,replace'],
             'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192'],
             ...($dataset === 'opim' ? ['as_of' => ['required', 'date_format:Y-m-d']] : []),
         ]);
@@ -43,23 +50,42 @@ class RegisterImportController extends Controller
                 .'. Уже были в реестре: '.(implode(', ', $result['skipped']) ?: '—')
                 .'. Без значений: '.(implode(', ', $result['empty']) ?: '—').'.';
         } else {
-            if ($dataset === 'opim') {
-                $register = app(OpimRegister::class);
-                $sheet = $register->sheet((int) $context['sheet']);
-                $rows = (new OpimWorkbook($sheet))->positions($path);
-                $result = $register->append($sheet['id'], $data['as_of'], $rows, $replace);
-            } else {
-                $year = isset($context['year']) ? (int) $context['year'] : null;
-                $equipment = (new RegisterWorkbook('equipment'))->readEquipment($path, $year);
-                $result = app(RegisterInput::class)->import('equipment', $equipment['rows'], $replace, $filename, $equipment['sheet']);
-            }
-
-            $changedLabel = $dataset === 'equipment' ? 'Изменено' : 'Заменено';
-            $message = "Добавлено: {$result['added']}. $changedLabel: {$result['replaced']}. Пропущено: {$result['skipped']}.";
+            $register = app(OpimRegister::class);
+            $sheet = $register->sheet((int) $context['sheet']);
+            $rows = (new OpimWorkbook($sheet))->positions($path);
+            $result = $register->append($sheet['id'], $data['as_of'], $rows, $replace);
+            $message = "Добавлено: {$result['added']}. Заменено: {$result['replaced']}. Пропущено: {$result['skipped']}.";
         }
 
-        return redirect(url()->query(app(RegisterImportPage::SOURCES[$dataset])->getUrl(), $context))
-            ->with('register_import_status', $message);
+        $url = url()->query(app(RegisterImportPage::SOURCES[$dataset])->getUrl(), $context);
+        $request->session()->flash('register_import_status', $message);
+
+        return $request->expectsJson() ? response()->json(['redirect' => $url]) : redirect($url);
+    }
+
+    private function storeEquipment(Request $request): RedirectResponse|JsonResponse
+    {
+        $file = $request->file('workbook');
+        $file = $file instanceof UploadedFile ? $file : null;
+        $path = $file?->isValid() ? $file->getRealPath() : null;
+        $result = app(RegisterImportJournal::class)->equipment(
+            $path ?: null,
+            $file?->getClientOriginalName(),
+            $request->input('year'),
+            $request->input('mode', 'skip'),
+            operatorId: $request->user()->getKey(),
+            operatorName: $request->user()->name,
+        );
+        $url = url()->query(app(RegisterImportJournalPage::class)->getUrl(), ['run' => $result['id']]);
+        if ($request->expectsJson()) {
+            return response()->json(['redirect' => $url]);
+        }
+        if ($result['errors']) {
+            return redirect($url)->withErrors($result['errors']);
+        }
+        $counts = $result['counts'];
+
+        return redirect($url)->with('register_import_status', "Добавлено: {$counts['added']}. Изменено: {$counts['replaced']}. Пропущено: {$counts['skipped']}.");
     }
 
     public function download(Request $request, string $dataset): BinaryFileResponse
