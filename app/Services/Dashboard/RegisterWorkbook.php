@@ -83,7 +83,7 @@ class RegisterWorkbook extends XlsxWorksheet
         $data = array_filter($rows, fn (int $line): bool => $line > $headerLine, ARRAY_FILTER_USE_KEY);
         $normalized = [1 => $legacyHeader];
         if ($monthly && $year === null) {
-            throw EquipmentImportValidationException::at(
+            throw RegisterImportValidationException::at(
                 ['year' => 'Выберите отчётный год для книги ОГМех.'],
                 ['sheet' => $sheet],
             );
@@ -138,10 +138,7 @@ class RegisterWorkbook extends XlsxWorksheet
             parent::invalidSheet($name, $message, $row, $cell);
         }
 
-        throw EquipmentImportValidationException::at(['workbook' => 'Лист «'.$name.'». '.$message], [
-            'sheet' => $name, 'row_number' => $row >= 1 && $row <= 1048576 ? $row : null,
-            'cell' => $cell !== null && preg_match('/\A[A-Z]{1,3}[1-9][0-9]{0,6}\z/', $cell) ? $cell : null,
-        ]);
+        throw RegisterImportValidationException::onSheet($name, $message, $row, $cell);
     }
 
     /** @return array<int, int> */

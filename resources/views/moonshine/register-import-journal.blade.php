@@ -1,5 +1,7 @@
 @php
     $time = static fn ($value) => $value ? \Illuminate\Support\Carbon::parse($value, 'UTC')->timezone('Europe/Moscow')->format('d.m.Y H:i:s') : '—';
+    $months = \App\Services\Dashboard\ServiceKpiRegister::MONTHS;
+    $percentage = static fn ($value) => $value === null ? '—' : $value.' %';
 @endphp
 
 <div class="space-y-4">
@@ -15,7 +17,7 @@
                 <label>Месяц
                     <select class="form-select" name="month">
                         <option value="">Все</option>
-                        @foreach (\App\Services\Dashboard\ServiceKpiRegister::MONTHS as $month)
+                        @foreach ($months as $month)
                             <option value="{{ $loop->iteration }}" @selected(($filters['month'] ?? null) == $loop->iteration)>{{ $month }}</option>
                         @endforeach
                     </select>
@@ -42,10 +44,11 @@
 
         <div class="table-responsive">
             <table class="table">
+                <caption>Итоги по строкам оборудования и ячейкам KPI</caption>
                 <thead><tr>
                     <th scope="col">Раздел и файл</th><th scope="col">Период</th><th scope="col">Инициатор</th>
                     <th scope="col">Запуск и режим</th><th scope="col">Статус</th><th scope="col">Начало (МСК) и длительность</th>
-                    @foreach ($results as $label)<th scope="col">{{ $label }}, строк</th>@endforeach
+                    @foreach ($results as $label)<th scope="col">{{ $label }}</th>@endforeach
                 </tr></thead>
                 <tbody>
                     @forelse ($runs as $attempt)
@@ -60,7 +63,13 @@
                                 <a href="{{ url()->query($pageUrl, ['run' => $attempt->id]) }}" class="link">{{ $attempt->filename ?: 'Попытка №'.$attempt->id }}</a>
                             </td>
                             <td>
-                                @if ($first)
+                                @if ($attempt->dataset === 'kpi')
+                                    @forelse ($kpiPeriods->get($attempt->id, []) as $period)
+                                        {{ sprintf('%02d.%04d', $period->month, $period->year) }}@unless ($loop->last), @endunless
+                                    @empty
+                                        {{ $attempt->report_year ?? '—' }}
+                                    @endforelse
+                                @elseif ($first)
                                     {{ $formatPeriod($first) }}@if ($first !== $last) – {{ $formatPeriod($last) }}@endif
                                 @else
                                     {{ $attempt->report_year ?? '—' }}
@@ -87,7 +96,7 @@
         {{ $runs->links() }}
     @else
         <a href="{{ url()->query($pageUrl, ['dataset' => $run->dataset]) }}" class="btn">К журналу</a>
-        <a href="{{ app(\App\MoonShine\Pages\EquipmentImportPage::class)->getUrl() }}" class="btn">К загрузке оборудования</a>
+        <a href="{{ $uploadUrl }}" class="btn">{{ $isKpi ? 'К загрузке KPI' : 'К загрузке оборудования' }}</a>
         <dl>
             <dt>Раздел и источник</dt><dd>{{ $selects['dataset'][1][$run->dataset] }} · {{ $run->source }}</dd>
             <dt>Файл</dt><dd>{{ $run->filename ?? '—' }}@if ($run->file_size !== null) · {{ $run->file_size }} байт @endif</dd>
@@ -108,13 +117,45 @@
         @elseif ($run->status === 'succeeded' && $run->revision === null)
             <x-moonshine::alert type="info">В этой попытке новые данные не опубликованы.</x-moonshine::alert>
         @endif
-        @if ($run->revision !== null && $currentRevision > (int) $run->revision)
+        @if (!$isKpi && $run->revision !== null && $currentRevision > (int) $run->revision)
             <x-moonshine::alert type="info">В разделе появилась более новая редакция. Значения выбранной публикации доступны в истории строки.</x-moonshine::alert>
         @endif
         @if ($run->revision !== null)
             @foreach ($periods as $year)
                 <a class="btn" href="{{ route('dashboard.equipment', ['year' => $year]) }}">Текущие данные за {{ $year }} г.</a>
             @endforeach
+        @endif
+
+        @if ($revisions->isNotEmpty())
+            <h3>Опубликованные месячные редакции</h3>
+            <ul>
+                @foreach ($revisions as $revision)
+                    <li><a class="link" href="{{ url()->query($pageUrl, ['run' => $run->id, 'revision_month' => $revision->month]) }}#month-revision">
+                        {{ $months[$revision->month - 1] }} {{ $revision->year }} · редакция №{{ $revision->version }}
+                    </a></li>
+                @endforeach
+            </ul>
+        @endif
+
+        @if ($snapshot)
+            <section id="month-revision">
+                <h3>Снимок KPI {{ sprintf('%02d.%04d', $snapshot['month'], $snapshot['year']) }} · редакция №{{ $snapshot['version'] }}</h3>
+                @foreach ($snapshot['snapshot']['services'] as $group)
+                    <details>
+                        <summary>{{ $group['name'] }} · {{ $group['group_code'] }}</summary>
+                        <x-moonshine::table>
+                            <x-slot:thead>
+                                <tr><th scope="col">Код</th><th scope="col">Показатель</th><th scope="col">Значение</th></tr>
+                            </x-slot:thead>
+                            <x-slot:tbody>
+                                @foreach ($group['rows'] as $indicator)
+                                    <tr><td>{{ $indicator['indicator_code'] }}</td><td>{{ $indicator['name'] }}</td><td>{{ $percentage($indicator['values'][0]) }}</td></tr>
+                                @endforeach
+                            </x-slot:tbody>
+                        </x-moonshine::table>
+                    </details>
+                @endforeach
+            </section>
         @endif
 
         @if ($history)
@@ -146,24 +187,44 @@
 
         <div class="table-responsive">
             <table class="table">
-                <thead><tr><th scope="col">Период</th><th scope="col">Цех</th><th scope="col">Лист и координаты</th><th scope="col">Результат</th><th scope="col">Редакция</th></tr></thead>
+                <thead><tr>
+                    <th scope="col">Период</th>
+                    @if ($isKpi)
+                        <th scope="col">Подразделение</th><th scope="col">Группа KPI</th><th scope="col">Код и показатель</th>
+                        <th scope="col">До публикации</th><th scope="col">После публикации</th>
+                    @else
+                        <th scope="col">Цех</th>
+                    @endif
+                    <th scope="col">Лист и координаты</th><th scope="col">Результат</th><th scope="col">Редакция</th>
+                </tr></thead>
                 <tbody>
                     @forelse ($items as $row)
                         <tr>
                             <td>{{ $row->month ? sprintf('%02d.%04d', $row->month, $row->year) : ($row->year ?? '—') }}</td>
-                            <td>{{ $row->item_key ?? '—' }}</td>
+                            @if ($isKpi)
+                                @php
+                                    $beforeName = $row->details['before_name'] ?? null;
+                                    $afterName = $row->details['after_name'] ?? null;
+                                    $renamed = $beforeName !== null && $afterName !== null && $beforeName !== $afterName;
+                                @endphp
+                                <td>{{ implode(', ', $row->details['divisions'] ?? []) ?: '—' }}</td>
+                                <td>{{ $row->details['group'] ?? '—' }}@isset($row->details['group_code'])<br>{{ $row->details['group_code'] }}@endisset</td>
+                                <td>{{ $row->item_key ?? '—' }}@isset($row->details['name'])<br>{{ $row->details['name'] }}@endisset</td>
+                                <td>{{ $percentage($row->details['before'] ?? null) }}@if ($renamed)<br>{{ $beforeName }}@endif</td>
+                                <td>{{ $percentage($row->details['after'] ?? null) }}@if ($renamed)<br>{{ $afterName }}@endif</td>
+                            @else
+                                <td>{{ $row->item_key ?? '—' }}</td>
+                            @endif
                             <td>{{ $row->sheet ?? '—' }}@if ($row->row_number) · строка {{ $row->row_number }} @endif @if ($row->cell) · {{ $row->cell }} @endif</td>
                             <td>
                                 {{ $row->result === 'rejected' && !$row->row_number ? 'Ошибка книги' : $results[$row->result] }}
-                                @if ($row->reason === 'first_year') · первая загрузка за год @endif
-                                @if ($row->reason === 'new_period') · новый месяц @endif
-                                @if ($row->reason === 'new_key') · новый цех в опубликованном месяце @endif
-                                @if ($row->reason === 'unchanged') · значения совпали @endif
-                                @if ($row->reason === 'different') · значения отличаются, оставлены прежние @endif
+                                @isset($reasons[$row->reason]) · {{ $reasons[$row->reason] }} @endisset
                                 @if ($row->message)<br>{{ $row->message }}@endif
                             </td>
                             <td>
-                                @if ($row->history_revision)
+                                @if ($isKpi && $row->history_revision && $revisions->has($row->month))
+                                    <a class="link" href="{{ url()->query($pageUrl, ['run' => $run->id, 'revision_month' => $row->month, 'page' => $items->currentPage(), ...\Illuminate\Support\Arr::only($filters, ['result'])]) }}#month-revision">Редакция №{{ $revisions->get($row->month)->version }}</a>
+                                @elseif (!$isKpi && $row->history_revision)
                                     <a class="link" href="{{ url()->query($pageUrl, ['run' => $run->id, 'item' => $row->id, 'page' => $items->currentPage(), ...\Illuminate\Support\Arr::only($filters, ['result'])]) }}">Редакция {{ $row->history_revision }}</a>
                                 @else
                                     —
@@ -171,7 +232,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="5">{{ $run->status === 'running' ? 'Детали ещё не зафиксированы.' : 'Нет деталей с выбранным результатом.' }}</td></tr>
+                        <tr><td colspan="{{ $isKpi ? 9 : 5 }}">{{ $run->status === 'running' ? 'Детали ещё не зафиксированы.' : 'Нет деталей с выбранным результатом.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>

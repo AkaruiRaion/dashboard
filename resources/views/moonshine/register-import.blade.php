@@ -39,10 +39,7 @@
     </p>
     <a class="btn" href="{{ route('moonshine.register-import.template', ['dataset' => $dataset, ...$context]) }}">Скачать шаблон XLSX</a>
     @if (in_array($dataset, ['equipment', 'kpi'], true))
-        <a class="btn" href="{{ url()->query(app(\App\MoonShine\Pages\RegisterImportJournalPage::class)->getUrl(), $dataset === 'equipment' ? ['dataset' => $dataset] : []) }}">История раздела</a>
-        @if ($dataset === 'kpi')
-            <p>В общем журнале пока доступны загрузки оборудования.</p>
-        @endif
+        <a class="btn" href="{{ url()->query(app(\App\MoonShine\Pages\RegisterImportJournalPage::class)->getUrl(), ['dataset' => $dataset]) }}">История раздела</a>
     @endif
 
     <form action="{{ route('moonshine.register-import.store', ['dataset' => $dataset]) }}" method="POST" enctype="multipart/form-data" class="space-y-4" data-register-import>

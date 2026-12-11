@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Services\Dashboard\ServiceKpiWorkbook;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
@@ -30,9 +31,18 @@ class ServiceKpiConcurrencyTest extends TestCase
             $this->assertSame([1, 2], $versions->pluck('version')->all());
             $this->assertDatabaseHas('service_kpi_registers', ['year' => $year, 'revision' => $versions[1]->revision]);
             $this->assertEquals([70, 80], $versions->map(fn (object $version): float => json_decode($version->snapshot, true, flags: JSON_THROW_ON_ERROR)['services'][0]['rows'][0]['values'][0])->all());
+            $runs = DB::table('register_import_runs')->where('dataset', 'kpi')->where('report_year', $year);
+            $this->assertSame(4, (clone $runs)->where('status', 'succeeded')->count());
+            $this->assertSame(2, (clone $runs)->whereNull('revision')->count());
+            $this->assertSame($versions->pluck('run_id', 'revision')->sortKeys()->all(), (clone $runs)->whereNotNull('revision')->pluck('id', 'revision')->sortKeys()->all());
+            $results = DB::table('register_import_items')->whereIn('run_id', $runs->select('id'))->orderBy('result')->pluck('result')->all();
+            $this->assertSame(['added', 'replaced', 'skipped', 'skipped'], $results);
         } finally {
             DB::table('service_kpi_month_versions')->where('year', $year)->delete();
             DB::table('service_kpi_registers')->where('year', $year)->delete();
+            $runs = DB::table('register_import_runs')->where('dataset', 'kpi')->where('report_year', $year);
+            DB::table('register_import_items')->whereIn('run_id', (clone $runs)->select('id'))->delete();
+            $runs->delete();
         }
     }
 
@@ -45,20 +55,23 @@ class ServiceKpiConcurrencyTest extends TestCase
             if (DB::connection()->getDatabaseName() !== getenv('KPI_CONCURRENCY_SCHEMA')) {
                 exit(10);
             }
-            $indicator = DB::table('service_kpi_indicators')->where('code_key', 'dit_01')->sole();
-            $group = DB::table('service_kpi_groups')->where('id', $indicator->group_id)->sole();
-            app(App\Services\Dashboard\ServiceKpiWorkbook::class)->publishRows((int) $argv[1], 'race.xlsx', [
-                1 => [App\Services\Dashboard\ServiceKpiWorkbook::CODE_HEADER, 'Наименование', 'Январь'],
-                [$group->name],
-                [$indicator->code, $indicator->name, (int) $argv[3]],
-            ], (bool) $argv[2]);
+            $result = app(App\Services\Dashboard\RegisterImportJournal::class)->kpi(
+                $argv[3], 'race.xlsx', (int) $argv[1], $argv[2], trigger: 'automatic', operatorName: 'Конкурентный импорт'
+            );
+            exit($result['errors'] === [] ? 0 : 11);
             PHP;
         $workers = [];
-        DB::beginTransaction();
+        $indicator = DB::table('service_kpi_indicators')->where('code_key', 'dit_01')->sole();
+        $group = DB::table('service_kpi_groups')->where('id', $indicator->group_id)->sole();
+        $path = tempnam(storage_path('framework/cache'), 'kpi-race-');
         try {
+            app(ServiceKpiWorkbook::class)->write($path, [
+                [ServiceKpiWorkbook::CODE_HEADER, 'Наименование', 'Январь'], [$group->name], [$indicator->code, $indicator->name, $value],
+            ]);
+            DB::beginTransaction();
             DB::table('register_input_revisions')->where('dataset', 'kpi')->lockForUpdate()->sole();
             for ($i = 0; $i < 2; $i++) {
-                $process = new Process([PHP_BINARY, '-r', $worker, (string) $year, $replace ? '1' : '0', (string) $value], base_path(), ['APP_ENV' => 'testing'], timeout: 15);
+                $process = new Process([PHP_BINARY, '-r', $worker, (string) $year, $replace ? 'replace' : 'skip', $path], base_path(), ['APP_ENV' => 'testing'], timeout: 15);
                 $process->disableOutput();
                 $process->start();
                 $workers[] = $process;
@@ -88,6 +101,7 @@ class ServiceKpiConcurrencyTest extends TestCase
             foreach ($workers as $process) {
                 $process->stop();
             }
+            unlink($path);
         }
     }
 }

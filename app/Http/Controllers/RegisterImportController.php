@@ -25,8 +25,8 @@ class RegisterImportController extends Controller
     public function store(Request $request, string $dataset): RedirectResponse|JsonResponse
     {
         abort_unless($request->user()->isSuperUser(), 403);
-        if ($dataset === 'equipment') {
-            return $this->storeEquipment($request);
+        if (in_array($dataset, ['equipment', 'kpi'], true)) {
+            return $this->storeJournaled($request, $dataset);
         }
 
         $context = $request->validate($this->contextRules($dataset));
@@ -44,12 +44,6 @@ class RegisterImportController extends Controller
             $year = (int) $context['year'];
             app(CashFlowImport::class)->apply($year, (new CashFlowWorkbook)->read($path), ! $replace);
             $message = "Книга ДДС за $year год обработана.";
-        } elseif ($dataset === 'kpi') {
-            $result = app(ServiceKpiWorkbook::class)->publish((int) $context['year'], $filename, $path, $replace);
-            $message = 'Опубликованы месяцы: '.(implode(', ', $result['added']) ?: '—')
-                .'. Обновлены: '.(implode(', ', $result['updated']) ?: '—')
-                .'. Без изменений: '.(implode(', ', $result['skipped']) ?: '—')
-                .'. Без значений: '.(implode(', ', $result['empty']) ?: '—').'.';
         } else {
             $register = app(OpimRegister::class);
             $sheet = $register->sheet((int) $context['sheet']);
@@ -64,25 +58,30 @@ class RegisterImportController extends Controller
         return $request->expectsJson() ? response()->json(['redirect' => $url]) : redirect($url);
     }
 
-    private function storeEquipment(Request $request): RedirectResponse|JsonResponse
+    private function storeJournaled(Request $request, string $dataset): RedirectResponse|JsonResponse
     {
         $file = $request->file('workbook');
         $file = $file instanceof UploadedFile ? $file : null;
         $path = $file?->isValid() ? $file->getRealPath() : null;
-        $result = app(RegisterImportJournal::class)->equipment(
+        $arguments = [
             $path ?: null,
             $file?->getClientOriginalName(),
             $request->input('year'),
-            $request->input('mode', 'skip'),
-            operatorId: $request->user()->getKey(),
-            operatorName: $request->user()->name,
-        );
+            $request->input('mode', $dataset === 'equipment' ? 'skip' : null),
+            'operatorId' => $request->user()->getKey(),
+            'operatorName' => $request->user()->name,
+        ];
+        $journal = app(RegisterImportJournal::class);
+        $result = $dataset === 'kpi' ? $journal->kpi(...$arguments) : $journal->equipment(...$arguments);
         $url = url()->query(app(RegisterImportJournalPage::class)->getUrl(), ['run' => $result['id']]);
         if ($request->expectsJson()) {
             return response()->json(['redirect' => $url]);
         }
         if ($result['errors']) {
             return redirect($url)->withErrors($result['errors']);
+        }
+        if ($dataset === 'kpi') {
+            return redirect($url);
         }
         $counts = $result['counts'];
 

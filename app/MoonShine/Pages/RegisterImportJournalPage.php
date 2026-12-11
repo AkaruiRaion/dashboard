@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Pages;
 
+use App\Services\Dashboard\ServiceKpiRegister;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -15,9 +16,21 @@ use stdClass;
 
 class RegisterImportJournalPage extends Page
 {
-    public const array DATASETS = ['equipment' => 'Оборудование'];
+    public const array DATASETS = ['equipment' => 'Оборудование', 'kpi' => 'KPI'];
 
     private const array RESULTS = ['added' => 'Добавлено', 'replaced' => 'Изменено', 'skipped' => 'Пропущено', 'rejected' => 'Отклонено'];
+
+    private const array REASONS = [
+        'first_year' => 'первая загрузка за год',
+        'new_period' => 'новый месяц',
+        'new_key' => 'новый цех в опубликованном месяце',
+        'unchanged' => 'значения совпали',
+        'different' => 'значения отличаются, оставлены прежние',
+        'missing_value' => 'заполнен пропуск',
+        'empty_cell' => 'пустая ячейка',
+        'value_changed' => 'значение обновлено',
+        'name_changed' => 'название обновлено, значение сохранено',
+    ];
 
     private const array SELECTS = [
         'dataset' => ['Раздел', self::DATASETS],
@@ -42,6 +55,7 @@ class RegisterImportJournalPage extends Page
         $filters = request()->validate([
             'run' => ['nullable', 'integer', 'min:1'],
             'item' => ['nullable', 'integer', 'min:1'],
+            'revision_month' => ['nullable', 'integer', 'between:1,12'],
             'result' => ['nullable', 'in:'.implode(',', array_keys(self::RESULTS))],
             'filename' => ['nullable', 'string', 'max:255'],
             'dataset' => ['nullable', 'in:'.implode(',', array_keys(self::DATASETS))],
@@ -53,16 +67,17 @@ class RegisterImportJournalPage extends Page
             'trigger' => ['nullable', 'in:manual,automatic'],
             'status' => ['nullable', 'in:running,succeeded,failed'],
         ]);
-        abort_if(isset($filters['item']) && ! isset($filters['run']), 404);
+        abort_if((isset($filters['item']) || isset($filters['revision_month'])) && ! isset($filters['run']), 404);
         $pageUrl = $this->getUrl();
         $selects = self::SELECTS;
         $results = self::RESULTS;
+        $reasons = self::REASONS;
         $run = isset($filters['run']) ? DB::table('register_import_runs')->where('id', $filters['run'])->firstOrFail() : null;
         $viewData = $run ? $this->details($run, $filters) : $this->listing($filters);
 
         return [Box::make($run ? 'Попытка №'.$run->id : 'Попытки импорта', [
             FlexibleRender::make(view('moonshine.register-import-journal', [
-                ...compact('filters', 'pageUrl', 'run', 'selects', 'results'), ...$viewData,
+                ...compact('filters', 'pageUrl', 'run', 'selects', 'results', 'reasons'), ...$viewData,
             ])),
         ])];
     }
@@ -88,6 +103,9 @@ class RegisterImportJournalPage extends Page
                             $items->where($field, $filters[$field]);
                         }
                     }
+                    if (isset($filters['month'])) {
+                        $this->withActualMonths($items);
+                    }
                 });
                 if (! isset($filters['month'])) {
                     $query->orWhere(fn (Builder $run) => $run->where('report_year', $filters['year'])
@@ -108,24 +126,49 @@ class RegisterImportJournalPage extends Page
             ->selectRaw('MIN(year * 100 + month) AS first_period, MAX(year * 100 + month) AS last_period, COUNT(*) AS quantity')
             ->where(fn (Builder $items) => $items->where('result', '<>', 'rejected')->orWhereNotNull('row_number'))
             ->groupBy('run_id', 'result')->get()->groupBy('run_id');
+        $kpiPeriods = DB::table('register_import_items')
+            ->whereIn('run_id', $runs->getCollection()->where('dataset', 'kpi')->pluck('id'))
+            ->whereNotNull('month')->tap($this->withActualMonths(...))
+            ->select('run_id', 'year', 'month')->distinct()->orderBy('year')->orderBy('month')->get()->groupBy('run_id');
 
-        return compact('runs', 'summaries');
+        return compact('runs', 'summaries', 'kpiPeriods');
+    }
+
+    private function withActualMonths(Builder $items): void
+    {
+        $items->where(fn (Builder $item) => $item->whereNull('reason')->orWhere('reason', '<>', 'empty_cell'));
     }
 
     private function details(stdClass $run, array $filters): array
     {
+        $isKpi = $run->dataset === 'kpi';
+        abort_if(isset($filters['revision_month']) && ! $isKpi, 404);
         $query = DB::table('register_import_items')->where('run_id', $run->id);
         $items = (clone $query)->when(isset($filters['result']), fn (Builder $items) => $items->where('result', $filters['result']))
-            ->orderBy('id')->simplePaginate(40)->withQueryString();
+            ->orderBy('id')->simplePaginate(40)->withQueryString()->through(static function (stdClass $item): stdClass {
+                $item->details = $item->details === null ? [] : json_decode($item->details, true, flags: JSON_THROW_ON_ERROR);
+
+                return $item;
+            });
         $counts = (clone $query)->where(fn (Builder $items) => $items->where('result', '<>', 'rejected')->orWhereNotNull('row_number'))
             ->select('result')->selectRaw('COUNT(*) AS quantity')->groupBy('result')->pluck('quantity', 'result');
-        $periods = (clone $query)->whereNotNull('year')->distinct()->orderBy('year')->pluck('year');
+        $periods = $isKpi ? [] : (clone $query)->whereNotNull('year')->distinct()->orderBy('year')->pluck('year');
         $item = isset($filters['item']) ? $query->where('id', $filters['item'])->firstOrFail() : null;
         $history = $item ? $this->equipmentHistory($run, $item) : null;
-        $currentRevision = $run->revision === null ? null : DB::table('register_input_revisions')
+        $currentRevision = $isKpi || $run->revision === null ? null : DB::table('register_input_revisions')
             ->where('dataset', $run->dataset)->value('revision');
+        $revisions = $isKpi ? DB::table('service_kpi_month_versions')->where('run_id', $run->id)
+            ->orderBy('month')->get(['year', 'month', 'version', 'revision'])->keyBy('month') : collect();
+        $snapshot = null;
+        if (isset($filters['revision_month'])) {
+            $selected = $revisions->get($filters['revision_month']);
+            abort_if($selected === null, 404);
+            $snapshot = app(ServiceKpiRegister::class)->monthRevision($selected->year, $selected->month, $selected->revision);
+        }
 
-        return compact('items', 'counts', 'periods', 'item', 'history', 'currentRevision');
+        $uploadUrl = url()->query(app(RegisterImportPage::SOURCES[$run->dataset])->getUrl(), $run->report_year ? ['year' => $run->report_year] : []);
+
+        return compact('items', 'counts', 'periods', 'item', 'history', 'currentRevision', 'isKpi', 'revisions', 'snapshot', 'uploadUrl');
     }
 
     private function equipmentHistory(stdClass $run, stdClass $item): array

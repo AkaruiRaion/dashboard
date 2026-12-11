@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Dashboard;
 
+use Closure;
 use Illuminate\Support\Facades\DB;
 
 class ServiceKpiWorkbook extends XlsxWorksheet
@@ -46,24 +47,24 @@ class ServiceKpiWorkbook extends XlsxWorksheet
         return $this->publishRows($year, $filename, $this->read($path), $replace, $runId);
     }
 
-    public function publishRows(int $year, string $filename, array $rows, bool $replace, ?int $runId = null): array
+    public function publishRows(int $year, string $filename, array $rows, bool $replace, ?int $runId = null, ?Closure $recordImport = null): array
     {
         ksort($rows);
         $header = $rows[1] ?? [];
         if (mb_strtolower(trim($header[0] ?? '')) !== mb_strtolower(self::CODE_HEADER)) {
-            $this->invalid('В колонке A укажите постоянные коды. Используйте утверждённый шаблон KPI.');
+            $this->invalidSheet(self::SHEET, 'В колонке A укажите постоянные коды. Используйте утверждённый шаблон KPI.', 1, 'A1');
         }
         unset($rows[1]);
         $months = [];
         for ($col = 2; $col <= ($header ? max(array_keys($header)) : 0); $col++) {
             $index = array_search(mb_strtolower(trim($header[$col] ?? '')), array_map('mb_strtolower', ServiceKpiRegister::MONTHS), true);
             if ($index === false || in_array(ServiceKpiRegister::MONTHS[$index], $months, true)) {
-                $this->invalid('В первой строке с колонки C укажите названия месяцев без повторов и пропусков между колонками.');
+                $this->invalidSheet(self::SHEET, 'В первой строке с колонки C укажите названия месяцев без повторов и пропусков между колонками.', 1, chr(65 + $col).'1');
             }
             $months[] = ServiceKpiRegister::MONTHS[$index];
         }
         if (! $months) {
-            $this->invalid('Отсутствуют месяцы в заголовке листа «Лист1».');
+            $this->invalidSheet(self::SHEET, 'В заголовке отсутствуют месяцы.', 1, 'C1');
         }
         $groups = $names = $numbers = [];
         $current = null;
@@ -77,10 +78,10 @@ class ServiceKpiWorkbook extends XlsxWorksheet
             if (! $data && (($number === '') !== ($name === ''))) {
                 $label = preg_replace('/\s+/u', ' ', $name !== '' ? $name : $number);
                 if (preg_match('/^[\d.]+$/u', $label)) {
-                    $this->invalid("Строка $line: укажите название показателя.");
+                    $this->invalidSheet(self::SHEET, "Строка $line: укажите название показателя.", $line);
                 }
                 if (isset($names[mb_strtolower($label)])) {
-                    $this->invalid("Строка $line: служба «$label» повторяется.");
+                    $this->invalidSheet(self::SHEET, "Строка $line: служба «$label» повторяется.", $line);
                 }
                 $names[mb_strtolower($label)] = true;
                 $current = $line;
@@ -91,32 +92,36 @@ class ServiceKpiWorkbook extends XlsxWorksheet
             $key = strtolower($number);
             if ($current === null || ! preg_match('/\A[A-Za-z0-9_]{1,80}\z/', $number)
                 || $name === '' || mb_strlen($name) > 512 || isset($numbers[$key])) {
-                $this->invalid("Строка $line: проверьте группу, название и уникальность постоянного кода в книге.");
+                $this->invalidSheet(self::SHEET, "Строка $line: проверьте группу, название и уникальность постоянного кода в книге.", $line);
             }
             if ($data && max(array_keys($data)) >= count($months) + 2) {
-                $this->invalid("Строка $line: значение находится за пределами указанных месяцев.");
+                $this->invalidSheet(self::SHEET, "Строка $line: значение находится за пределами указанных месяцев.", $line, chr(65 + max(array_keys($data))).$line);
             }
             $numbers[$key] = true;
             $values = [];
-            foreach (array_keys($months) as $i) {
-                $value = $this->percentage($cells[$i + 2] ?? null, chr(67 + $i).$line);
-                $values[] = $value;
+            foreach ($months as $i => $month) {
+                $values[] = $this->percentage($cells[$i + 2] ?? null, $month, $line, chr(67 + $i).$line, $number, $name, $groups[$current]['name']);
             }
             $groups[$current]['rows'][] = ['row' => $line, 'indicator_code' => $number, 'name' => $name, 'values' => $values];
         }
         if (! $groups) {
-            $this->invalid('В книге отсутствуют строки служб и показателей.');
+            $this->invalidSheet(self::SHEET, 'В книге отсутствуют строки служб и показателей.');
         }
         foreach ($groups as $group) {
             if ($group['rows'] === []) {
-                $this->invalid('У службы «'.$group['name'].'» отсутствуют строки показателей.');
+                $this->invalidSheet(self::SHEET, 'У службы «'.$group['name'].'» отсутствуют строки показателей.', $group['row']);
             }
         }
 
-        return $this->register->append($year, ['file' => $filename, 'sheet' => self::SHEET, 'months' => $months, 'services' => array_values($groups)], $replace, $runId);
+        return $this->register->append($year, ['file' => $filename, 'sheet' => self::SHEET, 'months' => $months, 'services' => array_values($groups)], $replace, $runId, $recordImport);
     }
 
-    private function percentage(string|int|float|null $raw, string $cell): ?float
+    protected function invalidSheet(string $name, string $message, ?int $row = null, ?string $cell = null): never
+    {
+        throw RegisterImportValidationException::onSheet($name, $message, $row, $cell);
+    }
+
+    private function percentage(string|int|float|null $raw, string $month, int $line, string $cell, string $code, string $name, string $group): ?float
     {
         $raw = trim((string) $raw);
         if ($raw === '') {
@@ -124,7 +129,11 @@ class ServiceKpiWorkbook extends XlsxWorksheet
         }
         $number = str_replace(',', '.', trim(preg_replace('/%$/u', '', $raw)));
         if (! is_numeric($number) || ! is_finite((float) $number) || (float) $number < 0 || (float) $number > 100) {
-            $this->invalid("В ячейке $cell ожидается число от 0 до 100%.");
+            throw RegisterImportValidationException::at(['workbook' => "В ячейке $cell ожидается число от 0 до 100%."], [
+                'sheet' => self::SHEET, 'row_number' => $line, 'cell' => $cell, 'item_key' => $code,
+                'month' => array_search($month, ServiceKpiRegister::MONTHS, true) + 1,
+                'details' => ['group' => $group, 'name' => $name],
+            ]);
         }
 
         return (float) $number;

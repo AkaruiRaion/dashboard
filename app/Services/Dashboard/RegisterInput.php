@@ -30,7 +30,7 @@ class RegisterInput
         $header = $rows[1] ?? null;
         unset($rows[1]);
         if ($header !== array_values($fields) || ! $rows) {
-            throw EquipmentImportValidationException::at(
+            throw RegisterImportValidationException::at(
                 ['workbook' => $location.'Заполните хотя бы одну строку и сохраните заголовки шаблона.'],
                 ['sheet' => $sheet],
             );
@@ -95,9 +95,9 @@ class RegisterInput
                         throw ValidationException::withMessages($errors);
                     }
 
-                    throw EquipmentImportValidationException::at($errors, [
+                    throw RegisterImportValidationException::at($errors, [
                         ...$this->equipmentLocation($data, $rules),
-                        ...($e instanceof EquipmentImportValidationException ? $e->location : []),
+                        ...($e instanceof RegisterImportValidationException ? $e->location : []),
                         'sheet' => $sheet,
                         'row_number' => $line,
                     ]);
@@ -156,7 +156,7 @@ class RegisterInput
         $existing = (clone $query)->lockForUpdate()->first();
         $sourceKey = $existing->source_key ?? 'input:'.hash('sha256', json_encode($key, JSON_THROW_ON_ERROR));
         if (isset($seen[$sourceKey])) {
-            throw EquipmentImportValidationException::at(
+            throw RegisterImportValidationException::at(
                 ['unit' => "Повторяется сочетание года, месяца и кода цеха из строки {$seen[$sourceKey]}."],
                 ['source_key' => $sourceKey],
             );
