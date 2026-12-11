@@ -7,17 +7,108 @@ namespace Tests\Feature;
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use App\Services\Dashboard\ServiceKpiWorkbook;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Page;
+use RuntimeException;
 use Tests\TestCase;
 use ZipArchive;
 
 class ServiceKpiDashboardTest extends TestCase
 {
     use LazilyRefreshDatabase;
+
+    public function test_approved_workbook_matches_all_legacy_indicator_mappings(): void
+    {
+        $path = storage_path('app/excel-templates/KPI.xlsx');
+        if (! is_file($path)) {
+            $this->markTestSkipped('Локальный утверждённый шаблон KPI отсутствует.');
+        }
+
+        $rows = app(ServiceKpiWorkbook::class)->read($path);
+        $archive = json_decode(file_get_contents(database_path('seeders/service-kpi-2026.json')), true, flags: JSON_THROW_ON_ERROR);
+        $mapping = json_decode(file_get_contents(database_path('seeders/service-kpi-identifiers-2026.json')), true, flags: JSON_THROW_ON_ERROR);
+        $codes = [];
+        foreach ($archive['services'] as $group) {
+            $header = $rows[$group['row']];
+            $this->assertSame(Str::squish($group['name']), Str::squish($header[0]));
+            $this->assertSame('', trim($header[1] ?? ''));
+            foreach ($group['rows'] as $row) {
+                [$code, $name] = $rows[$row['row']];
+                $this->assertSame($mapping[$group['id']]['indicators'][$row['number']], $code);
+                $this->assertSame(Str::squish($row['name']), Str::squish($name));
+                $codes[] = strtolower($code);
+            }
+        }
+        $this->assertCount(57, $mapping);
+        $this->assertCount(167, $codes);
+        $this->assertCount(167, array_unique($codes));
+    }
+
+    public function test_backfill_links_legacy_rows_and_preserves_every_published_value(): void
+    {
+        $archive = json_decode(file_get_contents(database_path('seeders/service-kpi-2026.json')), true, flags: JSON_THROW_ON_ERROR);
+        $register = DB::table('service_kpi_registers')->where('year', 2026)->sole();
+        $published = json_decode($register->services, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame($archive['months'], json_decode($register->months, true, flags: JSON_THROW_ON_ERROR));
+        $this->assertCount(57, $published);
+        $this->assertDatabaseCount('service_kpi_groups', 57);
+        $this->assertDatabaseCount('service_kpi_indicators', 167);
+        foreach ($archive['services'] as $index => $legacy) {
+            $actual = $published[$index];
+            $this->assertNotEmpty($actual['group_code']);
+            unset($actual['group_code']);
+            foreach ($actual['rows'] as $row => &$indicator) {
+                $this->assertNotEmpty($indicator['indicator_code']);
+                $this->assertSame($legacy['rows'][$row]['values'], $indicator['values']);
+                unset($indicator['indicator_code']);
+            }
+            unset($indicator);
+            $this->assertEquals($legacy, $actual);
+        }
+        $groups = DB::table('service_kpi_groups')->whereIn('code_key', ['feo', 'feo_btz'])->pluck('id', 'code_key');
+        $this->assertCount(2, $groups);
+        $this->assertDatabaseHas('service_kpi_indicators', ['code' => 'Feo_01', 'group_id' => $groups['feo']]);
+        $this->assertDatabaseHas('service_kpi_indicators', ['code' => 'Feo_Btz_01', 'group_id' => $groups['feo_btz']]);
+        $parent = DB::table('service_kpi_indicators')->where('code_key', 'ceh_001_03')->sole();
+        $this->assertDatabaseHas('service_kpi_indicators', ['code' => 'Ceh_001_03_01', 'parent_id' => $parent->id, 'group_id' => $parent->group_id]);
+        $this->assertSame(6, DB::table('service_kpi_indicators')->whereNotNull('parent_id')->count());
+    }
+
+    public function test_backfill_rejects_an_unmapped_additional_workbook_before_touching_data(): void
+    {
+        $registers = DB::table('service_kpi_registers');
+        $original = (clone $registers)->where('year', 2026)->sole();
+        $published = json_decode($original->services, true, flags: JSON_THROW_ON_ERROR);
+        $group = $published[0];
+        $group['rows'][0]['number'] = '999';
+        (clone $registers)->where('year', 2026)->update([
+            'additional_workbooks' => json_encode([['services' => [$group]]], JSON_THROW_ON_ERROR),
+        ]);
+        $before = (clone $registers)->where('year', 2026)->sole();
+        $migration = require database_path('migrations/2026_12_11_085002_backfill_service_kpi_identifiers.php');
+
+        $this->assertThrows(fn () => $migration->up(), RuntimeException::class, 'год 2026, дополнительная книга №1');
+        $this->assertEquals($before, $registers->where('year', 2026)->sole());
+        $this->assertDatabaseCount('service_kpi_groups', 57);
+        $this->assertDatabaseCount('service_kpi_indicators', 167);
+    }
+
+    public function test_database_reserves_archived_codes_case_insensitively(): void
+    {
+        $indicators = DB::table('service_kpi_indicators');
+        $original = (clone $indicators)->where('code_key', 'dit_01')->sole();
+        (clone $indicators)->where('id', $original->id)->update(['name' => 'Новое название', 'archived_at' => now()]);
+        $this->assertDatabaseHas('service_kpi_indicators', ['id' => $original->id, 'code' => 'Dit_01', 'name' => 'Новое название']);
+        $this->assertThrows(fn () => DB::table('service_kpi_groups')->insert(['code' => 'dIT', 'name' => 'Другой ДИТ']), UniqueConstraintViolationException::class);
+        $this->assertThrows(fn () => $indicators->insert([
+            'group_id' => $original->group_id, 'code' => 'dIT_01', 'name' => 'Новый показатель',
+        ]), UniqueConstraintViolationException::class);
+    }
 
     public function test_archive_filters_and_source_coordinates_match_the_register(): void
     {
