@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\MoonShine\Pages\SszImportPage;
 use App\Services\Dashboard\SszRegister;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -21,7 +22,7 @@ class SszImportController extends Controller
         return response()->download(storage_path('app/excel-templates/ssz-project.xlsx'), 'ССЗ.xlsx', ['Cache-Control' => 'private, no-store']);
     }
 
-    public function store(Request $request, SszRegister $register): RedirectResponse
+    public function store(Request $request, SszRegister $register): RedirectResponse|JsonResponse
     {
         $user = $request->user();
         abort_unless($user->isSuperUser(), 403);
@@ -35,7 +36,9 @@ class SszImportController extends Controller
         $file = $data['workbook'];
         $run = $register->import($file->getRealPath(), Str::limit($file->getClientOriginalName(), 255, ''), $user);
 
-        return redirect(url()->query(app(SszImportPage::class)->getUrl(), ['run' => $run]));
+        $url = url()->query(app(SszImportPage::class)->getUrl(), ['run' => $run]);
+
+        return $request->expectsJson() ? response()->json(['redirect' => $url]) : redirect($url);
     }
 
     public function update(Request $request, string $row, SszRegister $register): RedirectResponse

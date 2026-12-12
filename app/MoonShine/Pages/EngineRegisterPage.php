@@ -54,7 +54,7 @@ class EngineRegisterPage extends Page
         return url()->query($this->getUrl(), ['import' => 1, ...$query]);
     }
 
-    private function isImport(): bool
+    public function isImport(): bool
     {
         return request()->boolean('import') || request()->filled('import_preview');
     }

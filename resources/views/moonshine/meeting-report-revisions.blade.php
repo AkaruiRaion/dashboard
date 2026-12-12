@@ -1,4 +1,4 @@
-<div class="space-y-4">
+<div id="meeting-report-history" class="space-y-4">
     <form action="{{ $pageUrl }}" method="get" class="meeting-report-filters">
         <div>
             <label class="form-label" for="meeting-report-date">Дата совещания</label>

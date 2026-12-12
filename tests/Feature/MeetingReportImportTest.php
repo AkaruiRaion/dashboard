@@ -160,6 +160,21 @@ class MeetingReportImportTest extends TestCase
             ->assertSee('href="'.e($page.'?date=2026-12-03&revisions=1').'"', escape: false);
     }
 
+    public function test_xhr_upload_preserves_the_publication_summary_for_the_journal_page(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(CarbonImmutable::parse('2026-12-04 10:00 Europe/Moscow'));
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $url = app(MeetingReportImportPage::class)->getUrl().'?date=2026-12-03';
+
+        $this->withHeader('Accept', 'application/json')->upload('2026-12-03', [['shop-18', 'Цех 18', 'Тезисы']])
+            ->assertOk()->assertJsonPath('redirect', $url);
+
+        $this->get($url, ['Accept' => 'text/html'])->assertOk()
+            ->assertSeeText('Опубликовано карточек: 1')
+            ->assertSee('href="#meeting-report-history"', escape: false);
+    }
+
     public function test_only_admins_can_import_and_text_revisions_are_invisible_to_viewers_without_all_grants(): void
     {
         $this->withoutVite();

@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\MoonShine\Pages\EngineRegisterPage;
 use App\Services\Dashboard\EngineRegister;
 use App\Services\Dashboard\RegisterWorkbook;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -23,7 +24,7 @@ class EngineRegisterImportController extends Controller
         return response()->download(storage_path('app/excel-templates/engine-register-project.xlsx'), 'Карта.xlsx', ['Cache-Control' => 'private, no-store']);
     }
 
-    public function preview(Request $request, EngineRegister $register): RedirectResponse
+    public function preview(Request $request, EngineRegister $register): RedirectResponse|JsonResponse
     {
         abort_unless($request->user()->isSuperUser(), 403);
         $data = $request->validateWithBag('engineImport', EngineRegisterPage::LIST_FILTERS + [
@@ -41,6 +42,10 @@ class EngineRegisterImportController extends Controller
             $rows = (new RegisterWorkbook('map'))->read($file->getRealPath());
             $preview = $register->previewImport($rows, $replace, $source, $date);
         } catch (ValidationException $exception) {
+            if ($request->expectsJson()) {
+                throw $exception;
+            }
+
             return redirect($page->importUrl($filters))->withInput($request->only(['mode', 'snapshot_date']))
                 ->withErrors($exception->errors(), 'engineImport');
         }
@@ -55,10 +60,12 @@ class EngineRegisterImportController extends Controller
             ...$preview,
         ], now()->addMinutes(15));
 
-        return redirect($page->importUrl(['import_preview' => $id, ...$filters]));
+        $url = $page->importUrl(['import_preview' => $id, ...$filters]);
+
+        return $request->expectsJson() ? response()->json(['redirect' => $url]) : redirect($url);
     }
 
-    public function publish(Request $request, EngineRegister $register): RedirectResponse
+    public function publish(Request $request, EngineRegister $register): RedirectResponse|JsonResponse
     {
         abort_unless($request->user()->isSuperUser(), 403);
         $data = $request->validateWithBag('engineImport', EngineRegisterPage::LIST_FILTERS + ['preview_id' => ['required', 'uuid']]);
@@ -67,7 +74,12 @@ class EngineRegisterImportController extends Controller
         $preview = $cache->get($key);
         $url = app(EngineRegisterPage::class)->importUrl(Arr::only($data, array_keys(EngineRegisterPage::LIST_FILTERS)));
         if (! $preview || $preview['operator_id'] !== $request->user()->getKey()) {
-            return redirect($url)->withErrors(['workbook' => 'Предпросмотр недоступен. Выберите книгу и проверьте её заново.'], 'engineImport');
+            $errors = ['workbook' => 'Предпросмотр недоступен. Выберите книгу и проверьте её заново.'];
+            if ($request->expectsJson()) {
+                throw ValidationException::withMessages($errors);
+            }
+
+            return redirect($url)->withErrors($errors, 'engineImport');
         }
 
         try {
@@ -77,11 +89,19 @@ class EngineRegisterImportController extends Controller
             );
         } catch (ValidationException $exception) {
             $cache->forget($key);
+            if ($request->expectsJson()) {
+                throw $exception;
+            }
 
             return redirect($url)->withErrors($exception->errors(), 'engineImport');
         }
         $cache->forget($key);
 
-        return redirect($url)->with('engine_import_status', $result);
+        $request->session()->flash('engine_import_status', [
+            ...$result,
+            'publication_id' => $result['added'] || $result['replaced'] || $result['removed'] ? $data['preview_id'] : null,
+        ]);
+
+        return $request->expectsJson() ? response()->json(['redirect' => $url]) : redirect($url);
     }
 }

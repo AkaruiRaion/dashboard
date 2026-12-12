@@ -123,6 +123,24 @@ class SszImportTest extends TestCase
         $this->assertDatabaseCount('ssz_rows', 0);
     }
 
+    public function test_xhr_upload_links_to_the_attempt_with_partially_published_results(): void
+    {
+        $this->withoutVite();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+
+        $response = $this->withHeader('Accept', 'application/json')->upload([
+            '03.01' => ['T5' => 4],
+            '04.01' => ['A8' => null, 'T5' => 22],
+        ]);
+
+        $run = DB::table('ssz_import_runs')->sole();
+        $url = url()->query(app(SszImportPage::class)->getUrl(), ['run' => $run->id]);
+        $response->assertOk()->assertJsonPath('redirect', $url);
+        $this->get($url, ['Accept' => 'text/html'])->assertOk()
+            ->assertSeeText('Опубликовано дней: 1. Отклонено листов: 1.')
+            ->assertSee('href="#ssz-import-result"', escape: false);
+    }
+
     public function test_editor_opens_the_selected_value_and_returns_to_the_same_import_context(): void
     {
         $this->withoutVite();

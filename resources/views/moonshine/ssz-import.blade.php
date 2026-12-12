@@ -1,20 +1,37 @@
-@php($statuses = ['published' => 'Опубликован', 'skipped' => 'День уже опубликован', 'empty' => 'Пустая заготовка', 'rejected' => 'Отклонён'])
+@php
+    $statuses = ['published' => 'Опубликован', 'skipped' => 'День уже опубликован', 'empty' => 'Пустая заготовка', 'rejected' => 'Отклонён'];
+    $published = $sheets->where('status', 'published')->count();
+    $rejected = $sheets->where('status', 'rejected')->count();
+    $resultType = $rejected && !$published ? 'error' : 'warning';
+    if ($run?->finished_at && $published && !$rejected) {
+        $resultType = 'success';
+    }
+@endphp
 <div class="space-y-4">
-    <p>Один лист на отчётный день. Укажите полную дату в заголовке A1 и сохраните все строки цехов. Ошибка в одном листе не останавливает загрузку остальных.</p>
-    <a class="btn" href="{{ route('moonshine.ssz-import.template') }}">Скачать шаблон XLSX</a>
-    <form method="post" action="{{ route('moonshine.ssz-import.store') }}" enctype="multipart/form-data" class="space-y-3">
-        @csrf
-        <label class="form-label" for="ssz-workbook">Книга ССЗ</label>
-        <x-moonshine::form.input type="file" id="ssz-workbook" name="workbook" accept=".xlsx" required aria-describedby="ssz-workbook-help" />
-        <p id="ssz-workbook-help">XLSX, до 8 МиБ. Книгу XLS сначала сохраните в Excel как XLSX.</p>
-        @foreach($errors->all() as $error)
-            <x-moonshine::alert type="error" role="alert">{{ $error }}</x-moonshine::alert>
-        @endforeach
-        <button class="btn btn-primary" type="submit">Загрузить и опубликовать новые дни</button>
-    </form>
+    @if ($run)
+        <x-moonshine::alert class="import-result" :type="$resultType" role="status">
+            {{ $run->finished_at ? 'Книга обработана.' : 'Обработка книги не завершена.' }}
+            Опубликовано дней: {{ $published }}. Отклонено листов: {{ $rejected }}.
+            <a class="underline" href="#ssz-import-result">Результаты попытки</a>
+        </x-moonshine::alert>
+    @endif
+
+    <x-moonshine.import-form
+        id="ssz"
+        :action="route('moonshine.ssz-import.store')"
+        :template-url="route('moonshine.ssz-import.template')"
+        history-url="#ssz-import-history"
+        unit="Один лист на отчётный день"
+        submit-label="Загрузить и опубликовать новые дни"
+    >
+        Укажите полную дату в ячейке A1 и сохраните все строки цехов. Ранее опубликованные дни пропускаются. Ошибка в одном листе позволяет обработать остальные листы.
+        <x-slot:details>
+            <p>Книгу XLS сначала сохраните в Excel как XLSX.</p>
+        </x-slot:details>
+    </x-moonshine.import-form>
 
     @if($run)
-        <section class="space-y-3">
+        <section id="ssz-import-result" class="space-y-3">
             <h3 class="font-semibold">Результаты загрузки {{ $run->source_file }}</h3>
             <p>{{ $run->operator_name }} · {{ $run->started_at }} (UTC)@if(!$run->finished_at) · Загрузка не завершена @endif</p>
             <div class="table-responsive">
@@ -63,7 +80,7 @@
         @endif
     </section>
 
-    <section class="space-y-3">
+    <section id="ssz-import-history" class="space-y-3">
         <h3 class="font-semibold">История загрузок</h3>
         @forelse($runs as $item)
             <p><a class="underline" href="{{ url()->query($pageUrl, ['run' => $item->id]) }}">{{ $item->started_at }} (UTC) · {{ $item->source_file }}</a> · {{ $item->operator_name }}</p>

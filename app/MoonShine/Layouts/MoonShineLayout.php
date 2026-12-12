@@ -42,7 +42,9 @@ final class MoonShineLayout extends AppLayout
     {
         $head = parent::getHeadComponent($withAssetsFragment);
         $page = $this->getPage();
-        if ($page instanceof RegisterImportPage || $page instanceof RegisterImportJournalPage) {
+        if ($page instanceof RegisterImportPage || $page instanceof RegisterImportJournalPage
+            || $page instanceof SszImportPage || $page instanceof MeetingReportImportPage
+            || ($page instanceof EngineRegisterPage && $page->isImport())) {
             $head->setComponents([
                 ...$head->getComponents(),
                 FlexibleRender::make('<noscript><style>body[x-cloak] { display: block !important; }</style></noscript>'),

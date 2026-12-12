@@ -129,11 +129,142 @@ th > .required {
     object-fit: contain;
 }
 
-.meeting-report-upload {
+.import-workspace {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-    gap: 1.5rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: clamp(1rem, 3vw, 2rem);
+    max-width: 76rem;
+    align-items: start;
 }
+
+@media (min-width: 56rem) {
+    .import-workspace {
+        grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr);
+    }
+}
+
+.import-guide,
+.import-workflow,
+.import-form,
+.import-parameters,
+.import-file,
+.import-field {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.import-guide {
+    padding: clamp(1rem, 2vw, 1.5rem);
+    border: 1px solid var(--color-base-stroke);
+    border-radius: .75rem;
+    background: color-mix(in srgb, var(--color-primary) 5%, var(--ms-box-bg-color, var(--color-base)));
+    line-height: 1.5;
+}
+
+.import-guide h3,
+.import-parameters legend {
+    font-weight: 700;
+    font-size: 1rem;
+}
+
+.import-guide summary { cursor: pointer; font-weight: 600; }
+.import-guide details > p { margin-top: .5rem; }
+
+.import-facts,
+.import-mode-help {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: .75rem;
+    font-size: .875rem;
+}
+
+.import-facts {
+    padding-block: .75rem;
+    border-block: 1px solid var(--color-base-stroke);
+}
+
+.import-facts dt,
+.import-mode-help dt { font-weight: 600; }
+.import-facts dd,
+.import-mode-help dd { margin-top: .2rem; }
+
+.import-context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .5rem .75rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--color-base-stroke);
+}
+
+.import-context .import-field { flex: 0 1 16rem; }
+.import-context .import-help { flex-basis: 100%; }
+.import-parameters { padding: 0; border: 0; }
+.import-parameters > legend {
+    position: static;
+    transform: none;
+    padding: 0;
+    margin: 0 0 .75rem;
+}
+.import-parameters > legend::before { content: none; }
+.import-field, .import-file { gap: .4rem; }
+.import-field .form-label, .import-file .form-label { margin-bottom: 0; }
+.import-parameters input:is([type='date'], [type='number']) { max-width: 14rem; }
+
+.import-help { font-size: .875rem; line-height: 1.45; }
+
+.import-file {
+    padding: 1rem;
+    border: 1px dashed var(--ms-form-default-border-color);
+    border-radius: .625rem;
+    background: color-mix(in srgb, var(--color-primary) 4%, var(--ms-box-bg-color, var(--color-base)));
+}
+
+.import-file input[type='file'] { margin-top: .35rem; min-width: 0; }
+.import-file input::file-selector-button {
+    margin-inline-end: .75rem;
+    padding: .3rem .6rem;
+    border-radius: .35rem;
+    background: var(--color-secondary);
+    color: var(--color-secondary-text);
+    cursor: pointer;
+}
+
+.import-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.import-actions .btn { white-space: normal; }
+.import-result { margin-bottom: 1rem; overflow-wrap: anywhere; }
+.import-progress { display: grid; gap: .5rem; font-size: .875rem; }
+.import-progress-heading { display: flex; align-items: center; gap: .5rem; }
+.import-percent { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.import-progress progress { display: block; width: 100%; accent-color: var(--color-primary); }
+
+.import-spinner {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid var(--color-base-stroke);
+    border-top-color: var(--color-primary);
+    border-radius: 50%;
+    animation: import-spin .8s linear infinite;
+}
+
+@keyframes import-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .import-spinner { animation: none; } }
+
+.import-errors { color: var(--color-error-text); }
+.import-errors, .import-error-summary ul { list-style: disc; padding-inline-start: 1.25rem; }
+.import-form [hidden] { display: none; }
+
+:is(#ssz-import-result, #ssz-import-history, #meeting-report-history, #engine-import-history, #register-import-details, .import-publication) {
+    scroll-margin-top: 6rem;
+}
+.import-publication:target { background: color-mix(in srgb, var(--color-primary) 12%, var(--ms-box-bg-color, var(--color-base))); }
 
 .meeting-report-cells {
     display: grid;

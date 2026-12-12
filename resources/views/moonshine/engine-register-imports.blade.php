@@ -1,4 +1,4 @@
-<div class="space-y-4">
+<div id="engine-import-history" class="space-y-4">
     @if($imports->isEmpty())
         <p>Пока нет опубликованных загрузок.</p>
     @else
@@ -11,7 +11,7 @@
             </x-slot:thead>
             <x-slot:tbody>
                 @foreach($imports as $publication)
-                    <tr>
+                    <tr id="engine-import-{{ $publication->id }}" class="import-publication">
                         <td>{{ $publication->published_at }}
                             <span class="block text-sm">{{ $publication->operator_name ?? '—' }} · редакция реестра {{ $publication->register_revision }}</span>
                         </td>

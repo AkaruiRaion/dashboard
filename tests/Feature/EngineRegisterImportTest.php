@@ -128,6 +128,25 @@ class EngineRegisterImportTest extends TestCase
         $this->assertDatabaseCount('engine_register_imports', 0);
     }
 
+    public function test_xhr_preview_and_confirmation_open_the_review_and_publication_journal(): void
+    {
+        $this->signInForImport();
+        $page = app(EngineRegisterPage::class);
+        $this->withHeader('Accept', 'application/json');
+
+        $this->preview([['Ошибка', 'Площадка', '-1']])->assertUnprocessable()->assertJsonValidationErrors('workbook');
+        $preview = $this->preview([['Новый двигатель', 'Площадка']])->assertOk()->json('redirect');
+        $this->get($preview, ['Accept' => 'text/html'])->assertOk()->assertSeeText('Предпросмотр изменений');
+        $this->assertDatabaseMissing('engine_register', ['engine' => 'Новый двигатель']);
+        parse_str(parse_url($preview, PHP_URL_QUERY), $query);
+
+        $this->postJson(route('moonshine.map.import.publish'), ['preview_id' => $query['import_preview']])
+            ->assertOk()->assertJsonPath('redirect', $page->importUrl());
+        $this->get($page->importUrl(), ['Accept' => 'text/html'])->assertOk()
+            ->assertSeeText('Добавлено 1')->assertSee('href="#engine-import-'.$query['import_preview'].'"', escape: false);
+        $this->assertDatabaseHas('engine_register_imports', ['id' => $query['import_preview']]);
+    }
+
     private function signInForImport(): MoonshineUser
     {
         $this->withoutVite();

@@ -95,8 +95,25 @@
         </div>
         {{ $runs->links() }}
     @else
-        <a href="{{ url()->query($pageUrl, ['dataset' => $run->dataset]) }}" class="btn">К журналу</a>
-        <a href="{{ $uploadUrl }}" class="btn">{{ $isKpi ? 'К загрузке KPI' : 'К загрузке оборудования' }}</a>
+        @switch($run->status)
+            @case('failed')
+                <x-moonshine::alert class="import-result" type="error" role="status">
+                    Ошибка импорта. <a class="underline" href="#register-import-details">Посмотреть детали обработки</a>
+                </x-moonshine::alert>
+                @break
+            @case('running')
+                <x-moonshine::alert class="import-result" type="warning" role="status">Окончание не зафиксировано. Загрузка может ещё обрабатываться.</x-moonshine::alert>
+                @break
+            @case('succeeded')
+                <x-moonshine::alert class="import-result" :type="$run->revision === null ? 'info' : 'success'" role="status">
+                    {{ $run->revision === null ? 'В этой попытке новые данные не опубликованы.' : 'Импорт завершён. Данные опубликованы.' }}
+                </x-moonshine::alert>
+                @break
+        @endswitch
+        <div class="import-actions">
+            <a href="{{ url()->query($pageUrl, ['dataset' => $run->dataset]) }}" class="btn">К журналу</a>
+            <a href="{{ $uploadUrl }}" class="btn">{{ $isKpi ? 'К загрузке KPI' : 'К загрузке оборудования' }}</a>
+        </div>
         <dl>
             <dt>Раздел и источник</dt><dd>{{ $selects['dataset'][1][$run->dataset] }} · {{ $run->source }}</dd>
             <dt>Файл</dt><dd>{{ $run->filename ?? '—' }}@if ($run->file_size !== null) · {{ $run->file_size }} байт @endif</dd>
@@ -106,17 +123,11 @@
             <dt>Способ запуска и режим</dt><dd>{{ $selects['trigger'][1][$run->trigger] }} · {{ $selects['mode'][1][$run->mode] ?? '—' }}</dd>
             <dt>Начало и окончание (МСК)</dt><dd>{{ $time($run->started_at) }} · {{ $time($run->finished_at) }}</dd>
             <dt>Длительность</dt><dd>{{ $run->finished_at ? (strtotime($run->finished_at) - strtotime($run->started_at)).' с' : '—' }}</dd>
-            <dt>Статус</dt><dd>{{ $selects['status'][1][$run->status] }}</dd>
             <dt>Последний подтверждённый этап</dt>
             <dd>{{ ['registered' => 'Попытка зарегистрирована', 'validated' => 'Проверены параметры и файл', 'read' => 'Книга прочитана', 'completed' => 'Итог зафиксирован'][$run->stage] }}</dd>
             <dt>Редакция публикации</dt><dd>{{ $run->revision ?? '—' }}</dd>
         </dl>
 
-        @if ($run->status === 'running')
-            <x-moonshine::alert type="warning">Окончание не зафиксировано. Загрузка может ещё обрабатываться.</x-moonshine::alert>
-        @elseif ($run->status === 'succeeded' && $run->revision === null)
-            <x-moonshine::alert type="info">В этой попытке новые данные не опубликованы.</x-moonshine::alert>
-        @endif
         @if (!$isKpi && $run->revision !== null && $currentRevision > (int) $run->revision)
             <x-moonshine::alert type="info">В разделе появилась более новая редакция. Значения выбранной публикации доступны в истории строки.</x-moonshine::alert>
         @endif
@@ -172,7 +183,7 @@
             </div>
         @endif
 
-        <form action="{{ $pageUrl }}" method="GET" class="space-y-3">
+        <form id="register-import-details" action="{{ $pageUrl }}" method="GET" class="space-y-3">
             <input type="hidden" name="run" value="{{ $run->id }}">
             <label>Результат обработки
                 <select class="form-select" name="result">
