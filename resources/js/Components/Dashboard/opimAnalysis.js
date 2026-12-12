@@ -9,7 +9,7 @@ export function createOpimAnalysis(sheets, state) {
     }
     function periodRows(index, ignoreDrill = false) {
         const p = state.panels[index];
-        return coreRows(index, ignoreDrill).filter((r) => matchesPeriod(p, p.basis === "plan" ? planParts(r.plan) : dateParts(r.fact)));
+        return coreRows(index, ignoreDrill).filter((r) => matchesPeriod(p, p.basis === "plan" ? planParts(r.plan, r.reportYear) : dateParts(r.fact)));
     }
     function comparisonModel(index, currency = null) {
         return comparisonGroups(state.panels[index], coreRows(index).filter((r) => !currency || r.currency === currency));
@@ -17,20 +17,20 @@ export function createOpimAnalysis(sheets, state) {
     function comparisonGroups(p, base) {
         let plans;
         const contextual = p.month !== "all" && p.basis === "fact";
-        plans = base.filter((r) => planParts(r.plan) && matchesPeriod(p, planParts(r.plan), "plan"));
+        plans = base.filter((r) => planParts(r.plan, r.reportYear) && matchesPeriod(p, planParts(r.plan, r.reportYear), "plan"));
         const selectedFacts = contextual ? base.filter((r) => done(r) && matchesPeriod(p, dateParts(r.fact), "fact")) : [];
-        const incoming = contextual ? selectedFacts.filter((r) => !matchesPeriod(p, planParts(r.plan), "plan")) : [];
+        const incoming = contextual ? selectedFacts.filter((r) => !matchesPeriod(p, planParts(r.plan, r.reportYear), "plan")) : [];
         const outgoing = contextual ? plans.filter((r) => done(r) && !matchesPeriod(p, dateParts(r.fact), "fact")) : [];
-        const months = [...new Set(plans.map((r) => planParts(r.plan).key).concat(contextual && /^\d{4}-\d{2}$/.test(p.month) ? [p.month] : [], incoming.map((r) => planParts(r.plan).key), outgoing.map((r) => dateParts(r.fact).key)))].sort();
+        const months = [...new Set(plans.map((r) => planParts(r.plan, r.reportYear).key).concat(contextual && /^\d{4}-\d{2}$/.test(p.month) ? [p.month] : [], incoming.map((r) => planParts(r.plan, r.reportYear).key), outgoing.map((r) => dateParts(r.fact).key)))].sort();
         const groups = months.map((month) => {
             const showPlan = !contextual || matchesPeriod(p, {
                 key: month,
                 kind: "month"
             }, "plan");
-            const rows = showPlan ? plans.filter((r) => planParts(r.plan).key === month) : [];
-            const facts = !contextual ? rows.filter(done) : (showPlan ? rows.filter((r) => done(r) && matchesPeriod(p, dateParts(r.fact), "fact")) : incoming.filter((r) => planParts(r.plan).key === month)).concat(outgoing.filter((r) => dateParts(r.fact).key === month));
+            const rows = showPlan ? plans.filter((r) => planParts(r.plan, r.reportYear).key === month) : [];
+            const facts = !contextual ? rows.filter(done) : (showPlan ? rows.filter((r) => done(r) && matchesPeriod(p, dateParts(r.fact), "fact")) : incoming.filter((r) => planParts(r.plan, r.reportYear).key === month)).concat(outgoing.filter((r) => dateParts(r.fact).key === month));
             const onTime = facts.filter((r) => timing(r).code !== "late"), late = facts.filter((r) => timing(r).code === "late");
-            const links = [...new Set(facts.map((r) => "план " + SHORT[planParts(r.plan).month - 1] + " → факт " + SHORT[dateParts(r.fact).month - 1]))];
+            const links = [...new Set(facts.map((r) => "план " + SHORT[planParts(r.plan, r.reportYear).month - 1] + " → факт " + SHORT[dateParts(r.fact).month - 1]))];
             return {
                 month,
                 rows,
@@ -54,7 +54,7 @@ export function createOpimAnalysis(sheets, state) {
             onTime: groups.flatMap((g) => g.onTime),
             late: groups.flatMap((g) => g.late),
             early: groups.flatMap((g) => g.early),
-            unplanned: base.filter((r) => !planParts(r.plan)).length
+            unplanned: base.filter((r) => !planParts(r.plan, r.reportYear)).length
         };
     }
     function rowsFor(index, { ignoreDrill = false, ignorePeriod = false, ignoreComparison = false } = {}) {
@@ -64,7 +64,7 @@ export function createOpimAnalysis(sheets, state) {
             return g ? p.pfDetail.series === "plan" ? g.rows : p.pfDetail.series === "onTime" ? g.onTime : p.pfDetail.series === "late" ? g.late : g.facts : [];
         }
         const rows = ignorePeriod ? coreRows(index, ignoreDrill) : periodRows(index, ignoreDrill);
-        return p.dim === "performance" ? rows.filter((r) => planParts(r.plan)) : rows;
+        return p.dim === "performance" ? rows.filter((r) => planParts(r.plan, r.reportYear)) : rows;
     }
     function sourcePeriod(index) {
         const p = state.panels[index];
@@ -74,8 +74,8 @@ export function createOpimAnalysis(sheets, state) {
         return [
             "status",
             "customer",
-            index === 0 ? "type" : "subject",
-            ...index === 0 ? ["principal"] : [],
+            sheets[index].kind === "gazprom" ? "type" : "subject",
+            ...sheets[index].kind === "gazprom" ? ["principal"] : [],
             "month",
             "planfact",
             "performance"
@@ -126,7 +126,7 @@ export function createOpimAnalysis(sheets, state) {
         return p.month === "all" ? "Все позиции" : monthLabel(p.month);
     }
     function years(index) {
-        return [...new Set([Number(sheets[index].asOf.slice(0, 4)), ...sheets[index].rows.flatMap((r) => [planParts(r.plan)?.year, dateParts(r.fact)?.year]).filter(Boolean)])].sort((a, b) => b - a);
+        return [...new Set([sheets[index].reportYear, ...sheets[index].rows.flatMap((r) => [planParts(r.plan, r.reportYear)?.year, dateParts(r.fact)?.year]).filter(Boolean)])].sort((a, b) => b - a);
     }
     function applyPeriod(index, values) {
         const p = state.panels[index];
@@ -142,7 +142,7 @@ export function createOpimAnalysis(sheets, state) {
         ["status", "Состояние"],
         ["month", "Месяц"]
     ];
-    const registryKey = (r, key, p) => key === "month" ? (p.basis === "fact" ? dateParts(r.fact) : planParts(r.plan))?.key || "—" : groupKey(r, key);
+    const registryKey = (r, key, p) => key === "month" ? (p.basis === "fact" ? dateParts(r.fact) : planParts(r.plan, r.reportYear))?.key || "—" : groupKey(r, key);
     const registryLabel = (key, value) => value === "—" ? "Не указано" : key === "month" ? monthLabel(value) : value;
     function registryCriteria(p) {
         return registryFields.flatMap(([key, label]) => p.registry?.[key] ? [label + ": " + registryLabel(key, p.registry[key])] : []);
@@ -246,7 +246,7 @@ export function createOpimAnalysis(sheets, state) {
         const p = state.panels[index], q = p.search.trim().toLowerCase();
         const rows = rowsFor(index).filter((r) => Object.entries(p.registry || {}).every(([k, v]) => !v || registryKey(r, k, p) === v)).filter((r) => !q || sheets[index].fields.some(([key]) => String(key === "timing" ? timing(r).label : r[key] ?? "").toLowerCase().includes(q)));
         const key = p.sortKey;
-        const value = (r) => key === "timing" ? timing(r).label : planParts(r[key])?.deadline && ["plan"].includes(key) ? planParts(r[key]).deadline : [
+        const value = (r) => key === "timing" ? timing(r).label : planParts(r[key], r.reportYear)?.deadline && ["plan"].includes(key) ? planParts(r[key], r.reportYear).deadline : [
             "fact",
             "arrival",
             "delivery",
@@ -285,11 +285,11 @@ export function createOpimAnalysis(sheets, state) {
         const rows = rowsFor(index), used = new Set(p.filters.map((f) => f.dim));
         const priority = previous === "month" ? [
             "customer",
-            index === 0 ? "type" : "subject",
+            sheets[index].kind === "gazprom" ? "type" : "subject",
             "status"
         ] : [
             "customer",
-            index === 0 ? "type" : "subject",
+            sheets[index].kind === "gazprom" ? "type" : "subject",
             "status",
             "month"
         ];
@@ -426,7 +426,7 @@ export function createOpimAnalysis(sheets, state) {
                 ...pfRows
             ]
         });
-        const planned = rows.filter((r) => planParts(r.plan));
+        const planned = rows.filter((r) => planParts(r.plan, r.reportYear));
         const statuses = [
             ["В срок", "onTime"],
             ["Ранее плана", "early"],

@@ -10,7 +10,12 @@ class OpimWorkbook extends XlsxWorksheet
 
     protected const bool PRESERVE_ROW_NUMBERS = true;
 
-    public function __construct(private readonly array $sheet) {}
+    private array $inputFields;
+
+    public function __construct(private readonly array $sheet)
+    {
+        $this->inputFields = $sheet['fields'];
+    }
 
     protected function sheetName(): string
     {
@@ -19,14 +24,24 @@ class OpimWorkbook extends XlsxWorksheet
 
     protected function dateColumns(): array
     {
-        return array_keys(array_intersect(array_column($this->sheet['fields'], 0), ['arrival', 'delivery', 'release', 'plan', 'fact']));
+        return array_keys(array_intersect(array_column($this->inputFields, 0), ['arrival', 'delivery', 'release', 'plan', 'fact']));
+    }
+
+    protected function readHeader(array $cells): void
+    {
+        $fields = $this->sheet['fields'];
+        if (($this->sheet['kind'] ?? '') === 'gazprom' && $cells !== array_column($fields, 1)) {
+            array_splice($fields, array_search('spec', array_column($fields, 0), true) + 1, 0, [['specSuffix', 'Уточнение спец-ии']]);
+        }
+        $this->inputFields = $fields;
     }
 
     public function positions(string $path): array
     {
-        $fields = $this->sheet['fields'];
-        $currencyColumn = array_search('currency', array_column($fields, 0), true);
         $input = $this->read($path);
+        $fields = $this->inputFields;
+        $currencyColumn = array_search('currency', array_column($fields, 0), true);
+
         if (($input[1] ?? []) !== array_column($fields, 1)) {
             $this->invalid('Заголовки и порядок столбцов должны совпадать со скачанной таблицей.');
         }
@@ -41,6 +56,9 @@ class OpimWorkbook extends XlsxWorksheet
             }
             $values = [];
             foreach ($fields as $i => [$key]) {
+                if ($key === 'specSuffix') {
+                    continue;
+                }
                 $value = $cells[$i] ?? '';
                 if ($value === '=формула') {
                     $currency = $currencyColumn === false ? 'RUB' : mb_strtoupper(trim((string) ($cells[$currencyColumn] ?? '')));
@@ -60,6 +78,19 @@ class OpimWorkbook extends XlsxWorksheet
         }
 
         return $rows;
+    }
+
+    /** @return array<string,string> */
+    public function columns(): array
+    {
+        $columns = [];
+        foreach ($this->inputFields as $index => [$key]) {
+            if ($key !== 'specSuffix') {
+                $columns[$key] = chr(65 + $index);
+            }
+        }
+
+        return $columns;
     }
 
     public function downloadTo(string $path): void

@@ -11,6 +11,12 @@ use Illuminate\Validation\ValidationException;
 
 class OpimRegister
 {
+    public const SOURCES = ['gazprom' => 'ГТД РЭН', 'operators' => 'Независимые операторы'];
+
+    public const NAMES = ['gazprom' => 'Газпром', 'operators' => 'Остальные контрагенты'];
+
+    public const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+
     public const MONEY = ['base', 'vat', 'advance'];
 
     public const TIMING = ['' => 'Авто', 'onTime' => 'В срок', 'early' => 'Ранее плана', 'late' => 'С отклонением'];
@@ -25,8 +31,8 @@ class OpimRegister
         $columns = array_flip(['id', 'engine', 'customer', 'contract', 'status', 'plan', 'fact', 'currency', 'base', 'timingOverride314']);
 
         return $this->sheets()->map(fn (array $sheet): array => [
-            'id' => $sheet['id'], 'name' => $sheet['name'], 'source' => $sheet['source'], 'asOf' => $sheet['asOf'],
-            'rows' => array_map(fn (array $row): array => array_intersect_key($row, $columns), $sheet['rows']),
+            'id' => $sheet['id'], 'kind' => $sheet['kind'], 'reportYear' => $sheet['reportYear'], 'name' => $sheet['name'], 'source' => $sheet['source'], 'asOf' => $sheet['asOf'],
+            'rows' => array_map(fn (array $row): array => array_intersect_key($row, $columns) + ['reportYear' => $sheet['reportYear']], $sheet['rows']),
         ]);
     }
 
@@ -37,12 +43,46 @@ class OpimRegister
 
     private function decode(object $sheet): array
     {
-        return ['id' => (int) $sheet->id, 'name' => $sheet->name, 'source' => $sheet->source, 'asOf' => $sheet->as_of,
-            'revision' => (int) $sheet->revision, 'fields' => json_decode($sheet->fields, true, flags: JSON_THROW_ON_ERROR),
+        if (! preg_match('/^(.+) (\d{4})$/uD', $sheet->source, $parts) || ($kind = array_search($parts[1], self::SOURCES, true)) === false) {
+            throw ValidationException::withMessages(['workbook' => 'Неизвестный источник справки ОПиМ.']);
+        }
+        $fields = json_decode($sheet->fields, true, flags: JSON_THROW_ON_ERROR);
+
+        return ['kind' => $kind, 'reportYear' => (int) $parts[2], 'id' => (int) $sheet->id, 'name' => $sheet->name, 'source' => $sheet->source, 'asOf' => $sheet->as_of,
+            'revision' => (int) $sheet->revision, 'fields' => array_values(array_filter($fields, static fn (array $field): bool => $field[0] !== 'specSuffix')),
             'rows' => json_decode($sheet->positions, true, flags: JSON_THROW_ON_ERROR)];
     }
 
-    private function engineKey(string $engine): string
+    public function annual(string $kind, int $year, ?string $createOn = null): array
+    {
+        $prefix = self::SOURCES[$kind];
+        $source = "$prefix $year";
+        $table = DB::table('opim_registers');
+        $matches = (clone $table)->where('source', $source)->get();
+        if ($matches->count() > 1) {
+            throw ValidationException::withMessages(['workbook' => "Несколько справок с источником «$source»."]);
+        }
+        $id = $matches->first()?->id ?? 2 * $year + ($kind === 'operators' ? 1 : 0);
+        if ($matches->isEmpty()) {
+            $template = (clone $table)->whereLike('source', $prefix.' ____')->orderBy('id')->firstOrFail(['fields']);
+            $definition = ['id' => $id, 'source' => $source, 'name' => self::NAMES[$kind].' '.$year, 'fields' => $template->fields,
+                'positions' => '[]', 'revision' => 0, 'as_of' => $createOn];
+            $new = $this->decode((object) $definition);
+            if ($createOn === null) {
+                return $new;
+            }
+            $definition['fields'] = json_encode($new['fields'], JSON_THROW_ON_ERROR);
+            (clone $table)->insertOrIgnore($definition);
+        }
+        $record = $createOn === null ? $matches->first() : $table->where('id', $id)->lockForUpdate()->first();
+        if ($record?->source !== $source) {
+            throw ValidationException::withMessages(['workbook' => "Конфликт ID $id для «$source»."]);
+        }
+
+        return $this->decode($record);
+    }
+
+    public function engineKey(string $engine): string
     {
         return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $engine)));
     }
@@ -61,50 +101,20 @@ class OpimRegister
                 throw ValidationException::withMessages(['engine' => 'В этой справке уже есть позиция с таким обозначением двигателя.']);
             }
         }
-        $rows[$index] = [...$record, 'id' => $position ?? (string) Str::uuid(), 'row' => $rows[$index]['row'] ?? null];
+        $rows[$index] = [...($rows[$index] ?? []), ...$record, 'id' => $position ?? (string) Str::uuid(), 'row' => $rows[$index]['row'] ?? null];
         $this->publish($sheet, $rows, $date, $revision);
     }
 
     /** @return array{added:int,skipped:int,replaced:int} */
     public function append(int $id, string $date, array $input, bool $replace = false): array
     {
-        return DB::transaction(function () use ($id, $date, $input, $replace): array {
-            $sheet = $this->decode(DB::table('opim_registers')->where('id', $id)->lockForUpdate()->firstOrFail());
-            $rows = $sheet['rows'];
-            $seen = [];
-            foreach ($rows as $index => $row) {
-                $seen[$this->engineKey($row['engine'])] = $index;
-            }
-            $skipped = $replaced = 0;
-            foreach ($input as $line => $values) {
-                $key = $this->engineKey((string) ($values['engine'] ?? ''));
-                if (isset($seen[$key]) && ! $replace) {
-                    $skipped++;
+        $sheet = $this->sheet($id);
+        $book = ['sheet' => $sheet['name'], 'asOf' => $date, 'rows' => $input];
 
-                    continue;
-                }
-                try {
-                    $index = $seen[$key] ?? count($rows);
-                    $position = $this->position($sheet, $values);
-                    if (isset($rows[$index])) {
-                        $replaced++;
-                    }
-                    $rows[$index] = [...$position, 'id' => $rows[$index]['id'] ?? (string) Str::uuid(), 'row' => $line];
-                } catch (ValidationException $e) {
-                    throw ValidationException::withMessages(['workbook' => "Строка $line. ".collect($e->errors())->flatten()->first()]);
-                }
-                $seen[$key] = $index;
-            }
-            $added = count($rows) - count($sheet['rows']);
-            if ($added + $replaced > 0) {
-                $this->publish($sheet, $rows, $date, $sheet['revision']);
-            }
-
-            return compact('added', 'skipped', 'replaced');
-        }, 3);
+        return (new OpimPublication($this))->publish($sheet['kind'], $sheet['reportYear'], $book, $replace, false);
     }
 
-    private function publish(array $sheet, array $rows, string $date, int $revision): void
+    public function publish(array $sheet, array $rows, string $date, int $revision): void
     {
         $sums = [];
         foreach ($rows as $row) {
@@ -124,7 +134,7 @@ class OpimRegister
         }
     }
 
-    private function position(array $sheet, array $values): array
+    public function position(array $sheet, array $values): array
     {
         $row = [];
         foreach ($sheet['fields'] as [$key, $label]) {
@@ -170,7 +180,7 @@ class OpimRegister
 
     private function validDate(string $value, bool $monthAllowed): bool
     {
-        if ($monthAllowed && preg_match('/^(январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь)\s+20\d{2}$/iuD', $value)) {
+        if ($monthAllowed && preg_match('/^('.implode('|', self::MONTHS).')\s+\d{4}$/iuD', $value)) {
             return true;
         }
         if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/D', $value, $parts)) {

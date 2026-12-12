@@ -22,6 +22,8 @@ abstract class XlsxWorksheet
         return static::SHEET;
     }
 
+    protected function readHeader(array $cells): void {}
+
     protected function dateColumns(): array
     {
         return static::DATE_COLUMNS;
@@ -152,12 +154,7 @@ abstract class XlsxWorksheet
                     $this->invalidSheet($name, "Повторяется ячейка $ref.", $number, $ref);
                 }
                 if (in_array($index, $this->dateColumns(), true) && in_array($type, ['', 'n'], true) && is_numeric($value)) {
-                    $serial = (float) $value;
-                    if ($serial < 0 || $serial > 2958465 || floor($serial) !== $serial || (! $use1904 && $serial === 60.0)) {
-                        $this->invalidSheet($name, "Некорректная дата в ячейке $ref.", $number, $ref);
-                    }
-                    $epoch = $use1904 ? '1904-01-01' : ($serial < 60 ? '1899-12-31' : '1899-12-30');
-                    $value = (new \DateTimeImmutable($epoch))->modify('+'.(int) $serial.' days')->format('Y-m-d');
+                    $value = $this->serialDate((float) $value, $use1904, $name, $number, $ref)->format('Y-m-d');
                 }
                 if (static::PRESERVE_ROW_NUMBERS && substr($ref, 1) !== (string) $number) {
                     $this->invalidSheet($name, "Адрес ячейки $ref расходится с номером строки.", $number, $ref);
@@ -182,6 +179,9 @@ abstract class XlsxWorksheet
                 }
                 $cells[$index] = $value;
             }
+            if ($number === 1) {
+                $this->readHeader($cells);
+            }
             if ($number === 1 && $skipDataHeaders) {
                 foreach ($cells as $column => $label) {
                     if ($column >= 2 && in_array(mb_strtolower(trim((string) $label)), $skipDataHeaders, true)) {
@@ -202,6 +202,16 @@ abstract class XlsxWorksheet
         }
 
         return $rows;
+    }
+
+    protected function serialDate(float $serial, bool $use1904, string $name, int $number, string $ref): \DateTimeImmutable
+    {
+        if ($serial < 0 || $serial > 2958465 || floor($serial) !== $serial || (! $use1904 && $serial === 60.0)) {
+            $this->invalidSheet($name, "Некорректная дата в ячейке $ref.", $number, $ref);
+        }
+        $epoch = $use1904 ? '1904-01-01' : ($serial < 60 ? '1899-12-31' : '1899-12-30');
+
+        return (new \DateTimeImmutable($epoch))->modify('+'.(int) $serial.' days');
     }
 
     protected function openArchive(string $path): ZipArchive

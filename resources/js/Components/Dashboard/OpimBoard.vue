@@ -14,7 +14,7 @@ const options = computed(() => mode.value === 'year' ? [['all','Все пози�
         : MONTHS.map((label,j) => [y+'-'+String(j+1).padStart(2,'0'),label+' '+y])));
 const from = ref(''), to = ref('');
 function selectMode(value) {
-    const year = years.value[0];
+    const year = props.sheet.reportYear;
     props.state.active = props.index;
     if (value === 'custom') {
         from.value = p.value.from || year+'-01-01'; to.value = p.value.to || year+'-12-31'; p.value.mode = value; return;
@@ -80,7 +80,7 @@ onUnmounted(() => observer?.disconnect());
             </div>
             <div class="oc-tabs"><button v-for="key in analysis.dimsFor(index)" :key="key" class="oc-tab" :aria-pressed="p.dim === key" @click="dimension(key)">{{ DIMS[key] }}</button></div>
             <div class="oc-measure"><template v-if="p.dim !== 'performance'"><button v-for="[key,label] in [['qty','Количество'],['money','Стоимость']]" :key="key" class="oc-button" :aria-pressed="p.measure === key" @click="measure(key)">{{ label }}</button></template>
-                <label v-if="index === 1" class="oc-small">Валюта <select :value="p.currency" @change="currency($event.target.value)"><option value="all">Все</option><option value="RUB">₽</option><option value="USD">$</option></select></label>
+                <label v-if="sheet.kind === 'operators'" class="oc-small">Валюта <select :value="p.currency" @change="currency($event.target.value)"><option value="all">Все</option><option value="RUB">₽</option><option value="USD">$</option></select></label>
             </div>
             <div v-if="p.filters.length" class="oc-crumbs"><button @click="back(p.filters.length-1)">← Назад</button><template v-for="(filter,i) in p.filters" :key="i"> / <button @click="back(i)">{{ filter.label }}</button></template></div>
         </div>

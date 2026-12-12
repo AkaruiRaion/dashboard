@@ -112,7 +112,7 @@ function dateParts(value) {
         key: year + "-" + String(month).padStart(2, "0")
     };
 }
-function planParts(value) {
+function planParts(value, reportYear) {
     const exact = dateParts(value);
     if (exact) return {
         ...exact,
@@ -136,8 +136,9 @@ function planParts(value) {
     ];
     const index = roots.findIndex((re) => re.test(s));
     if (index < 0) return null;
-    const y = s.match(/\b(20\d{2}|\d{2})\b/);
-    let year = y ? +y[1] : 2026;
+    const y = s.match(/\b(\d{4}|\d{2})\b/);
+    let year = y ? +y[1] : reportYear;
+    if (!year) return null;
     if (year < 100) year += 2e3;
     const month = index + 1, deadline = Date.UTC(year, month, 0);
     return {
@@ -150,7 +151,7 @@ function planParts(value) {
 }
 const monthLabel = (key) => /^\d{4}-\d{2}$/.test(key) ? MONTHS[Number(key.slice(-2)) - 1] + " " + key.slice(0, 4) : key;
 function timing(row) {
-    const plan = planParts(row.plan), fact = dateParts(row.fact);
+    const plan = planParts(row.plan, row.reportYear), fact = dateParts(row.fact);
     if (!plan || !fact) return {
         code: row.fact && !fact ? "invalid" : !row.fact ? "pending" : "unknown",
         label: "—",
@@ -206,7 +207,7 @@ const defaultPanel = () => ({
     sortDesc: false
 });
 function groupKey(row, dim) {
-    if (dim === "month") return planParts(row.plan)?.key || "—";
+    if (dim === "month") return planParts(row.plan, row.reportYear)?.key || "—";
     if (dim === "subject") {
         const s = String(row.subject || "").trim();
         return ["Восст.", "Восст. Рем."].includes(s) ? "Восстановительный ремонт" : s || "—";

@@ -437,9 +437,16 @@ class DashboardController extends Controller
             return redirect()->route('dashboard.overview');
         }
 
+        $sheets = $register->sheets();
+        $years = $sheets->pluck('reportYear')->unique()->sortDesc()->values();
+        $year = $request->integer('year');
+        $selected = $years->containsStrict($year) ? $year : $years->first();
+
         return Inertia::render('Opim', [
-            ...$this->navigation($user), 'sheets' => $register->sheets()->map(fn (array $sheet): array => [
-                ...$sheet, 'workbookUrl' => route('dashboard.opim.workbook', $sheet['id']),
+            'reportYears' => $years, 'reportYear' => $selected,
+            ...$this->navigation($user), 'sheets' => $sheets->where('reportYear', $selected)->values()->map(fn (array $sheet): array => [
+                ...$sheet, 'rows' => array_map(static fn (array $row): array => array_diff_key($row, ['specSuffix' => true]) + ['reportYear' => $sheet['reportYear']], $sheet['rows']),
+                'workbookUrl' => route('dashboard.opim.workbook', $sheet['id']),
             ]),
             'refreshToken' => $this->refreshToken($user, $user->canViewAttendance(), $user->canViewSection('safety')),
         ]);

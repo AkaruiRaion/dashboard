@@ -32,7 +32,7 @@ class OpimDashboardTest extends TestCase
         $this->get(route('dashboard.opim.workbook', 1))->assertForbidden();
         DB::table('dashboard_section_grants')->insert(['division_id' => $division->id, 'section' => 'opim']);
         $this->get($url)->assertInertia(fn (Page $p) => $p->component('Opim', false)->has('sheets', 2)
-            ->has('sheets.0.rows', 32)->has('sheets.1.rows', 45)->has('sheets.0.fields', 21)->has('sheets.1.fields', 16)
+            ->has('sheets.0.rows', 32)->has('sheets.1.rows', 45)->has('sheets.0.fields', 20)->missing('sheets.0.rows.0.specSuffix')->where('sheets.0.kind', 'gazprom')->where('reportYear', 2026)->has('sheets.1.fields', 16)
             ->where('sheets.0.asOf', '2026-11-10')->where('sheets.0.rows.0.base', 6600)->missing('sheets.0.editUrl'));
         $this->get('/')->assertInertia(fn (Page $p) => $p->where('opimUrl', $url)->has('opim.1.rows', 45));
         $this->getJson(route('dashboard.changes'))->assertJsonPath('opim', true);
@@ -86,6 +86,14 @@ class OpimDashboardTest extends TestCase
             $book = new OpimWorkbook($sheet);
             $headers = array_column($sheet['fields'], 1);
             $keys = array_flip(array_column($sheet['fields'], 0));
+            $legacy = $headers;
+            array_splice($legacy, $keys['spec'] + 1, 0, ['Уточнение спец-ии']);
+            $book->write($path, [$legacy, [$keys['engine'] => 'Старый', $keys['spec'] => '01-А / Б', $keys['spec'] + 1 => 'Уточнение', $keys['base'] + 1 => 10, $keys['advance'] + 1 => 12.34]]);
+            $prior = $book->positions($path)[2];
+            $this->assertSame('01-А / Б', $prior['spec']);
+            $this->assertArrayNotHasKey('specSuffix', $prior);
+            $this->assertSame('10', $prior['base']);
+            $this->assertSame('12.34', $prior['advance']);
             $new = [$keys['engine'] => 'Новый двигатель', $keys['base'] => '0,50', $keys['plan'] => 'июнь 2026'];
             $known = [$keys['engine'] => $sheet['rows'][0]['engine'], $keys['base'] => 123456];
             $publish = function (array $rows, bool $replace = false) use ($book, $headers, $path, $register): array {

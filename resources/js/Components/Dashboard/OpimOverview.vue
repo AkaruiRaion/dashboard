@@ -6,8 +6,13 @@ import { dateLabel } from './attendanceNumbers.js';
 import '../../../css/opim-dashboard.css';
 
 const props = defineProps({sheets:Array,url:String});
-const dates = computed(() => [...new Set(props.sheets.map(s => dateLabel(s.asOf)))].join(' · '));
-const summaries = computed(() => props.sheets.map(sheet => {
+const years = computed(() => [...new Set(props.sheets.map(s => s.reportYear))].sort((a,b) => b-a));
+const selected = ref(null);
+const year = computed(() => years.value.includes(selected.value) ? selected.value : years.value[0]);
+const sheets = computed(() => props.sheets.filter(s => s.reportYear === year.value));
+const yearUrl = computed(() => props.url + '?year=' + year.value);
+const dates = computed(() => [...new Set(sheets.value.map(s => dateLabel(s.asOf)))].join(' · '));
+const summaries = computed(() => sheets.value.map(sheet => {
     const currencies = ['RUB','USD'].filter(c => sheet.rows.some(r => r.currency === c)).map(currency => {
         const rows = sheet.rows.filter(r => r.currency === currency);
         const total = sumMoney(rows);
@@ -30,13 +35,16 @@ function fit() { root.value?.querySelectorAll('[data-donut-center]').forEach(fit
 let observer;
 onMounted(() => { observer = new ResizeObserver(fit); observer.observe(root.value); fit(); });
 onUpdated(fit); onUnmounted(() => observer?.disconnect());
-watch(() => props.sheets, () => { dialog.value?.close(); detail.value = null; });
+watch(sheets, () => { dialog.value?.close(); detail.value = null; });
 </script>
 <template>
-    <article ref="root" id="oc-home313" class="oc-home-scope313 opim-card"><h2><Link :href="url">ОПиМ · договоры и реализация ↗</Link></h2>
+    <article ref="root" id="oc-home313" class="oc-home-scope313 opim-card"><h2><Link :href="yearUrl">ОПиМ · договоры и реализация ↗</Link></h2>
+        <label v-if="years.length > 1">Отчётный год <select :value="year" @change="selected = Number($event.target.value)">
+            <option v-for="value in years" :key="value" :value="value">{{ value }}</option>
+        </select></label>
         <p class="oc-small oc-home313-caption">Стоимость по состоянию производства · снимок на {{ dates }}</p>
         <div class="oc-home313-grid"><section v-for="{sheet,currencies,ring} in summaries" :key="sheet.id" class="oc-home313-sheet">
-            <h3><Link :href="url" :title="sheet.source">{{ sheet.name }}</Link></h3>
+            <h3><Link :href="yearUrl" :title="sheet.source">{{ sheet.name }}</Link></h3>
             <div class="oc-money-donut"><svg viewBox="0 0 260 260" role="group" :aria-label="'Стоимость по состоянию производства · '+sheet.name">
                 <circle class="oc-ring-track" cx="130" cy="130" r="110" fill="none" stroke-width="24"/>
                 <circle v-for="g in ring" :key="g.key" class="oc-money-sector" cx="130" cy="130" r="110" pathLength="100" transform="rotate(-90 130 130)" :stroke="g.color" :stroke-dasharray="sectorDash(g.part)" :stroke-dashoffset="-g.start" role="button" tabindex="0" :aria-label="g.label" @click="open(sheet,currencies[0],g)" @keydown.enter="open(sheet,currencies[0],g)" @keydown.space.prevent="open(sheet,currencies[0],g)"><title>{{ g.label }} · {{ g.count }} поз.</title></circle>
@@ -53,7 +61,7 @@ watch(() => props.sheets, () => { dialog.value?.close(); detail.value = null; })
             <p>Позиций: {{ detail.rows.length }} · Стоимость без НДС: {{ fullMoney(detail.rows.some(r=>r.base!=null) ? sumMoney(detail.rows) : null,detail.currency) }}</p>
             <div class="oc-table-scroll"><table class="oc-table"><thead><tr><th v-for="label in ['Двигатели','Заказчик','Договор','Стоимость без НДС','План реализации','Факт реализации','Срок исполнения']" :key="label">{{ label }}</th></tr></thead>
                 <tbody><tr v-for="row in detail.rows" :key="row.id"><td>{{ row.engine }}</td><td>{{ row.customer || '—' }}</td><td>{{ row.contract || '—' }}</td><td>{{ fullMoney(row.base,row.currency) }}</td><td>{{ row.plan || '—' }}</td><td>{{ row.fact || '—' }}</td><td>{{ timing(row).label }}</td></tr></tbody></table></div>
-            <Link :href="url">Открыть раздел ОПиМ ↗</Link>
+            <Link :href="yearUrl">Открыть раздел ОПиМ ↗</Link>
         </template></dialog>
     </article>
 </template>
