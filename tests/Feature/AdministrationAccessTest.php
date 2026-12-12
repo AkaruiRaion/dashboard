@@ -10,6 +10,7 @@ use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\DataImportPage;
 use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
+use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\MoonShine\Pages\RegisterImportPage;
 use App\MoonShine\Pages\ReportJournalPage;
 use App\MoonShine\Resources\DataEntry\AttendanceResource;
@@ -103,6 +104,30 @@ class AdministrationAccessTest extends TestCase
             $this->get($template)->assertForbidden();
             $this->post($store, $context)->assertForbidden();
         }
+    }
+
+    public function test_opim_original_upload_and_history_require_administrator_before_registration(): void
+    {
+        $this->withoutVite();
+        $url = app(RegisterImportPage::SOURCES['opim'])->getUrl();
+        $journal = url()->query(app(RegisterImportJournalPage::class)->getUrl(), ['dataset' => 'opim']);
+        $template = route('moonshine.register-import.template', ['dataset' => 'opim', 'format' => 'original']);
+        $this->actingAs(MoonshineUser::factory()->moderator()->create(), 'moonshine');
+        $this->get($journal)->assertForbidden();
+        $this->get($template)->assertForbidden();
+        $this->post(route('moonshine.register-import.store', 'opim'), ['format' => 'original', 'year' => 2027, 'kind' => 'both'])->assertForbidden();
+        $this->assertDatabaseCount('register_import_runs', 0);
+
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->get($url)->assertOk()->assertSeeText('Оригинальная книга')->assertSeeText('Обе справки')->assertSeeText('очищает прежний комментарий')->assertSee($journal)->assertDontSee('@js(');
+        $this->get($journal)->assertOk();
+        $download = $this->get(route('moonshine.register-import.template', ['dataset' => 'opim', 'kind' => 'operators', 'year' => 2028]))->assertDownload();
+        $zip = new \ZipArchive;
+        $zip->open($download->baseResponse->getFile()->getPathname());
+        $this->assertStringContainsString('Остальные контрагенты 2028', $zip->getFromName('xl/workbook.xml'));
+        $zip->close();
+        unlink($download->baseResponse->getFile()->getPathname());
+        $this->assertDatabaseCount('opim_registers', 2);
     }
 
     public function test_reporting_menu_groups_form_journals_and_filters_them_by_access(): void

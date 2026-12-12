@@ -16,11 +16,13 @@ use stdClass;
 
 class RegisterImportJournalPage extends Page
 {
-    public const array DATASETS = ['equipment' => 'Оборудование', 'kpi' => 'KPI'];
+    public const array DATASETS = ['equipment' => 'Оборудование', 'kpi' => 'KPI', 'opim' => 'ОПиМ'];
 
     private const array RESULTS = ['added' => 'Добавлено', 'replaced' => 'Изменено', 'skipped' => 'Пропущено', 'rejected' => 'Отклонено'];
 
     private const array REASONS = [
+        'new_engine' => 'новая позиция',
+        'existing_engine' => 'двигатель уже в справке',
         'first_year' => 'первая загрузка за год',
         'new_period' => 'новый месяц',
         'new_key' => 'новый цех в опубликованном месяце',
@@ -124,14 +126,23 @@ class RegisterImportJournalPage extends Page
         $summaries = DB::table('register_import_items')->whereIn('run_id', $runs->pluck('id'))
             ->select('run_id', 'result')
             ->selectRaw('MIN(year * 100 + month) AS first_period, MAX(year * 100 + month) AS last_period, COUNT(*) AS quantity')
-            ->where(fn (Builder $items) => $items->where('result', '<>', 'rejected')->orWhereNotNull('row_number'))
+            ->tap($this->countableItems(...))
             ->groupBy('run_id', 'result')->get()->groupBy('run_id');
         $kpiPeriods = DB::table('register_import_items')
             ->whereIn('run_id', $runs->getCollection()->where('dataset', 'kpi')->pluck('id'))
             ->whereNotNull('month')->tap($this->withActualMonths(...))
             ->select('run_id', 'year', 'month')->distinct()->orderBy('year')->orderBy('month')->get()->groupBy('run_id');
 
-        return compact('runs', 'summaries', 'kpiPeriods');
+        $opimSheets = DB::table('register_import_items')->whereIn('run_id', $runs->getCollection()->where('dataset', 'opim')->pluck('id'))
+            ->groupBy('run_id')->selectRaw('run_id, MIN(sheet) AS sheet')->pluck('sheet', 'run_id');
+
+        return compact('runs', 'summaries', 'kpiPeriods', 'opimSheets');
+    }
+
+    private function countableItems(Builder $query): void
+    {
+        $query->where(fn (Builder $items) => $items->where('result', '<>', 'rejected')
+            ->orWhere(fn (Builder $row) => $row->whereNotNull('row_number')->where(fn (Builder $reason) => $reason->whereNull('reason')->orWhere('reason', '<>', 'structure'))));
     }
 
     private function withActualMonths(Builder $items): void
@@ -141,6 +152,7 @@ class RegisterImportJournalPage extends Page
 
     private function details(stdClass $run, array $filters): array
     {
+        $isOpim = $run->dataset === 'opim';
         $isKpi = $run->dataset === 'kpi';
         abort_if(isset($filters['revision_month']) && ! $isKpi, 404);
         $query = DB::table('register_import_items')->where('run_id', $run->id);
@@ -150,12 +162,16 @@ class RegisterImportJournalPage extends Page
 
                 return $item;
             });
-        $counts = (clone $query)->where(fn (Builder $items) => $items->where('result', '<>', 'rejected')->orWhereNotNull('row_number'))
+        $counts = (clone $query)->tap($this->countableItems(...))
             ->select('result')->selectRaw('COUNT(*) AS quantity')->groupBy('result')->pluck('quantity', 'result');
         $periods = $isKpi ? [] : (clone $query)->whereNotNull('year')->distinct()->orderBy('year')->pluck('year');
         $item = isset($filters['item']) ? $query->where('id', $filters['item'])->firstOrFail() : null;
         $history = $item ? $this->equipmentHistory($run, $item) : null;
-        $currentRevision = $isKpi || $run->revision === null ? null : DB::table('register_input_revisions')
+        $opim = $isOpim ? json_decode((clone $query)->orderBy('id')->value('details') ?? '[]', true, flags: JSON_THROW_ON_ERROR) : [];
+        $register = $isOpim && isset($opim['registerId']) ? DB::table('opim_registers')->where('id', $opim['registerId'])->first(['revision', 'fields', 'source']) : null;
+        $labels = $register ? array_column(json_decode($register->fields, true, flags: JSON_THROW_ON_ERROR), 1, 0) : [];
+        $labels += ['vatMode' => 'Режим НДС', 'timingOverride314' => 'Ручной срок', 'currency' => 'Валюта'];
+        $currentRevision = $isOpim || $isKpi || $run->revision === null ? null : DB::table('register_input_revisions')
             ->where('dataset', $run->dataset)->value('revision');
         $revisions = $isKpi ? DB::table('service_kpi_month_versions')->where('run_id', $run->id)
             ->orderBy('month')->get(['year', 'month', 'version', 'revision'])->keyBy('month') : collect();
@@ -168,7 +184,7 @@ class RegisterImportJournalPage extends Page
 
         $uploadUrl = url()->query(app(RegisterImportPage::SOURCES[$run->dataset])->getUrl(), $run->report_year ? ['year' => $run->report_year] : []);
 
-        return compact('items', 'counts', 'periods', 'item', 'history', 'currentRevision', 'isKpi', 'revisions', 'snapshot', 'uploadUrl');
+        return compact('isOpim', 'opim', 'register', 'labels', 'items', 'counts', 'periods', 'item', 'history', 'currentRevision', 'isKpi', 'revisions', 'snapshot', 'uploadUrl');
     }
 
     private function equipmentHistory(stdClass $run, stdClass $item): array

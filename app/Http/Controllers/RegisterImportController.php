@@ -29,33 +29,59 @@ class RegisterImportController extends Controller
             return $this->storeJournaled($request, $dataset);
         }
 
+        if ($dataset === 'opim') {
+            return $this->storeOpim($request);
+        }
+
         $context = $request->validate($this->contextRules($dataset));
         $data = $request->validate([
             'mode' => ['required', 'in:skip,replace'],
             'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192'],
-            ...($dataset === 'opim' ? ['as_of' => ['required', 'date_format:Y-m-d']] : []),
         ]);
         $file = $data['workbook'];
         $path = $file->getRealPath();
-        $filename = $file->getClientOriginalName();
-        $replace = ($data['mode'] ?? 'skip') === 'replace';
-
-        if ($dataset === 'cash-flow') {
-            $year = (int) $context['year'];
-            app(CashFlowImport::class)->apply($year, (new CashFlowWorkbook)->read($path), ! $replace);
-            $message = "Книга ДДС за $year год обработана.";
-        } else {
-            $register = app(OpimRegister::class);
-            $sheet = $register->sheet((int) $context['sheet']);
-            $rows = (new OpimWorkbook($sheet))->positions($path);
-            $result = $register->append($sheet['id'], $data['as_of'], $rows, $replace);
-            $message = "Добавлено: {$result['added']}. Заменено: {$result['replaced']}. Пропущено: {$result['skipped']}.";
-        }
+        $year = (int) $context['year'];
+        app(CashFlowImport::class)->apply($year, (new CashFlowWorkbook)->read($path), $data['mode'] === 'skip');
+        $message = "Книга ДДС за $year год обработана.";
 
         $url = url()->query(app(RegisterImportPage::SOURCES[$dataset])->getUrl(), $context);
         $request->session()->flash('register_import_status', $message);
 
         return $request->expectsJson() ? response()->json(['redirect' => $url]) : redirect($url);
+    }
+
+    private function storeOpim(Request $request): RedirectResponse|JsonResponse
+    {
+        $legacy = $request->has('sheet') && ! $request->has('format');
+        if ($legacy) {
+            $context = $request->validate($this->contextRules('opim'));
+            $sheet = app(OpimRegister::class)->sheet((int) $context['sheet']);
+            $year = $sheet['reportYear'];
+            $kind = $sheet['kind'];
+            $format = 'project';
+        } else {
+            $kind = $request->validate(['kind' => ['required', 'in:both,gazprom,operators']])['kind'];
+            $year = $request->input('year');
+            $format = $request->input('format');
+            $context = [];
+        }
+        $file = $request->file('workbook');
+        $file = $file instanceof UploadedFile ? $file : null;
+        $results = app(RegisterImportJournal::class)->opim(
+            $file?->isValid() ? ($file->getRealPath() ?: null) : null, $file?->getClientOriginalName(),
+            $year, $format, $kind === 'both' ? array_keys(OpimRegister::SOURCES) : [$kind], $request->input('mode'),
+            operatorId: $request->user()->getKey(), operatorName: $request->user()->name, asOf: $request->input('as_of'),
+        );
+        $url = url()->query(app(RegisterImportPage::SOURCES['opim'])->getUrl(), $context);
+        $request->session()->flash('opim_results', $results);
+        $request->session()->flashInput(array_filter(['kind' => $kind, 'format' => $format, 'year' => $year] + $request->only('as_of', 'mode'), 'is_scalar'));
+        $errors = collect($results)->pluck('errors')->flatten()->unique()->values()->all();
+        $redirect = redirect($url);
+        if ($errors) {
+            $redirect->withErrors(['workbook' => $errors]);
+        }
+
+        return $request->expectsJson() ? response()->json(['redirect' => $url]) : $redirect;
     }
 
     private function storeJournaled(Request $request, string $dataset): RedirectResponse|JsonResponse
@@ -91,11 +117,20 @@ class RegisterImportController extends Controller
     public function download(Request $request, string $dataset): BinaryFileResponse
     {
         abort_unless($request->user()->isSuperUser(), 403);
-        $context = $request->validate($this->contextRules($dataset));
+        if ($dataset === 'opim' && $request->input('format') === 'original') {
+            $path = storage_path('app/excel-templates/ОПиМ.xlsx');
+            abort_unless(is_file($path), 404);
+
+            return response()->download($path, 'ОПиМ.xlsx', ['Cache-Control' => 'private, no-store']);
+        }
+        $context = $dataset === 'opim' && $request->has('kind')
+            ? $request->validate(['kind' => ['required', 'in:gazprom,operators'], 'year' => ['required', 'integer', 'between:1900,9998']])
+            : $request->validate($this->contextRules($dataset));
 
         switch ($dataset) {
             case 'opim':
-                $sheet = app(OpimRegister::class)->sheet((int) $context['sheet']);
+                $register = app(OpimRegister::class);
+                $sheet = isset($context['kind']) ? $register->annual($context['kind'], (int) $context['year']) : $register->sheet((int) $context['sheet']);
                 $workbook = new OpimWorkbook($sheet);
                 $rows = [array_column($sheet['fields'], 1)];
                 $filename = $sheet['name'].'.xlsx';

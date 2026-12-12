@@ -59,7 +59,7 @@
                             $formatPeriod = static fn ($period) => sprintf('%02d.%04d', $period % 100, intdiv($period, 100));
                         @endphp
                         <tr>
-                            <td>{{ $selects['dataset'][1][$attempt->dataset] }}<br>
+                            <td>{{ $selects['dataset'][1][$attempt->dataset] }} {{ $opimSheets->get($attempt->id) }}<br>
                                 <a href="{{ url()->query($pageUrl, ['run' => $attempt->id]) }}" class="link">{{ $attempt->filename ?: 'Попытка №'.$attempt->id }}</a>
                             </td>
                             <td>
@@ -105,14 +105,14 @@
                 <x-moonshine::alert class="import-result" type="warning" role="status">Окончание не зафиксировано. Загрузка может ещё обрабатываться.</x-moonshine::alert>
                 @break
             @case('succeeded')
-                <x-moonshine::alert class="import-result" :type="$run->revision === null ? 'info' : 'success'" role="status">
-                    {{ $run->revision === null ? 'В этой попытке новые данные не опубликованы.' : 'Импорт завершён. Данные опубликованы.' }}
+                <x-moonshine::alert class="import-result" :type="$run->revision === null || ($isOpim && empty($opim['published'])) ? 'info' : 'success'" role="status">
+                    {{ $run->revision === null || ($isOpim && empty($opim['published'])) ? 'В этой попытке новые данные не опубликованы.' : 'Импорт завершён. Данные опубликованы.' }}
                 </x-moonshine::alert>
                 @break
         @endswitch
         <div class="import-actions">
             <a href="{{ url()->query($pageUrl, ['dataset' => $run->dataset]) }}" class="btn">К журналу</a>
-            <a href="{{ $uploadUrl }}" class="btn">{{ $isKpi ? 'К загрузке KPI' : 'К загрузке оборудования' }}</a>
+            <a href="{{ $uploadUrl }}" class="btn">{{ $isOpim ? 'К загрузке ОПиМ' : ($isKpi ? 'К загрузке KPI' : 'К загрузке оборудования') }}</a>
         </div>
         <dl>
             <dt>Раздел и источник</dt><dd>{{ $selects['dataset'][1][$run->dataset] }} · {{ $run->source }}</dd>
@@ -128,10 +128,30 @@
             <dt>Редакция публикации</dt><dd>{{ $run->revision ?? '—' }}</dd>
         </dl>
 
-        @if (!$isKpi && $run->revision !== null && $currentRevision > (int) $run->revision)
+        @if ($isOpim)
+            <p>{{ \App\Services\Dashboard\OpimRegister::NAMES[$opim['kind'] ?? ''] ?? 'ОПиМ' }} · справка №{{ $opim['registerId'] ?? '—' }} · {{ ($opim['format'] ?? '') === 'original' ? 'Оригинал' : 'Проектный шаблон' }}</p>
+            @isset($opim['inputDate'])
+                <p>Дата книги {{ $opim['inputDate'] }} · {{ implode(' / ', $opim['blocks']) }} · дата справки до загрузки {{ $opim['beforeDate'] ?? '—' }}, после {{ $opim['actualDate'] ?? '—' }}</p>
+            @endisset
+            @isset($opim['related'])
+                <a class="link" href="{{ url()->query($pageUrl,['run'=>$opim['related']]) }}">Связанная попытка №{{ $opim['related'] }}</a>
+            @endisset
+            @if (!empty($opim['mixed']))
+                <p>Часть отличающихся позиций сохранена без изменений. Дата справки не обновлена.</p>
+            @endif
+            @if (!empty($opim['missing']))
+                <p>Отсутствуют в книге, сохранены в справке — {{ implode(', ', $opim['missing']) }}</p>
+            @endif
+            @if ($register && $run->revision !== null && $register->revision !== (int)$run->revision)
+                <x-moonshine::alert type="info">Текущая редакция №{{ $register->revision }} отличается от редакции попытки №{{ $run->revision }}.</x-moonshine::alert>
+            @endif
+            @if ($register)
+                <a class="btn" href="{{ route('dashboard.opim',['year'=>$run->report_year]) }}">Текущая справка за {{ $run->report_year }} г.</a>
+            @endif
+        @elseif (!$isKpi && $run->revision !== null && $currentRevision > (int) $run->revision)
             <x-moonshine::alert type="info">В разделе появилась более новая редакция. Значения выбранной публикации доступны в истории строки.</x-moonshine::alert>
         @endif
-        @if ($run->revision !== null)
+        @if (!$isOpim && $run->revision !== null)
             @foreach ($periods as $year)
                 <a class="btn" href="{{ route('dashboard.equipment', ['year' => $year]) }}">Текущие данные за {{ $year }} г.</a>
             @endforeach
@@ -200,7 +220,9 @@
             <table class="table">
                 <thead><tr>
                     <th scope="col">Период</th>
-                    @if ($isKpi)
+                    @if ($isOpim)
+                        <th scope="col">Двигатель и данные позиции</th>
+                    @elseif ($isKpi)
                         <th scope="col">Подразделение</th><th scope="col">Группа KPI</th><th scope="col">Код и показатель</th>
                         <th scope="col">До публикации</th><th scope="col">После публикации</th>
                     @else
@@ -212,7 +234,33 @@
                     @forelse ($items as $row)
                         <tr>
                             <td>{{ $row->month ? sprintf('%02d.%04d', $row->month, $row->year) : ($row->year ?? '—') }}</td>
-                            @if ($isKpi)
+                            @if ($isOpim)
+                                <td>
+                                    @isset($row->details['engine'])
+                                        <strong>{{ $row->details['engine'] }}</strong> · {{ $row->details['currency'] ?? '—' }}<br>
+                                        {{ $row->details['customer'] ?? '—' }} · {{ $row->details['contract'] ?? '—' }}<br>
+                                        Группа {{ $row->details['group'] ?? '—' }} @if (($row->details['kind'] ?? '')==='operators') {{ $row->details['groupContract'] ?? '' }} @endif<br>
+                                        ID {{ $row->details['positionId'] ?? '—' }}
+                                        @if (!empty($row->details['coordinates']))
+                                            <details><summary>Ячейки</summary>{{ implode(', ', array_unique($row->details['coordinates'])) }}</details>
+                                        @endif
+                                        @if (!empty($row->details['changes']))
+                                            <details>
+                                                <summary>{{ $row->result === 'skipped' ? 'Расхождения с книгой' : 'Изменения полей' }}</summary>
+                                                @foreach ($row->details['changes'] as $key => $change)
+                                                    @php
+                                                        $formatValue = static fn ($value) => $value === null || $value === '' ? '—' : (in_array($key,\App\Services\Dashboard\OpimRegister::MONEY,true) ? number_format($value / 100,2,',',' ') : $value);
+                                                    @endphp
+                                                    <p>{{ $labels[$key] ?? $key }} {{ $row->details['coordinates'][$key] ?? '' }}<br>
+                                                        <span style="white-space: pre-wrap">{{ $formatValue($change['before']) }}</span> →
+                                                        <span style="white-space: pre-wrap">{{ $key === 'comments' && $change['before'] && $change['after'] === '' ? ($row->result === 'skipped' ? 'нет примечания' : 'комментарий очищен') : $formatValue($change['after']) }}</span>
+                                                    </p>
+                                                @endforeach
+                                            </details>
+                                        @endif
+                                    @endisset
+                                </td>
+                            @elseif ($isKpi)
                                 @php
                                     $beforeName = $row->details['before_name'] ?? null;
                                     $afterName = $row->details['after_name'] ?? null;
@@ -228,13 +276,15 @@
                             @endif
                             <td>{{ $row->sheet ?? '—' }}@if ($row->row_number) · строка {{ $row->row_number }} @endif @if ($row->cell) · {{ $row->cell }} @endif</td>
                             <td>
-                                {{ $row->result === 'rejected' && !$row->row_number ? 'Ошибка книги' : $results[$row->result] }}
+                                {{ $row->reason === 'structure' ? 'Ошибка структуры' : ($row->result === 'rejected' && !$row->row_number ? 'Ошибка книги' : $results[$row->result]) }}
                                 @isset($reasons[$row->reason]) · {{ $reasons[$row->reason] }} @endisset
                                 @if ($row->message)<br>{{ $row->message }}@endif
                             </td>
                             <td>
                                 @if ($isKpi && $row->history_revision && $revisions->has($row->month))
                                     <a class="link" href="{{ url()->query($pageUrl, ['run' => $run->id, 'revision_month' => $row->month, 'page' => $items->currentPage(), ...\Illuminate\Support\Arr::only($filters, ['result'])]) }}#month-revision">Редакция №{{ $revisions->get($row->month)->version }}</a>
+                                @elseif ($isOpim)
+                                    {{ $row->history_revision ?? '—' }}
                                 @elseif (!$isKpi && $row->history_revision)
                                     <a class="link" href="{{ url()->query($pageUrl, ['run' => $run->id, 'item' => $row->id, 'page' => $items->currentPage(), ...\Illuminate\Support\Arr::only($filters, ['result'])]) }}">Редакция {{ $row->history_revision }}</a>
                                 @else

@@ -20,10 +20,14 @@
             {{ $details }}
         @endisset
         <div class="import-actions">
-            <a class="btn" href="{{ $templateUrl }}">
-                <x-moonshine::icon icon="arrow-down-tray" />
-                Скачать шаблон XLSX
-            </a>
+            @isset($template)
+                {{ $template }}
+            @else
+                <a class="btn" href="{{ $templateUrl }}">
+                    <x-moonshine::icon icon="arrow-down-tray" />
+                    Скачать шаблон XLSX
+                </a>
+            @endisset
             @if ($historyUrl)
                 <a class="btn" href="{{ $historyUrl }}">
                     <x-moonshine::icon icon="clipboard-document-list" />

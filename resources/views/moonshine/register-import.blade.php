@@ -10,13 +10,11 @@
         ? url()->query(app(\App\MoonShine\Pages\RegisterImportJournalPage::class)->getUrl(), ['dataset' => $dataset])
         : null"
     :unit="match ($dataset) {
-        'opim' => 'Одна справка на дату состояния',
         'cash-flow' => 'Один отчётный год',
         'kpi', 'equipment' => 'Один или несколько месяцев одного года',
     }"
 >
     @switch($dataset)
-        @case('opim') Выберите справку, скачайте её шаблон и укажите дату состояния. Совпадения определяются по обозначению двигателя. @break
         @case('cash-flow') Используйте лист «Данные ДДС» из шаблона за выбранный год. @break
         @case('kpi') Заполните значения на листе «Лист1» за выбранный год. Полностью пустые месяцы пропускаются. @break
         @case('equipment') Заполните книгу ОГМех. В столбце «Цех» указывайте номер подразделения. @break
@@ -33,20 +31,11 @@
         <x-slot:context>
             <form action="{{ $pageUrl }}" method="GET" class="import-context">
                 <div class="import-field">
-                    @if ($sheet)
-                        <label class="form-label" for="register-import-context">Справка</label>
-                        <select class="form-select" id="register-import-context" name="sheet">
-                            @foreach ($sheets as $item)
-                                <option value="{{ $item['id'] }}" @selected($item['id'] === $sheet['id'])>{{ $item['name'] }}</option>
-                            @endforeach
-                        </select>
-                    @else
-                        <label class="form-label" for="register-import-context">Отчётный год</label>
-                        <input class="form-input" id="register-import-context" type="number" name="year" required min="1900" max="9998" value="{{ $context['year'] }}">
-                    @endif
+                    <label class="form-label" for="register-import-context">Отчётный год</label>
+                    <input class="form-input" id="register-import-context" type="number" name="year" required min="1900" max="9998" value="{{ $context['year'] }}">
                 </div>
                 <button type="submit" class="btn">Применить</button>
-                <p class="import-help">Шаблон и загрузка используют {{ $sheet ? 'справку «'.$sheet['name'].'»' : $context['year'].' год' }}.</p>
+                <p class="import-help">Шаблон и загрузка используют {{ $context['year'].' год' }}.</p>
             </form>
         </x-slot:context>
         <x-slot:hiddenFields>
@@ -61,12 +50,6 @@
             <div class="import-field">
                 <label class="form-label" for="register-import-year">Отчётный год</label>
                 <input class="form-input" id="register-import-year" type="number" name="year" required min="1900" max="9998" value="{{ old('year', $context['year']) }}">
-            </div>
-        @endif
-        @if ($sheet)
-            <div class="import-field">
-                <label class="form-label" for="register-import-as-of">Дата состояния справки</label>
-                <input class="form-input" id="register-import-as-of" name="as_of" type="date" required value="{{ old('as_of', $sheet['asOf']) }}">
             </div>
         @endif
         @include('moonshine.import-mode', [

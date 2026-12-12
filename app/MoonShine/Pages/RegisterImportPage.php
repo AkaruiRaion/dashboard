@@ -43,16 +43,17 @@ abstract class RegisterImportPage extends Page
         if ($dataset === 'opim') {
             $sheets = app(OpimRegister::class)->sheets();
             $selected = request()->validate(['sheet' => ['nullable', 'integer']])['sheet'] ?? null;
-            $sheet = $selected === null ? $sheets->first() : $sheets->firstWhere('id', (int) $selected);
+            $sheet = $selected === null ? $sheets->sortByDesc('reportYear')->first() : $sheets->firstWhere('id', (int) $selected);
             abort_if($sheet === null, 404);
-            $context = ['sheet' => $sheet['id']];
+            $year = request()->validate(['year' => ['nullable', 'integer', 'between:1900,9998']])['year'] ?? ($selected ? $sheet['reportYear'] : $sheets->max('reportYear'));
+            $context = ['sheet' => $sheet['id'], 'year' => (int) $year, 'selected' => $selected !== null];
         } elseif (in_array($dataset, ['cash-flow', 'equipment', 'kpi'], true)) {
             $year = request()->validate(['year' => ['nullable', 'integer', 'between:1900,9998']])['year'] ?? now('Europe/Moscow')->year;
             $context = ['year' => (int) $year];
         }
 
         return [Box::make('Загрузка книги XLSX', [
-            FlexibleRender::make(view('moonshine.register-import', [
+            FlexibleRender::make(view($dataset === 'opim' ? 'moonshine.opim-import' : 'moonshine.register-import', [
                 ...compact('dataset', 'context', 'sheets', 'sheet'),
                 'pageUrl' => $this->getUrl(),
             ])),
