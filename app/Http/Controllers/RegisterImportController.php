@@ -16,11 +16,20 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Throwable;
 
 class RegisterImportController extends Controller
 {
+    public function status(Request $request, int $run): JsonResponse
+    {
+        abort_unless($request->user()->isSuperUser(), 403);
+
+        return response()->json(DB::table('register_import_runs')->where('id', $run)
+            ->firstOrFail(['status', 'stage', 'attempts']), headers: ['Cache-Control' => 'private, no-store']);
+    }
+
     public function store(Request $request, string $dataset): RedirectResponse|JsonResponse
     {
         abort_unless($request->user()->isSuperUser(), 403);
@@ -105,7 +114,7 @@ class RegisterImportController extends Controller
         if ($result['errors']) {
             return redirect($url)->withErrors($result['errors']);
         }
-        if ($dataset === 'kpi') {
+        if ($dataset === 'kpi' || $result['counts'] === null) {
             return redirect($url);
         }
         $counts = $result['counts'];

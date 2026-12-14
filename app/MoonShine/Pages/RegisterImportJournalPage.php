@@ -38,7 +38,10 @@ class RegisterImportJournalPage extends Page
         'dataset' => ['Раздел', self::DATASETS],
         'mode' => ['Режим', ['skip' => 'Пропуск', 'replace' => 'Замена']],
         'trigger' => ['Способ запуска', ['manual' => 'Вручную', 'automatic' => 'Автоматически']],
-        'status' => ['Статус', ['running' => 'Не завершена', 'succeeded' => 'Обработана', 'failed' => 'Ошибка']],
+        'status' => ['Статус', [
+            'queued' => 'В очереди', 'running' => 'Обработка', 'retrying' => 'Технический повтор',
+            'succeeded' => 'Обработана', 'partial' => 'Частично обработана', 'failed' => 'Ошибка',
+        ]],
     ];
 
     public function getTitle(): string
@@ -67,7 +70,7 @@ class RegisterImportJournalPage extends Page
             'to' => ['nullable', 'date_format:Y-m-d'],
             'mode' => ['nullable', 'in:skip,replace'],
             'trigger' => ['nullable', 'in:manual,automatic'],
-            'status' => ['nullable', 'in:running,succeeded,failed'],
+            'status' => ['nullable', 'in:'.implode(',', array_keys(self::SELECTS['status'][1]))],
         ]);
         abort_if((isset($filters['item']) || isset($filters['revision_month'])) && ! isset($filters['run']), 404);
         $pageUrl = $this->getUrl();

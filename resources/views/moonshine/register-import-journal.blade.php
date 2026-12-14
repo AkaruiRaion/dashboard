@@ -101,8 +101,27 @@
                     Ошибка импорта. <a class="underline" href="#register-import-details">Посмотреть детали обработки</a>
                 </x-moonshine::alert>
                 @break
+            @case('partial')
+                <x-moonshine::alert class="import-result" type="warning" role="status">Импорт завершён частично. Проверьте отклонённые строки.</x-moonshine::alert>
+                @break
+            @case('queued')
+            @case('retrying')
             @case('running')
-                <x-moonshine::alert class="import-result" type="warning" role="status">Окончание не зафиксировано. Загрузка может ещё обрабатываться.</x-moonshine::alert>
+                @if ($run->operation_id ?? null)
+                    <div class="import-progress" data-import-status="{{ route('moonshine.register-import.status', $run->id) }}"
+                        data-state="{{ $run->status }}" data-stage="{{ $run->stage }}" data-attempts="{{ $run->attempts }}">
+                        <div class="import-progress-heading" role="status">
+                            <span class="import-spinner" aria-hidden="true"></span>
+                            <span>{{ $selects['status'][1][$run->status] }}.
+                                @if ($run->status === 'retrying') После технической ошибки сервер повторит обработку автоматически. @endif
+                            </span>
+                            <a class="link" href="{{ request()->fullUrl() }}">Обновить статус</a>
+                        </div>
+                    </div>
+                    @vite('resources/js/register-import.js')
+                @else
+                    <x-moonshine::alert class="import-result" type="warning" role="status">Окончание не зафиксировано. Загрузка может ещё обрабатываться.</x-moonshine::alert>
+                @endif
                 @break
             @case('succeeded')
                 <x-moonshine::alert class="import-result" :type="$run->revision === null || ($isOpim && empty($opim['published'])) ? 'info' : 'success'" role="status">
@@ -121,7 +140,20 @@
             <dt>Указанный год</dt><dd>{{ $run->report_year ?? '—' }}</dd>
             <dt>Инициатор</dt><dd>{{ $run->operator_name ?? ($run->trigger === 'automatic' ? 'Система' : '—') }}@if ($run->operator_id) (№{{ $run->operator_id }})@endif</dd>
             <dt>Способ запуска и режим</dt><dd>{{ $selects['trigger'][1][$run->trigger] }} · {{ $selects['mode'][1][$run->mode] ?? '—' }}</dd>
+            @if ($run->dataset === 'equipment' && ($run->operation_id ?? null) && $run->trigger === 'automatic' && $run->mode === 'replace')
+                <dd>Запрошена замена. Для автоматической загрузки сохраняются прежние значения.</dd>
+            @endif
             <dt>Начало и окончание (МСК)</dt><dd>{{ $time($run->started_at) }} · {{ $time($run->finished_at) }}</dd>
+            @if ($run->operation_id ?? null)
+                <dt>Операция</dt><dd>{{ $run->operation_id }}</dd>
+                @if ($run->queued_at)
+                    <dt>Постановка в очередь (МСК)</dt><dd>{{ $time($run->queued_at) }}</dd>
+                @endif
+                <dt>Попыток обработки</dt><dd>{{ $run->attempts }}</dd>
+                @if ($run->row_count !== null)
+                    <dt>Прочитано строк данных</dt><dd>{{ $run->row_count }}</dd>
+                @endif
+            @endif
             <dt>Длительность</dt><dd>{{ $run->finished_at ? (strtotime($run->finished_at) - strtotime($run->started_at)).' с' : '—' }}</dd>
             <dt>Последний подтверждённый этап</dt>
             <dd>{{ ['registered' => 'Попытка зарегистрирована', 'validated' => 'Проверены параметры и файл', 'read' => 'Книга прочитана', 'completed' => 'Итог зафиксирован'][$run->stage] }}</dd>

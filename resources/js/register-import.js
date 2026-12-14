@@ -54,6 +54,7 @@ for (const form of document.querySelectorAll('[data-register-import]')) {
         const unknownResult = 'Связь прервана или получен неожиданный ответ. Проверьте результат перед повторной загрузкой.';
 
         function restore() {
+            window.removeEventListener('pageshow', restore);
             sending = false;
             controls.forEach((control) => { control.disabled = false; });
             progressWrapper.hidden = true;
@@ -90,10 +91,12 @@ for (const form of document.querySelectorAll('[data-register-import]')) {
         }
 
         request.addEventListener('load', () => {
-            restore();
             if (request.status === 200 && typeof request.response?.redirect === 'string') {
                 window.location.assign(request.response.redirect);
-            } else if (request.status === 422 && request.response?.errors) {
+                return;
+            }
+            restore();
+            if (request.status === 422 && request.response?.errors) {
                 const { workbook: workbookMessages = [], ...otherErrors } = request.response.errors;
                 showErrors(
                     Object.values(fileErrors ? otherErrors : request.response.errors).flat(),
@@ -112,6 +115,7 @@ for (const form of document.querySelectorAll('[data-register-import]')) {
         request.addEventListener('timeout', handleConnectionError);
 
         sending = true;
+        window.addEventListener('pageshow', restore, { once: true });
         controls.forEach((control) => { control.disabled = true; });
         showErrors([]);
         showActivity(workbook ? 'Передача файла…' : 'Обработка на сервере…');
@@ -124,4 +128,33 @@ for (const form of document.querySelectorAll('[data-register-import]')) {
             handleConnectionError();
         }
     });
+}
+
+for (const panel of document.querySelectorAll('[data-import-status]')) {
+    const { importStatus, state, stage, attempts } = panel.dataset;
+    async function refresh() {
+        try {
+            const response = await fetch(importStatus, {
+                headers: { Accept: 'application/json' },
+                cache: 'no-store',
+            });
+            if ([401, 403, 419].includes(response.status)) {
+                window.location.reload();
+                return;
+            }
+            if (!response.ok) {
+                throw new Error();
+            }
+            const current = await response.json();
+            if (current.status !== state || current.stage !== stage || String(current.attempts) !== attempts) {
+                window.location.reload();
+                return;
+            }
+        } catch {
+            window.setTimeout(refresh, 10000);
+            return;
+        }
+        window.setTimeout(refresh, 3000);
+    }
+    window.setTimeout(refresh, 3000);
 }

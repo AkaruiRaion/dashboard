@@ -58,6 +58,8 @@ Route::moonshine(static function (Router $router): void {
             ->whereIn('dataset', array_keys(RegisterImportPage::SOURCES))->name('register-import.template');
         $router->post('register-import/{dataset}', [RegisterImportController::class, 'store'])
             ->whereIn('dataset', array_keys(RegisterImportPage::SOURCES))->name('register-import.store');
+        $router->get('register-import/runs/{run}', [RegisterImportController::class, 'status'])
+            ->whereNumber('run')->name('register-import.status');
         $router->get('meeting-reports/template', [MeetingReportImportController::class, 'download'])->name('meeting-reports.template');
         $router->post('meeting-reports', [MeetingReportImportController::class, 'store'])->name('meeting-reports.store');
         $router->get('ssz-import/template', [SszImportController::class, 'download'])->name('ssz-import.template');
