@@ -94,6 +94,7 @@ class EngineRegisterPage extends Page
             return [Box::make($edit ? 'Двигатель '.$edit->engine : 'Добавить двигатель', [
                 FlexibleRender::make(view('moonshine.engine-register-edit', [
                     'edit' => $edit,
+                    'listUrl' => url()->query($url, $listFilters),
                     'action' => route($edit ? 'moonshine.map.update' : 'moonshine.map.create', $edit ? ['id' => $edit->id, ...$listFilters] : $listFilters),
                     'places' => DB::table('engine_register')->distinct()->orderBy('place')->pluck('place'),
                     'regions' => DB::table('engine_register')->whereNotNull('region')->distinct()->orderBy('region')->pluck('region'),
