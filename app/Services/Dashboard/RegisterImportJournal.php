@@ -4,12 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services\Dashboard;
 
+use App\Jobs\ProcessImportRun;
+use App\Models\MoonshineUser;
 use Generator;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\LazyCollection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use stdClass;
 use Throwable;
 
 class RegisterImportJournal
@@ -18,7 +23,14 @@ class RegisterImportJournal
 
     public const string KPI_SOURCE = 'kpi';
 
-    public function __construct(private readonly RegisterInput $register, private readonly ServiceKpiWorkbook $kpiWorkbook, private readonly OpimRegister $opimRegister, private readonly OpimPublication $publication) {}
+    public function __construct(
+        private readonly RegisterInput $register,
+        private readonly ServiceKpiWorkbook $kpiWorkbook,
+        private readonly OpimRegister $opimRegister,
+        private readonly OpimPublication $publication,
+        private readonly ImportQueue $queue,
+        private readonly ImportFiles $files,
+    ) {}
 
     /**
      * The caller supplies a readable local copy and the initiator's display name.
@@ -35,7 +47,160 @@ class RegisterImportJournal
         ?int $operatorId = null,
         ?string $operatorName = null,
     ): array {
-        return $this->import('equipment', $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName);
+        $async = config('queue.equipment_async');
+        if (! $async && ! Schema::hasColumn('register_import_runs', 'operation_id')) {
+            return $this->import('equipment', $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName);
+        }
+
+        $filename = $this->filename($filename);
+        $result = DB::transaction(function () use ($path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName, $async): array {
+            $id = $this->begin('equipment', $source, $trigger, $filename, $operatorId, $operatorName, Str::uuid()->toString());
+            $query = DB::table('register_import_runs')->where('id', $id);
+            try {
+                $this->validateFile($id, 'equipment', $path, $filename, $year, $mode);
+                $copy = $this->files->copy($path, $query->firstOrFail());
+                $query->update(['input_path' => $copy]);
+            } catch (ValidationException $error) {
+                return $this->reject($id, $error, 'registered');
+            }
+
+            if ($async) {
+                $this->queue->enqueue($id);
+            }
+
+            return ['id' => $id, 'counts' => null, 'errors' => []];
+        });
+
+        return $async || $result['errors'] ? $result : $this->process($result['id'], null);
+    }
+
+    private function pending(int $id, ?string $uuid): Builder
+    {
+        return DB::table('register_import_runs')->where('id', $id)->whereNotNull('operation_id')
+            ->where('job_uuid', $uuid)->whereIn('status', ['queued', 'running', 'retrying']);
+    }
+
+    /** @return array{id:int, counts:?array, errors:array} */
+    public function process(int $id, ?string $uuid): array
+    {
+        $stage = 'validated';
+        $pending = $this->pending($id, $uuid);
+        try {
+            $claimed = (clone $pending)->where('attempts', '<', ProcessImportRun::ATTEMPTS)->increment('attempts', 1, [
+                'status' => 'running', 'stage' => $stage, 'activity_at' => now(),
+            ]);
+            if (! $claimed) {
+                return $pending->exists() ? $this->failRun($id, $uuid) : $this->result($id);
+            }
+
+            return DB::transaction(function () use ($pending, $id, &$stage): array {
+                $run = $pending->lockForUpdate()->first();
+                if (! $run) {
+                    return $this->result($id);
+                }
+
+                try {
+                    $this->authorize($run);
+                    $path = $this->files->verifiedPath($run);
+                    $result = $this->publish($run, $path, $stage);
+                } catch (ValidationException $error) {
+                    $result = $this->reject($id, $error, $stage);
+                }
+                $this->releaseAfterCommit($run);
+
+                return $result;
+            });
+        } catch (Throwable $error) {
+            if ($uuid === null) {
+                report($error);
+
+                return $this->failRun($id, null, $stage);
+            }
+            $pending->update(['status' => 'retrying', 'stage' => $stage, 'activity_at' => now()]);
+            throw $error;
+        }
+    }
+
+    /** @return array{id:int, counts:array, errors:array} */
+    private function publish(stdClass $run, string $path, string &$stage): array
+    {
+        $book = $run->dataset === 'kpi'
+            ? $this->kpiWorkbook->read($path)
+            : (new RegisterWorkbook('equipment'))->readEquipment($path, $run->report_year);
+
+        $this->advance($run->id, 'read', isset($run->operation_id) ? [
+            'row_count' => count($book['rows']) - 1, 'activity_at' => now(),
+        ] : []);
+        $stage = 'read';
+
+        $record = function (iterable $items, string|int|null $revision) use ($run): void {
+            $this->finish($run->id, $items, 'succeeded', 'completed', $revision);
+        };
+        $replace = $run->mode === 'replace';
+        $counts = $run->dataset === 'kpi'
+            ? $this->kpiWorkbook->publishRows($run->report_year, $run->filename, $book, $replace, $run->id, $record)
+            : $this->register->import('equipment', $book['rows'], $replace && $run->trigger === 'manual', $run->filename, $book['sheet'], $record);
+
+        return ['id' => $run->id, 'counts' => $counts, 'errors' => []];
+    }
+
+    private function authorize(stdClass $run): void
+    {
+        $allowed = match ($run->trigger) {
+            'manual' => MoonshineUser::query()->sharedLock()->find($run->operator_id)?->isSuperUser(),
+            'automatic' => $run->source === self::EQUIPMENT_SOURCE && $run->operator_id === null,
+            default => false,
+        };
+        if ($run->dataset !== 'equipment' || ! $allowed) {
+            throw ValidationException::withMessages(['workbook' => 'Нет прав на выполнение импорта.']);
+        }
+    }
+
+    private function releaseAfterCommit(stdClass $run): void
+    {
+        if ($run->input_path !== null) {
+            DB::afterCommit(fn () => rescue(fn () => $this->files->release($run->input_path)));
+        }
+    }
+
+    private function result(int $id): array
+    {
+        $items = DB::table('register_import_items')->where('run_id', $id);
+        $counts = (clone $items)->selectRaw('result, COUNT(*) AS quantity')->groupBy('result')->pluck('quantity', 'result')->all();
+        $messages = isset($counts['rejected']) ? $items->where('result', 'rejected')->pluck('message')->all() : [];
+
+        return ['id' => $id, 'counts' => $messages ? null : $counts + ['added' => 0, 'replaced' => 0, 'skipped' => 0],
+            'errors' => $messages ? ['workbook' => $messages] : []];
+    }
+
+    public function failRun(int $id, ?string $uuid, ?string $stage = null): array
+    {
+        return DB::transaction(function () use ($id, $uuid, $stage): array {
+            $run = $this->pending($id, $uuid)->lockForUpdate()->first();
+            if (! $run) {
+                return $this->result($id);
+            }
+
+            $message = 'Не удалось обработать книгу. Проверьте состояние попытки перед повторной загрузкой.';
+            $this->finish($id, [['result' => 'rejected', 'reason' => 'processing', 'message' => $message]], 'failed', $stage ?? $run->stage, null);
+            $this->releaseAfterCommit($run);
+
+            return ['id' => $id, 'counts' => null, 'errors' => ['workbook' => [$message]]];
+        }, 3);
+    }
+
+    private function reject(int $id, ValidationException $error, string $stage, ?int $year = null): array
+    {
+        $errors = $error->errors();
+        $item = [
+            'year' => $year,
+            ...($error instanceof RegisterImportValidationException ? $error->location : []),
+            'result' => 'rejected', 'reason' => 'validation',
+            'message' => Str::limit(implode(' ', array_merge(...array_values($errors))), 1000),
+        ];
+        $this->finish($id, [$item], 'failed', $stage, null);
+
+        return ['id' => $id, 'counts' => null, 'errors' => $errors];
     }
 
     /** @return array{id: int, counts: ?array, errors: array} */
@@ -154,26 +319,11 @@ class RegisterImportJournal
         try {
             $year = $this->validateFile($run, $dataset, $path, $filename, $year, $mode);
             $stage = 'validated';
-            $book = $dataset === 'kpi' ? $this->kpiWorkbook->read($path) : (new RegisterWorkbook('equipment'))->readEquipment($path, $year);
-            $this->advance($run, 'read');
-            $stage = 'read';
 
-            $recordImport = function (iterable $items, string|int|null $revision) use ($run): void {
-                $this->finish($run, $items, 'succeeded', 'completed', $revision);
-            };
-            $counts = $dataset === 'kpi'
-                ? $this->kpiWorkbook->publishRows($year, $filename, $book, $mode === 'replace', $run, $recordImport)
-                : $this->register->import('equipment', $book['rows'], $mode === 'replace', $filename, $book['sheet'], $recordImport);
-
-            return ['id' => $run, 'counts' => $counts, 'errors' => []];
+            return $this->publish(DB::table('register_import_runs')->find($run), $path, $stage);
         } catch (ValidationException $exception) {
-            $errors = $exception->errors();
-            $item = [
-                ...($dataset === 'kpi' && is_int($year) ? ['year' => $year] : []),
-                ...($exception instanceof RegisterImportValidationException ? $exception->location : []),
-                'result' => 'rejected', 'reason' => 'validation',
-                'message' => Str::limit(implode(' ', array_merge(...array_values($errors))), 1000),
-            ];
+            return DB::transaction(fn () => $this->reject($run, $exception, $stage,
+                $dataset === 'kpi' && is_int($year) ? $year : null), 3);
         } catch (Throwable $exception) {
             report($exception);
             $message = $dataset === 'kpi' && $stage === 'read'
@@ -193,13 +343,14 @@ class RegisterImportJournal
         return $filename === null ? null : Str::limit(preg_replace('/\p{C}/u', '', basename(str_replace('\\', '/', $filename))) ?? '', 255, '');
     }
 
-    private function begin(string $dataset, string $source, string $trigger, ?string $filename, ?int $operatorId, ?string $operatorName): int
+    private function begin(string $dataset, string $source, string $trigger, ?string $filename, ?int $operatorId, ?string $operatorName, ?string $operationId = null): int
     {
         return DB::table('register_import_runs')->insertGetId([
             'dataset' => $dataset, 'source' => $source, 'trigger' => $trigger, 'filename' => $filename,
             'filename_search' => $filename === null ? null : mb_strtolower($filename),
             'operator_id' => $operatorId, 'operator_name' => $operatorName,
             'started_at' => now(), 'status' => 'running', 'stage' => 'registered',
+            ...($operationId ? ['operation_id' => $operationId, 'activity_at' => now()] : []),
         ]);
     }
 
@@ -238,9 +389,9 @@ class RegisterImportJournal
         return $year;
     }
 
-    private function advance(int $run, string $stage): void
+    private function advance(int $run, string $stage, array $progress = []): void
     {
-        DB::table('register_import_runs')->where('id', $run)->update(['stage' => $stage]);
+        DB::table('register_import_runs')->where('id', $run)->update(['stage' => $stage, ...$progress]);
     }
 
     private function finish(int $run, iterable $items, string $status, string $stage, string|int|null $revision): void
