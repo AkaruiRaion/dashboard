@@ -6,8 +6,11 @@ namespace Tests\Feature;
 
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
+use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\FanSchedulePage;
 use App\Services\Dashboard\FanScheduleQuery;
+use App\Services\DataEntry\DataEntryService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -36,6 +39,58 @@ class FanScheduleTest extends TestCase
             ->where('months.1.rows', fn ($rows): bool => $rows->sum('plan') === 23 && $rows->sum('fact') === 23));
         $this->get($url.'?month=2050-07')->assertSessionHasErrors('month');
         $this->getJson(route('dashboard.changes'))->assertJsonPath('fans', true);
+    }
+
+    public function test_fan_fact_is_optional_in_daily_monitoring_and_can_be_published_on_a_nonworking_day(): void
+    {
+        $this->withoutVite()->travelTo(CarbonImmutable::parse('2026-12-05 08:15 Europe/Moscow'));
+        config(['data_entry.launch_date' => '2026-12-01']);
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'fan_daily_fact']);
+        $moderator = MoonshineUser::factory()->moderator()->create(['division_id' => $assignment->division_id]);
+        $admin = MoonshineUser::factory()->create();
+        $page = app(DataEntryPage::class)->getUrl();
+
+        $context = app(DataEntryService::class)->context($admin, ['division_id' => $assignment->division_id], monitoring: true);
+        $this->assertSame(0, $context['stats']['total']);
+
+        $this->actingAs($moderator, 'moonshine')->get($page)
+            ->assertSeeText('По мере необходимости')
+            ->assertSeeText('Опубликовать выпуск')
+            ->assertDontSeeText('Нет данных');
+
+        $save = route('moonshine.data-entry.save', $assignment);
+        $input = ['version' => 0, 'report_date' => '2026-12-05', 'intent' => 'completed', 'payload_complete' => 1];
+        $this->postJson($save, $input)->assertUnprocessable()->assertJsonValidationErrors('rows.releases');
+        $this->postJson($save, [...$input, 'no_events' => ['releases' => 1]])
+            ->assertUnprocessable()->assertJsonValidationErrors('rows.releases');
+        $this->assertDatabaseCount('data_entry_reports', 0);
+
+        $release = ['release_key' => '2026-11-26 | 8А-6311-00', 'quantity' => 2];
+        $this->postJson($save, [...$input, 'rows' => ['releases' => [$release]]])->assertOk()->assertJsonPath('status', 'completed');
+        $this->assertDatabaseHas('entry_fan_facts', $release);
+    }
+
+    public function test_release_options_show_the_plan_and_published_total_for_each_date(): void
+    {
+        $this->withoutVite()->travelTo(CarbonImmutable::parse('2026-12-05 08:15 Europe/Moscow'));
+        $assignment = DataEntryAssignment::factory()->create(['form_key' => 'fan_daily_fact']);
+        $moderator = MoonshineUser::factory()->moderator()->create(['division_id' => $assignment->division_id]);
+        $save = route('moonshine.data-entry.save', $assignment);
+        $page = app(DataEntryPage::class)->getUrl();
+        $input = ['version' => 0, 'report_date' => '2026-12-05', 'intent' => 'draft', 'payload_complete' => 1,
+            'rows' => ['releases' => [['release_key' => '2026-11-20 | 8А-6311-00', 'quantity' => 2]]]];
+
+        $this->actingAs($moderator, 'moonshine')->postJson($save, $input)->assertOk();
+        $this->get($page)
+            ->assertSee('fan_release_tags')
+            ->assertSee('data-release-date="20.11.2026"', false)
+            ->assertSee('data-release-model="8А-6311-00"', false)
+            ->assertSee('data-release-summary="План: 5 шт. · Факт: 5 шт."', false)
+            ->assertSeeText('20.11.2026 · 8А-6311-00 · План: 5 шт. · Факт: 5 шт.')
+            ->assertSeeText('26.11.2026 · 8А-6311-00 · План: 5 шт. · Факт: нет данных');
+
+        $this->postJson($save, [...$input, 'version' => 1, 'intent' => 'completed'])->assertOk();
+        $this->get($page)->assertSeeText('20.11.2026 · 8А-6311-00 · План: 5 шт. · Факт: 7 шт.');
     }
 
     public function test_a_moderator_can_plan_then_complete_a_release_with_the_assigned_form(): void

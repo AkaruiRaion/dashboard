@@ -122,7 +122,7 @@ return [
         ],
         'emergency_updates' => [
             'number' => '02', 'title' => 'Аварийные задания', 'group' => 'Задания', 'period' => 'event',
-            'description' => 'Добавьте задание при его выдаче. Если за сутки заданий нет, подтверждение не требуется.',
+            'description' => '',
             'resource' => EmergencyUpdateResource::class, 'fields' => [],
             'tables' => ['tasks' => ['title' => 'Карточка аварийного задания', 'max_rows' => 100, 'fields' => [
                 'task_id' => ['label' => 'Задание', 'type' => 'hidden_id', 'required' => false],
@@ -146,11 +146,11 @@ return [
         ],
         'fan_daily_fact' => [
             'resource' => FanFactResource::class,
-            'number' => '04', 'title' => 'Вентиляторы · суточный выпуск', 'group' => 'Производство', 'period' => 'day',
-            'description' => 'Выберите строку месячного плана и укажите выпуск за отчётные сутки.',
+            'number' => '03', 'title' => 'Вентиляторы · фактический выпуск', 'group' => 'Производство', 'period' => 'event',
+            'description' => '',
             'fields' => [], 'tables' => ['releases' => ['title' => 'Фактический выпуск', 'table' => 'entry_fan_facts',
                 'model' => FanFactEntry::class, 'fields' => [
-                    'release_key' => ['label' => 'Плановая дата и изделие', 'type' => 'fan_release', 'required' => true],
+                    'release_key' => ['label' => 'Плановая дата выпуска и обозначение изделия', 'type' => 'fan_release', 'required' => true],
                     'quantity' => ['label' => 'Выпущено за сутки, шт.', 'type' => 'number', 'required' => true],
                 ]]],
         ],
@@ -173,7 +173,7 @@ return [
             ]]],
         ],
         'safety_events' => [
-            'number' => '03',
+            'number' => '05',
             'title' => 'Журнал событий безопасности',
             'group' => 'Охрана труда',
             'description' => 'Добавьте происшествие, когда оно произошло или стало о нём известно.',

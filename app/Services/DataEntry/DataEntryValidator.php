@@ -92,6 +92,8 @@ class DataEntryValidator
                     $validator->errors()->add("rows.$key", 'Добавьте аварийное задание. Если заданий нет, форму заполнять не требуется.');
                 } elseif ($formKey === 'safety_events' && ($noEvents || ($completed && count($rows) === 0))) {
                     $validator->errors()->add("rows.$key", 'Добавьте происшествие. Если событий нет, журнал заполнять не требуется.');
+                } elseif ($formKey === 'fan_daily_fact' && ($noEvents || ($completed && count($rows) === 0))) {
+                    $validator->errors()->add("rows.$key", 'Добавьте строку выпуска. Если выпуска не было, форму заполнять не требуется.');
                 } elseif ($formKey === 'quality_positions' && ($noEvents || ($completed && count($rows) === 0))) {
                     $validator->errors()->add("rows.$key", 'Добавьте позицию брака. Если актов нет, заполнять форму не требуется.');
                 } elseif ($noEvents && count($rows) > 0) {

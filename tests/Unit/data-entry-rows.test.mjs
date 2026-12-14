@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import '../../public/assets/js/data-entry-rows.js';
+
+const selectEvents = new EventTarget();
+globalThis.document = selectEvents;
+await import('../../public/assets/js/data-entry-rows.js');
+delete globalThis.document;
 
 const editors = new Map();
 beforeEach(() => {
@@ -125,4 +129,39 @@ test('selects show labels, preserve zero and populate the MoonShine select widge
     assert.equal(state.entryDisplay(state.entryRows[0], 'state'), 'В работе');
     assert.equal(state.entryDisplay(state.entryRows[0], 'plan'), '0');
     assert.equal(state.entryDisplay(state.entryRows[0], 'project'), '—');
+});
+
+test('the fan release select renders tags and links the label to the visible search input', async () => {
+    const plugins = new Map();
+    selectEvents.dispatchEvent(new CustomEvent('moonshine:select_init', {
+        detail: {createPlugin: (name, plugin) => plugins.set(name, plugin)},
+    }));
+
+    const label = {htmlFor: 'original-select'};
+    const searchAttributes = new Map();
+    const listAttributes = new Map();
+    const widgetEvents = new Map();
+    const widget = {
+        input: {closest: () => ({querySelector: () => label})},
+        focus_node: {id: 'original-select-ts-control', setAttribute: searchAttributes.set.bind(searchAttributes)},
+        dropdown_content: {setAttribute: listAttributes.set.bind(listAttributes)},
+        settings: {render: {option: data => data.label, item: data => data.label}},
+        on: (name, callback) => widgetEvents.set(name, callback),
+    };
+    plugins.get('fan_release_tags').call(widget);
+
+    const release = {releaseDate: '20.11.2026', releaseModel: 'А<1', releaseSummary: 'План: 5 шт. · Факт: 2 шт.'};
+    const escape = value => value.replaceAll('<', '&lt;');
+    const option = widget.settings.render.option(release, escape);
+    assert.match(option, /class="badge">20\.11\.2026<\/span>/);
+    assert.match(option, /class="badge badge-primary">А&lt;1<\/span>/);
+    assert.match(option, /План: 5 шт\. · Факт: 2 шт\./);
+    assert.equal(widget.settings.render.item(release, escape), option);
+    assert.equal(widget.settings.render.option({label: 'Выберите дату и изделие'}, escape), 'Выберите дату и изделие');
+
+    widgetEvents.get('initialize')();
+    await Promise.resolve();
+    assert.equal(label.htmlFor, widget.focus_node.id);
+    assert.equal(searchAttributes.get('aria-labelledby'), label.id);
+    assert.equal(listAttributes.get('aria-labelledby'), label.id);
 });

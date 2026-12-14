@@ -69,18 +69,6 @@ final class MoonShineLayout extends AppLayout
         return ($page instanceof EngineRegisterPage ? $page->registerSearch() : null) ?? parent::getSearchComponent();
     }
 
-    /** @return list<ComponentContract> */
-    protected function getContentComponents(): array
-    {
-        $parents = array_slice(array_keys($this->getPage()->getBreadcrumbs()), 0, -1);
-        $backUrl = $parents[array_key_last($parents)] ?? $this->getHomeUrl();
-
-        return [
-            FlexibleRender::make(view('moonshine.page-back', ['backUrl' => $backUrl])),
-            ...parent::getContentComponents(),
-        ];
-    }
-
     /**
      * @return list<AssetElementContract>
      */

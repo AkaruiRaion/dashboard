@@ -1,4 +1,35 @@
 (function (scope) {
+    scope.document?.addEventListener('moonshine:select_init', ({ detail: { createPlugin } }) => {
+        createPlugin('fan_release_tags', function () {
+            const renderRelease = (fallback) => (data, escape) => {
+                if (!data.releaseDate) return fallback.call(this, data, escape);
+
+                return `<div class="flex flex-col gap-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="badge">${escape(data.releaseDate)}</span>
+                        <span class="badge badge-primary">${escape(data.releaseModel)}</span>
+                    </div>
+                    <div class="text-xs">${escape(data.releaseSummary)}</div>
+                </div>`;
+            };
+
+            this.settings.render.option = renderRelease(this.settings.render.option);
+            this.settings.render.item = renderRelease(this.settings.render.item);
+
+            this.on('initialize', () => {
+                queueMicrotask(() => {
+                    const label = this.input.closest('.moonshine-field')?.querySelector('label');
+                    if (!label) return;
+
+                    label.id ||= `${this.focus_node.id}-label`;
+                    label.htmlFor = this.focus_node.id;
+                    this.focus_node.setAttribute('aria-labelledby', label.id);
+                    this.dropdown_content.setAttribute('aria-labelledby', label.id);
+                });
+            });
+        });
+    });
+
     scope.dataEntryRows = function (config) {
         let nextKey = 0;
         const columns = config.columns;

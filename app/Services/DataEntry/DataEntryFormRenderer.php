@@ -11,10 +11,12 @@ use App\Models\EmergencyTask;
 use App\MoonShine\Fields\ModalRows;
 use App\MoonShine\Pages\DataEntryPage;
 use App\Services\Dashboard\EmergencyQuery;
+use App\Services\Dashboard\FanScheduleQuery;
 use App\Services\Dashboard\PublishedSsz;
 use App\Services\Dashboard\QualityQuery;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use MoonShine\Support\DTOs\Select\Option;
 use MoonShine\Support\Enums\HttpMethod;
 use MoonShine\UI\Components\ActionButton;
 use MoonShine\UI\Components\Alert;
@@ -133,6 +135,11 @@ class DataEntryFormRenderer
 
                 continue;
             }
+            if ($assignment->form_key === 'fan_daily_fact') {
+                $fields[] = ModalRows::make($table['title'], $prefix.'.rows.'.$key)->fields($rowFields)->creatable(limit: 200);
+
+                continue;
+            }
             if ($assignment->form_key === 'quality_positions') {
                 $fields[] = ModalRows::make($table['title'], $prefix.'.rows.'.$key)->qualityPositions()
                     ->fields($rowFields)->creatable(limit: $table['max_rows']);
@@ -176,7 +183,11 @@ class DataEntryFormRenderer
             ->fields($fields)->fill(['entries' => [$assignment->id => $values]])
             ->submit('Сохранить черновик', ['name' => 'entries['.$assignment->id.'][intent]', 'value' => 'draft', 'formnovalidate' => true])
             ->buttons([
-                ActionButton::make($assignment->form_key === 'quality_positions' ? 'Опубликовать позиции' : 'Сохранить форму')->primary()->customAttributes([
+                ActionButton::make(match ($assignment->form_key) {
+                    'quality_positions' => 'Опубликовать позиции',
+                    'fan_daily_fact' => 'Опубликовать выпуск',
+                    default => 'Сохранить форму',
+                })->primary()->customAttributes([
                     'type' => 'submit', 'name' => 'entries['.$assignment->id.'][intent]', 'value' => 'completed',
                 ]),
             ]);
@@ -286,10 +297,9 @@ class DataEntryFormRenderer
             'date' => Date::make($label, $column),
             'textarea' => Textarea::make($label, $column)->customAttributes(['rows' => 2, 'maxlength' => $definition['max'] ?? 5000]),
             'select' => Select::make($label, $column)->options(array_combine($definition['options'], $definition['options']))->nullable(),
-            'fan_release' => Select::make($label, $column)->options($this->options['fan_release'] ??= DB::table('fan_schedule_rows')
-                ->orderByDesc('planned_date')->orderBy('model')->get(['planned_date', 'model'])->mapWithKeys(fn ($row) => [
-                    $row->planned_date.' | '.$row->model => $row->planned_date.' · '.$row->model,
-                ])->all())->nullable()->searchable(),
+            'fan_release' => Select::make($label, $column)->options($this->fanReleaseOptions())
+                ->customAttributes(['placeholder' => 'Выберите дату и изделие'])->searchable()
+                ->addPlugin('fan_release_tags'),
             'emergency_task' => Select::make($label, $column)->options($this->options['emergency_task'] ?? [])->nullable()->searchable(),
             'division' => Select::make($label, $column)->options($this->divisionOptions())->nullable()->searchable(),
             default => Text::make($label, $column)->customAttributes(['maxlength' => $definition['max'] ?? 255]),
@@ -301,6 +311,25 @@ class DataEntryFormRenderer
     private function divisionOptions(): array
     {
         return $this->options['division'] ??= Division::query()->orderBy('name')->pluck('name', 'id')->all();
+    }
+
+    /** @return list<Option> */
+    private function fanReleaseOptions(): array
+    {
+        return $this->options['fan_release'] ??= app(FanScheduleQuery::class)->months()->pluck('rows')->collapse()
+            ->sortBy([['planned_date', 'desc'], ['model', 'asc']])
+            ->map(static function (object $row): Option {
+                $date = CarbonImmutable::parse($row->planned_date)->format('d.m.Y');
+                $fact = $row->fact === null ? 'нет данных' : $row->fact.' шт.';
+                $summary = "План: $row->plan шт. · Факт: $fact";
+
+                return Option::make("$date · $row->model · $summary", $row->planned_date.' | '.$row->model)
+                    ->customAttributes([
+                        'data-release-date' => $date,
+                        'data-release-model' => $row->model,
+                        'data-release-summary' => $summary,
+                    ]);
+            })->values()->all();
     }
 
     public function statusLabel(?string $status): string
