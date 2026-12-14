@@ -57,7 +57,8 @@ class SszDashboardTest extends TestCase
         $this->getJson(route('dashboard.ssz.record', ['id' => 'ssz:563:5']))->assertOk()->assertJsonPath('fact', 14);
         $this->get(route('dashboard.ssz', ['unit' => 'Участок 27', 'period' => 'year']))->assertInertia(fn (Page $p) => $p
             ->where('ssz.units.0.unit', 'Участок 27')->where('period', 'year'));
-        $this->get(route('dashboard.ssz.workshop'))->assertInertia(fn (Page $p) => $p->where('fans.snapshot', '2026-10-15'));
+        $this->get('/')->assertInertia(fn (Page $p) => $p->missing('sszWorkshopUrl'));
+        $this->get('/dashboard/ssz/workshop-18')->assertNotFound();
         $this->get(route('dashboard.ssz', ['from' => '2026-01-01', 'to' => '2026-11-20']))->assertInertia(fn (Page $p) => $p
             ->has('source.files', 3)->where('source.to', '2026-11-20')->has('ssz.records', 2494)->has('ssz.days', 191)->has('ssz.summaries', 191)
             ->where('ssz.totals.plan', 78547)->where('ssz.totals.fact', 78504));

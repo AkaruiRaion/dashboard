@@ -27,8 +27,11 @@ class EngineRegisterImportTest extends TestCase
         $page = app(EngineRegisterPage::class);
         $this->get(app(DataImportPage::class)->getUrl())->assertOk()->assertSee('Реестр двигателей')->assertSee('Доклады');
         $this->get($page->getUrl())->assertOk()->assertSee('Импортировать Excel')->assertDontSee('Проверить изменения');
-        $this->get($page->importUrl())->assertOk()->assertSee('Проверить изменения')
-            ->assertSeeInOrder(['<!-- Breadcrumbs -->', 'Импорт данных', 'Реестр двигателей', 'Загрузка из Excel'], false);
+        $filters = ['search' => 'Кунгур', 'fleet' => 'active'];
+        $registryUrl = url()->query($page->getUrl(), $filters);
+        $this->get($page->importUrl($filters))->assertOk()->assertSee('Проверить изменения')
+            ->assertSeeInOrder(['<!-- Breadcrumbs -->', 'Импорт данных', 'Реестр двигателей', 'Загрузка из Excel'], false)
+            ->assertSeeInOrder(['href="'.e($registryUrl).'" class="page-back"', 'Назад', '<h1'], false);
 
         $this->get(app(EngineRegisterPage::class)->getUrl())->assertSee('Скачать примерный шаблон XLSX');
         $template = $this->get(route('moonshine.map.template'))->assertOk()->assertDownload('Karta.xlsx');

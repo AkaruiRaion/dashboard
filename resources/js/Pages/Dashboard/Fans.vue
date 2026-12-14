@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
 import DashboardLayout from '../../Components/Dashboard/DashboardLayout.vue';
 import FanMonthCard from '../../Components/Dashboard/FanMonthCard.vue';
 import FanLegend from '../../Components/Dashboard/FanLegend.vue';
@@ -9,7 +9,7 @@ import FanProductChart from '../../Components/Dashboard/FanProductChart.vue';
 import FanScheduleMatrix from '../../Components/Dashboard/FanScheduleMatrix.vue';
 import { monthLabel, totals } from '../../Components/Dashboard/fanSchedule.js';
 import { dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
-const props = defineProps({ months: Array, month: String, fansUrl: String, overviewUrl: String });
+const props = defineProps({ months: Array, month: String, fansUrl: String });
 const period = computed(() => props.months.find(item => item.month === props.month));
 const tab = ref('dates');
 const model = ref('');
@@ -40,9 +40,8 @@ watch(() => props.month, () => {
 });
 </script>
 <template>
-    <DashboardLayout><div class="attendance fan-schedule">
+    <DashboardLayout :back-href="period ? fansUrl : undefined"><div class="attendance fan-schedule">
         <h1>Вентиляторы · График производства</h1><p class="fan-subtitle">Авиационные компоненты</p>
-        <Link class="fan-back" :href="period?fansUrl:overviewUrl">← Назад</Link>
         <template v-if="!period"><div class="fp-month-grid314"><FanMonthCard v-for="m in months" :key="m.month" :period="m" :href="monthUrl(m.month)"/></div><p v-if="!months.length">Данные графика производства не представлены.</p></template>
         <template v-else>
             <div class="v31-filters"><label>Месяц<select :value="month" @change="router.visit(monthUrl($event.target.value), { preserveState: true })"><option v-for="m in [...months].reverse()" :key="m.month" :value="m.month">{{ monthLabel(m.month) }}</option></select></label>

@@ -1,3 +1,5 @@
+@import './page-back.css';
+
 :root {
     --ms-form-default-border-color: var(--color-base-500);
     --ms-form-default-placeholder-color: var(--color-base-600);

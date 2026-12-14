@@ -7,7 +7,7 @@ import SafetyTimeline from '../../Components/Dashboard/SafetyTimeline.vue';
 import SafetyEventDialog from '../../Components/Dashboard/SafetyEventDialog.vue';
 import { count, dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
 
-const props = defineProps({ safety: Object, safetyUrl: String, overviewUrl: String, from: String, to: String, today: String,
+const props = defineProps({ safety: Object, safetyUrl: String, from: String, to: String, today: String,
     period: String, division: [Number,String], divisions: Array, errors: Object });
 const dialog = ref(null);
 watch(() => props.safety, () => dialog.value?.close());
@@ -28,7 +28,6 @@ function sort(key) {
             <template #period-summary>{{ dateLabel(from) }} — {{ dateLabel(to) }}</template>
         </DashboardFilters>
         <p v-for="error in errors" :key="error" role="alert">{{ error }}</p>
-        <a class="safety-back" :href="overviewUrl">← Назад</a>
         <div class="safety-stats">
             <div><span>Дней без травм</span><b>{{ safety.days == null ? 'Нет данных' : count(safety.days) }}</b></div>
             <div><span>Событий за выбранный период</span><b>{{ safety.count == null ? '0' : count(safety.count) }}</b></div>
@@ -61,8 +60,6 @@ function sort(key) {
 .safety-heading {margin-bottom:18px;}
 .safety-heading h1 {margin:0;line-height:1.2;}
 .safety-heading p {margin-top:8px;color:var(--muted);}
-.safety-back {display:inline-block;margin-bottom:15px;color:var(--blue);text-decoration:none;}
-.safety-back:hover {text-decoration:underline;}
 .safety-stats {display:flex;flex-wrap:wrap;gap:17px;margin-bottom:18px;}
 .safety-stats div {padding:21px 24px;border-radius:12px;border-left:3px solid var(--blue);background:var(--panel);}
 .safety-stats span {color:var(--muted);font-size:14px;line-height:1.4;}

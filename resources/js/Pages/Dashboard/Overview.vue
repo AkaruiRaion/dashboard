@@ -10,7 +10,7 @@ import CashFlowCard from '../../Components/Dashboard/CashFlowCard.vue';
 import Filters from '../../Components/Dashboard/AttendanceFilters.vue';
 import { dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
 
-const props = defineProps({ opim: Array, opimUrl: String, attention: Object, attendanceUrl: String, safetyUrl: String, safetyDate: String, safety: Object, sszWorkshopUrl: String, sszUrl: String, sszDate: String, ssz: Object,
+const props = defineProps({ opim: Array, opimUrl: String, attention: Object, attendanceUrl: String, safetyUrl: String, safetyDate: String, safety: Object, sszUrl: String, sszDate: String, ssz: Object,
     qualityUrl: String, qualityDate: String, qualityCount: Number, emergencyUrl: String, emergencyDate: String, emergency: Object,
     totals: Object, attendanceDetailUrl: String, reportDate: String, expected: Number, represented: Number, qualityDays: Array, cashFlow:Object, cashFlowUrl:String, kpi:Object, kpiUrl:String, fanMonth:Object, fansUrl:String,
     overviewUrl: String, period: String, today: String, from: String, to: String, errors: Object, equipment: Object, equipmentUrl: String,
@@ -37,15 +37,11 @@ const props = defineProps({ opim: Array, opimUrl: String, attention: Object, att
             <OpimOverview v-if="opim && opimUrl" :sheets="opim" :url="opimUrl"/>
         </div>
         <OverviewAttention v-if="attention" :attention="attention" :overview-url="overviewUrl"/>
-        <details v-if="sszWorkshopUrl" class="legacy-workshop"><summary>Вентиляторы · цех 18 · октябрь — прежний блок</summary>
-            <a :href="sszWorkshopUrl">Открыть прежний блок →</a>
-        </details>
     </DashboardLayout>
 </template>
 
 <style src="../../../css/attendance-dashboard.css"></style>
 <style scoped>
-.legacy-workshop {margin:24px 0;color:var(--muted)}.legacy-workshop summary {cursor:pointer}.legacy-workshop a {display:inline-block;margin:12px 0;color:var(--blue)}
 .key-results {margin-top:25px}.key-results h2 {font-size:13px;font-weight:400;color:var(--muted);margin:0 0 16px}
 .key-results>div {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.key-results :deep(.eq-result) {width:100%;min-width:0}
 @media(max-width:1100px){.key-results>div{grid-template-columns:repeat(2,minmax(0,1fr))}}

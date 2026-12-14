@@ -1,10 +1,13 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue';
-import { router, usePage } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
 import DashboardContent from './DashboardContent.vue';
 import DashboardHeader from './DashboardHeader.vue';
 
 const page = usePage();
+defineProps({ backHref: String });
+defineEmits(['back']);
+
 const dark = ref(localStorage.getItem('dashboard-theme') === 'dark');
 function toggleTheme() {
     dark.value = !dark.value;
@@ -29,7 +32,7 @@ async function refresh() {
         if (!response.ok) return;
         const state = await response.json();
         if (url !== window.location.href || visiting) return;
-        const section = { Map: 'map', Opim: 'opim', Attendance: 'attendance', Safety: 'safety', Ssz: 'ssz', SszWorkshop: 'ssz', Reports: 'reports', Quality: 'quality', Emergency: 'emergency', Deviations: 'attention', Equipment: 'equipment', Fans: 'fans', ServiceKpi: 'kpi', CashFlow: 'cash_flow', Finance: 'cash_flow' }[page.component];
+        const section = { Map: 'map', Opim: 'opim', Attendance: 'attendance', Safety: 'safety', Ssz: 'ssz', Reports: 'reports', Quality: 'quality', Emergency: 'emergency', Deviations: 'attention', Equipment: 'equipment', Fans: 'fans', ServiceKpi: 'kpi', CashFlow: 'cash_flow', Finance: 'cash_flow' }[page.component];
         if (section && !state[section]) {
             window.location.replace(page.props.overviewUrl);
         } else if (state.token !== page.props.refreshToken) {
@@ -62,6 +65,14 @@ onUnmounted(() => {
 <template>
     <div class="dashboard" :class="{ dark }">
         <DashboardHeader :dark="dark" @toggle-theme="toggleTheme" />
-        <DashboardContent><slot /></DashboardContent>
+        <DashboardContent>
+            <Link v-if="page.component !== 'Overview'" :href="backHref ?? page.props.overviewUrl" class="page-back" @click="$emit('back')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5m7-7-7 7 7 7" />
+                </svg>
+                Назад
+            </Link>
+            <slot />
+        </DashboardContent>
     </div>
 </template>

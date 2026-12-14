@@ -45,12 +45,15 @@ function url(params={}) {
 }
 const bankUrl=i=>url({view:'banks',month:i??lastBank.value?.index??0});
 const detailUrl=(i,direction,trail=[])=>url({view:'detail',month:i,flow:direction,...(trail.length?{path:trail.join('.')}: {})});
+const backHref = computed(() => {
+    if (view.value === 'overview') return props.financeUrl;
+    return path.value.length ? detailUrl(month.value, flow.value, path.value.slice(0, -1)) : url();
+});
 </script>
 <template>
-    <Layout><div class="attendance cash-page">
+    <Layout :back-href="backHref"><div class="attendance cash-page">
         <header class="cash-heading"><h1>Движение денежных средств</h1><div v-if="lastBank" class="cash319-headline"><small>Остаток на {{ dateLabel(lastBank.date) }}</small><strong :data-tip="full(lastBank.balance)">{{ money(lastBank.balance) }}</strong></div></header>
         <div class="cash318-actions">
-            <Link :href="view==='overview'?financeUrl:path.length?detailUrl(month,flow,path.slice(0,-1)):url()">← Назад</Link>
             <Link v-if="view!=='overview'" :href="url()">ДДС и остатки</Link>
             <Link v-if="path.length" :href="detailUrl(month,flow)">{{ monthNames[month] }} · {{ flowName }}</Link>
             <Link v-for="(id,i) in path.slice(0,-1)" :key="id" :href="detailUrl(month,flow,path.slice(0,i+1))">{{ cashFlow.articles[id].label }}</Link>

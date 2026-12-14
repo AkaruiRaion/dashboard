@@ -1,3 +1,5 @@
+@import './page-back.css';
+
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
 .dashboard {

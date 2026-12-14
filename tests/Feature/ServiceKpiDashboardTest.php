@@ -144,6 +144,37 @@ class ServiceKpiDashboardTest extends TestCase
         $this->actingAs($viewer, 'moonshine')->get(route('dashboard.kpi'))->assertOk();
     }
 
+    public function test_download_keeps_kpi_formatting_with_the_current_indicator_list(): void
+    {
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $workbook = app(ServiceKpiWorkbook::class);
+        foreach ([false, true] as $changed) {
+            if ($changed) {
+                DB::table('service_kpi_indicators')->where('code', 'Dit_02')->update(['archived_at' => now()]);
+                DB::table('service_kpi_indicators')->where('code', 'Dit_03')->update(['name' => 'План & факт']);
+            }
+            $download = $this->get(route('moonshine.register-import.template', ['dataset' => 'kpi', 'year' => 2026]))
+                ->assertDownload('KPI 2026.xlsx');
+            $path = $download->baseResponse->getFile()->getPathname();
+            try {
+                $this->assertSame($workbook->template(2026, true), array_values($workbook->read($path)));
+                $zip = new ZipArchive;
+                $this->assertTrue($zip->open($path));
+                $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+                $styles = $zip->getFromName('xl/styles.xml');
+                $zip->close();
+                $this->assertStringContainsString('Times New Roman', $styles);
+                $this->assertStringContainsString('wrapText="1"', $styles);
+                $this->assertStringContainsString('ref="A2:N2"', $sheet);
+                $this->assertStringContainsString('r="3" ht="44.25"', $sheet);
+                $this->assertStringNotContainsString('FFFFFF00', $styles);
+                $this->assertStringContainsString('r="N3" s="5"', $sheet);
+            } finally {
+                unlink($path);
+            }
+        }
+    }
+
     public function test_import_reads_excel_percentages_cached_formulas_and_sparse_source_rows_atomically(): void
     {
         $this->withoutVite();

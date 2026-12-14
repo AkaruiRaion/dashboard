@@ -1,12 +1,12 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
 import DashboardLayout from '../../Components/Dashboard/DashboardLayout.vue';
 import ServiceKpiLegend from '../../Components/Dashboard/ServiceKpiLegend.vue';
 import ServiceKpiIndicators from '../../Components/Dashboard/ServiceKpiIndicators.vue';
 import { kpiPercent, kpiTone, kpiUrl as filterUrl } from '../../Components/Dashboard/serviceKpi.js';
 
-const props = defineProps({kpi:Object, kpiUrl:String, overviewUrl:String, month:Number, service:String, refreshToken:String});
+const props = defineProps({kpi:Object, kpiUrl:String, month:Number, service:String, refreshToken:String});
 const months = computed(() => props.month ? [props.month] : Object.keys(props.kpi.months).map(Number));
 const matrix = computed(() => [...props.kpi.matrix].sort((a,b) =>
     (a.average ?? Infinity) - (b.average ?? Infinity) || a.name.localeCompare(b.name,'ru')));
@@ -23,10 +23,11 @@ watch(() => props.refreshToken, () => dialog.value?.close());
 </script>
 <template>
     <DashboardLayout><div class="attendance service-kpi kpi-page"><h1>KPI Служб</h1>
-        <Link class="kpi-action" :href="overviewUrl">← Назад</Link>
         <template v-if="kpi">
             <div class="kpi-filters">
-                <label v-if="kpi.years.length>1">Год<select :value="kpi.year" @change="select($event.target.value,null,'')"><option v-for="year in kpi.years" :key="year">{{ year }}</option></select></label>
+                <label>Год<select :value="kpi.year" @change="select($event.target.value)">
+                    <option v-for="year in kpi.years" :key="year" :value="year">{{ year }}</option>
+                </select></label>
                 <label>Месяц<select :value="month ?? ''" @change="select(kpi.year,$event.target.value,service)"><option value="">Все</option><option v-for="(label,i) in kpi.months" :key="i" :value="i">{{ label }}</option></select></label>
                 <label>Служба<select :value="service || ''" @change="select(kpi.year,month,$event.target.value)"><option value="">Все</option><option v-for="group in kpi.options" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
             </div>

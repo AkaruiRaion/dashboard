@@ -6,6 +6,8 @@ namespace App\Services\Dashboard;
 
 use Closure;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
+use ZipArchive;
 
 class ServiceKpiWorkbook extends XlsxWorksheet
 {
@@ -40,6 +42,74 @@ class ServiceKpiWorkbook extends XlsxWorksheet
         }
 
         return $rows;
+    }
+
+    public function writeTemplate(string $path, int $year): void
+    {
+        $rows = $this->template($year, allMonths: true);
+        $zip = new ZipArchive;
+        if (! copy(storage_path('app/excel-templates/service-kpi-project.xlsx'), $path) || $zip->open($path) !== true) {
+            throw new RuntimeException('Не удалось открыть шаблон KPI.');
+        }
+
+        try {
+            $part = 'xl/worksheets/sheet1.xml';
+            $xml = $this->xml($zip, $part);
+            $data = $xml->query('//s:sheetData')->item(0);
+            $merges = $xml->query('//s:mergeCells')->item(0);
+            $groupRows = $indicatorRows = [];
+            foreach ($xml->query('s:row[position() > 1]', $data) as $row) {
+                $key = $row->firstChild->textContent;
+                if ($row->childNodes->item(1)->textContent === '') {
+                    $groupRows[$key] = $row;
+                } else {
+                    $indicatorRows[$key] = $row;
+                }
+            }
+
+            if ($data->childNodes->length !== count($rows)) {
+                $xml->query('//s:rowBreaks')->item(0)?->remove();
+            }
+            $data->replaceChildren($data->firstChild);
+            $merges->replaceChildren();
+            $lastColumn = chr(64 + count($rows[0]));
+            $xml->query('//s:dimension')->item(0)->setAttribute('ref', 'A1:'.$lastColumn.count($rows));
+            foreach (array_slice($rows, 1, null, true) as $index => $values) {
+                $number = $index + 1;
+                if (count($values) === 1) {
+                    $row = ($groupRows[$values[0]] ?? reset($groupRows))->cloneNode(true);
+                    $merge = $xml->document->createElementNS($data->namespaceURI, 'mergeCell');
+                    $merge->setAttribute('ref', "A{$number}:{$lastColumn}{$number}");
+                    $merges->appendChild($merge);
+                } else {
+                    $row = ($indicatorRows[$values[0]] ?? reset($indicatorRows))->cloneNode(true);
+                    if ($row->childNodes->item(1)->textContent !== $values[1]) {
+                        $row->removeAttribute('ht');
+                        $row->removeAttribute('customHeight');
+                    }
+                }
+                $row->setAttribute('r', (string) $number);
+                foreach ($row->childNodes as $column => $cell) {
+                    $cell->setAttribute('r', chr(65 + $column).$number);
+                    if (isset($values[$column])) {
+                        $cell->firstChild->firstChild->textContent = $values[$column];
+                    }
+                }
+                $data->appendChild($row);
+            }
+            if ($merges->hasChildNodes()) {
+                $merges->setAttribute('count', (string) $merges->childNodes->length);
+            } else {
+                $merges->remove();
+            }
+            if (! $zip->addFromString($part, $xml->document->saveXML())) {
+                throw new RuntimeException('Не удалось записать лист KPI.');
+            }
+        } finally {
+            if (! $zip->close()) {
+                throw new RuntimeException('Не удалось сохранить шаблон KPI.');
+            }
+        }
     }
 
     public function publish(int $year, string $filename, string $path, bool $replace = false, ?int $runId = null): array

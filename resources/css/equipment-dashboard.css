@@ -3,7 +3,6 @@
 .dark .equipment { --eq-plan:#6eaaff; --eq-fact:#54d198; --eq-unplanned:#eab262 }
 .equipment h1 { margin:0; line-height:1.2 }
 .eq-sub { color:var(--muted); margin:8px 0 18px }
-.eq-back { display:inline-block; margin-bottom:16px; text-decoration:none }
 .equipment .v31-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:16px; padding:0; border:0; background:transparent }
 .equipment .v31-filters select { width:100%; min-width:0 }
 .equipment .source-link { border:0; padding:4px 6px }

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
 import DashboardLayout from '../../Components/Dashboard/DashboardLayout.vue';
 import OpimBoard from '../../Components/Dashboard/OpimBoard.vue';
 import OpimRegistry from '../../Components/Dashboard/OpimRegistry.vue';
@@ -9,7 +9,7 @@ import { defaultPanel, fullMoney, MONEY, timing } from '../../Components/Dashboa
 import { dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
 import '../../../css/opim-dashboard.css';
 
-const props = defineProps({sheets:Array,overviewUrl:String,reportYears:Array,reportYear:Number,opimUrl:String});
+const props = defineProps({sheets:Array,reportYears:Array,reportYear:Number,opimUrl:String});
 const state = reactive({active:0,panels:[]});
 watch(() => props.sheets.map(sheet => sheet.id).join(','), () => {
     state.active = Math.max(0,props.sheets.length - 1);
@@ -27,7 +27,7 @@ watch(() => props.sheets, () => { dialog.value?.close(); selection.value = null;
 </script>
 <template>
     <DashboardLayout><section id="opim-cohorts">
-        <h1>ОПиМ</h1><div class="oc-top"><Link class="oc-link" :href="overviewUrl">← Главная</Link>
+        <h1>ОПиМ</h1><div class="oc-top">
             <label>Отчётный год <select :value="reportYear" @change="router.get(opimUrl,{year:$event.target.value})">
                 <option v-for="year in reportYears" :key="year" :value="year">{{ year }}</option>
             </select></label>

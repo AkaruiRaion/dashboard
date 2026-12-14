@@ -7,7 +7,7 @@ import { count, dateLabel, percent } from '../../Components/Dashboard/attendance
 
 const props = defineProps({
     cards: Array, meetingDate: String, sszDate: String, today: String, reportsUrl: String, filters: Object, errors: Object,
-    divisionOptions: Array, roleOptions: Array, archiveMeetings: Array, publishedMeetingDates: Array, coverage: Object, overviewUrl: String,
+    divisionOptions: Array, roleOptions: Array, archiveMeetings: Array, publishedMeetingDates: Array, coverage: Object,
 });
 const meetings = computed(() => {
     const dates = new Map(props.archiveMeetings.map(meeting => [meeting.date, meeting]));
@@ -37,7 +37,6 @@ const sourceLabel = source => [source.file, source.sheet, source.row == null ? n
     <Head title="Доклады" />
     <DashboardLayout>
         <div class="attendance reports">
-            <Link :href="overviewUrl" class="reports-back">← Назад</Link>
             <h1>Доклады</h1>
             <nav v-if="meetings.length" class="v35-timeline" aria-label="Даты совещаний">
                 <Link v-for="meeting in meetings" :key="meeting.date" as="button" type="button"
@@ -143,17 +142,6 @@ const sourceLabel = source => [source.file, source.sheet, source.row == null ? n
 <style src="../../../css/attendance-dashboard.css"></style>
 
 <style scoped>
-.reports-back {
-    display: inline-block;
-    margin-bottom: 12px;
-    padding: 8px 12px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--panel);
-    color: var(--ink);
-    text-decoration: none;
-}
-.reports-back:hover { border-color: var(--blue); }
 .reports-notice { margin-bottom: 16px; }
 .reports-grid { display: grid; gap: 16px; }
 .reports-grid > .report-card + .report-card { margin: 0; }

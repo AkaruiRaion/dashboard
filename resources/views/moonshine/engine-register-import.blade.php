@@ -66,7 +66,6 @@
                 <div class="import-actions">
                     <button class="btn btn-primary" type="submit">Подтвердить публикацию</button>
                     <a class="btn" href="{{ $url }}">Выбрать другую книгу</a>
-                    <a class="btn" href="{{ $listUrl }}">К реестру</a>
                 </div>
             </form>
             @vite('resources/js/register-import.js')
@@ -89,9 +88,6 @@
         >
             Заполните лист «Карта» с заголовками шаблона. После проверки книги откроется предпросмотр с отдельным подтверждением публикации.
 
-            <x-slot:links>
-                <a class="btn" href="{{ $listUrl }}"><x-moonshine::icon icon="arrow-left" /> К реестру</a>
-            </x-slot:links>
             <x-slot:parameters>
                 <div class="import-field">
                     <label class="form-label" for="map-snapshot-date">Дата среза</label>

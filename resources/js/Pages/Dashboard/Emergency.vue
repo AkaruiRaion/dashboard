@@ -2,52 +2,69 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import DashboardLayout from '../../Components/Dashboard/DashboardLayout.vue';
+import AttendanceFilters from '../../Components/Dashboard/AttendanceFilters.vue';
 import Panel from '../../Components/Dashboard/AttendancePanel.vue';
 import EmergencyIssuance from '../../Components/Dashboard/EmergencyIssuance.vue';
 import EmergencyTaskDialog from '../../Components/Dashboard/EmergencyTaskDialog.vue';
 import { dateLabel } from '../../Components/Dashboard/attendanceNumbers.js';
 
-const props = defineProps({ emergency: Object, emergencyUrl: String, overviewUrl: String, recordUrl: String, registerUrl: String,
-    recipients: Array, states: Array, recipient: String, state: String, search: String, from: String, to: String, day: String,
+const props = defineProps({ emergency: Object, emergencyUrl: String, overviewUrl: String, recordUrl: String,
+    recipients: Array, states: Array, recipient: String, state: String, search: String, period: String, today: String, from: String, to: String, day: String,
     refreshToken: String, errors: Object });
 const filters = ref({});
 const dialog = ref(null);
 let timer;
-watch(() => [props.from, props.to, props.recipient, props.state, props.search, props.day, props.refreshToken], () => {
-    filters.value = { from: props.from ?? '', to: props.to ?? '', recipient: props.recipient ?? '', state: props.state ?? '', search: props.search ?? '' };
+watch(() => [props.period, props.from, props.to, props.recipient, props.state, props.search, props.day, props.refreshToken], () => {
+    filters.value = { recipient: props.recipient ?? '', state: props.state ?? '', search: props.search ?? '' };
     dialog.value?.close();
 }, { immediate: true });
-function apply(day = null) {
+function cancelSearch() {
     clearTimeout(timer);
-    if (!filters.value.from || !filters.value.to) return;
-    router.get(props.emergencyUrl, { period: 'custom', ...filters.value, day: day || undefined }, { preserveState: true, preserveScroll: true });
+}
+function periodFilters() {
+    const query = { period: props.period, ...filters.value };
+    if (props.period === 'custom') Object.assign(query, { from: props.from, to: props.to });
+    return query;
+}
+const backHref = computed(() => {
+    if (!props.day) return undefined;
+    const url = new URL(props.emergencyUrl);
+    url.search = new URLSearchParams(periodFilters()).toString();
+    return url.href;
+});
+function apply(day = null) {
+    cancelSearch();
+    router.get(props.emergencyUrl, { ...periodFilters(), day: day || undefined }, { preserveState: true, preserveScroll: true });
 }
 function search() {
-    clearTimeout(timer);
+    cancelSearch();
     timer = setTimeout(() => apply(), 350);
 }
 function recipient(name) { filters.value.recipient = name; apply(); }
-function reset() { clearTimeout(timer); router.get(props.emergencyUrl, {}, { preserveState: true, preserveScroll: true }); }
+function reset() {
+    filters.value = { recipient: '', state: '', search: '' };
+    apply();
+}
 const maximum = computed(() => Math.max(1, ...props.emergency.recipients.map(row => row.count)));
 const sort = ref({ key: 'issue_date', direction: -1 });
 const rows = computed(() => [...props.emergency.rows].sort((a, b) =>
     String(a[sort.value.key] ?? '').localeCompare(String(b[sort.value.key] ?? ''), 'ru', { numeric: true }) * sort.value.direction));
 function sortBy(key) { sort.value = { key, direction: sort.value.key === key ? -sort.value.direction : 1 }; }
 const sortLabel = key => sort.value.key === key ? (sort.value.direction === 1 ? 'ascending' : 'descending') : 'none';
-onUnmounted(() => clearTimeout(timer));
+onUnmounted(cancelSearch);
 </script>
 <template>
-    <DashboardLayout>
+    <DashboardLayout :back-href="backHref" @back="cancelSearch">
         <div class="attendance emergency">
             <h1>Аварийные задания</h1>
             <p class="emergency-subtitle">Реестр выданных аварийных заданий</p>
+            <AttendanceFilters :url="emergencyUrl" day-label="Сутки" :show-division="false"
+                v-bind="{ period, today, from, to }" :selection="filters" @visit="cancelSearch"/>
             <form class="emergency-filters" @submit.prevent="apply()">
-                <label>Выдано с<input v-model="filters.from" type="date" @change="apply()"></label>
-                <label>По<input v-model="filters.to" type="date" @change="apply()"></label>
                 <label>Адресат<select v-model="filters.recipient" @change="apply()"><option value="">Все</option><option v-for="name in recipients" :key="name">{{ name }}</option></select></label>
                 <label>Состояние<select v-model="filters.state" @change="apply()"><option value="">Все</option><option v-for="name in states" :key="name">{{ name }}</option></select></label>
                 <label>Номер, изделие, содержание<input v-model="filters.search" type="search" maxlength="255" placeholder="Например: 138, ротор" @input="search"></label>
-                <button type="button" @click="reset">Сбросить</button>
+                <button type="button" @click="reset">Сбросить отбор</button>
             </form>
             <p v-for="error in errors" :key="error" role="alert">{{ error }}</p>
             <div class="emergency-stats">
@@ -67,7 +84,7 @@ onUnmounted(() => clearTimeout(timer));
                     <p v-else class="empty-selection">Нет данных</p>
                 </Panel>
             </div>
-            <div v-if="day" class="emergency-back"><button @click="apply()">← Назад к периоду</button><span>Выдано {{ dateLabel(day) }} · {{ emergency.count }} документов</span></div>
+            <p v-if="day" class="emergency-selection">Выдано {{ dateLabel(day) }} · {{ emergency.count }} документов</p>
             <section class="v31-panel">
                 <header class="v31-panelhead"><h2>Реестр аварийных заданий</h2><button class="source-link" @click="dialog.source(emergency.sources)">Источник выборки</button></header>
                 <div class="v31-table emergency-register"><table>
@@ -87,7 +104,6 @@ onUnmounted(() => clearTimeout(timer));
                     </tr><tr v-if="!emergency.rows.length"><td colspan="8">Нет документов выдачи в выбранном периоде</td></tr></tbody>
                 </table></div>
             </section>
-            <div v-if="registerUrl" class="emergency-actions"><a :href="registerUrl">Добавить или обновить АЗ →</a></div>
             <EmergencyTaskDialog ref="dialog" v-bind="{ recordUrl, overviewUrl }"/>
         </div>
     </DashboardLayout>

@@ -16,7 +16,7 @@
 .emergency-ranking .track { background:var(--track); }
 .emergency-ranking .track i { background:var(--amber); }
 .emergency-ranking b { text-align:right; }
-.emergency-back { display:flex; align-items:flex-start; gap:14px; flex-wrap:wrap; margin:15px 0; }
+.emergency-selection { margin:15px 0; }
 .emergency-register :is(th,td):first-child { min-width:125px; text-align:left; }
 .emergency .emergency-register { max-height:none; padding:0 15px 15px; }
 .emergency .emergency-register thead th { background:var(--panel); border-bottom:1px solid var(--line); padding:6px 17px; }
@@ -28,8 +28,6 @@
 .emergency th[aria-sort]:not([aria-sort=none]) .emergency-sort { background:var(--button-active-bg); }
 .emergency .emergency-number { display:block; text-align:left; padding:0; color:var(--blue); background:none; border:0; font-weight:700; }
 .emergency-number small { display:block; font-size:12px; color:var(--muted); font-weight:400; }
-.emergency-actions { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:22px; }
-.emergency-actions a { display:inline-block; border:1px solid var(--line); border-radius:6px; padding:9px 14px; text-decoration:none; }
 .emergency-dialog { width:min(1100px,calc(100vw - 36px)); }
 .emergency-kv { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:17px; margin:15px 0 22px; }
 .emergency-kv dt { color:var(--muted); font-size:13px; }

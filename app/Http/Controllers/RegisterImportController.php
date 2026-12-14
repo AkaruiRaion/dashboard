@@ -11,7 +11,6 @@ use App\Services\Dashboard\CashFlowWorkbook;
 use App\Services\Dashboard\OpimRegister;
 use App\Services\Dashboard\OpimWorkbook;
 use App\Services\Dashboard\RegisterImportJournal;
-use App\Services\Dashboard\RegisterWorkbook;
 use App\Services\Dashboard\ServiceKpiWorkbook;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -128,6 +127,11 @@ class RegisterImportController extends Controller
             : $request->validate($this->contextRules($dataset));
 
         switch ($dataset) {
+            case 'equipment':
+                return response()->download(storage_path('app/excel-templates/equipment-project.xlsx'), 'Оборудование.xlsx', [
+                    'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    'Cache-Control' => 'private, no-store',
+                ]);
             case 'opim':
                 $register = app(OpimRegister::class);
                 $sheet = isset($context['kind']) ? $register->annual($context['kind'], (int) $context['year']) : $register->sheet((int) $context['sheet']);
@@ -141,20 +145,18 @@ class RegisterImportController extends Controller
                 $filename = 'Данные ДДС '.$context['year'].'.xlsx';
                 break;
             case 'kpi':
-                $workbook = app(ServiceKpiWorkbook::class);
-                $rows = $workbook->template((int) $context['year'], allMonths: true);
                 $filename = 'KPI '.$context['year'].'.xlsx';
                 break;
-            default:
-                $workbook = new RegisterWorkbook('equipment');
-                $rows = [RegisterWorkbook::EQUIPMENT_MONTHLY_HEADER];
-                $filename = 'Оборудование.xlsx';
         }
 
         $path = tempnam(storage_path('framework/cache'), 'register-import-');
         abort_if($path === false, 500);
         try {
-            $workbook->write($path, $rows);
+            if ($dataset === 'kpi') {
+                app(ServiceKpiWorkbook::class)->writeTemplate($path, (int) $context['year']);
+            } else {
+                $workbook->write($path, $rows);
+            }
 
             return response()->download($path, $filename, [
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

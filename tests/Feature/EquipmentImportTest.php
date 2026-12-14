@@ -10,6 +10,8 @@ use App\MoonShine\Pages\EquipmentImportPage;
 use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterWorkbook;
+use DOMDocument;
+use DOMXPath;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -189,7 +191,7 @@ class EquipmentImportTest extends TestCase
             ->assertSessionHasErrors(['workbook' => 'Листы «Оборудование». Не найдена шапка с заголовками шаблона.']);
     }
 
-    public function test_moonshine_page_renders_the_upload_form_and_downloads_a_blank_monthly_template(): void
+    public function test_moonshine_page_downloads_a_template_with_the_same_workshops_for_all_months(): void
     {
         $this->withoutVite();
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
@@ -202,17 +204,45 @@ class EquipmentImportTest extends TestCase
 
         $response = $this->get(route('moonshine.register-import.template', 'equipment'))->assertDownload();
         $path = $response->baseResponse->getFile()->getPathname();
-        try {
-            $this->assertSame([1 => self::HEADER], (new RegisterWorkbook('equipment'))->read($path));
-            $zip = new ZipArchive;
-            $this->assertTrue($zip->open($path));
-            try {
-                $this->assertStringNotContainsString('mergeCell', $zip->getFromName('xl/worksheets/sheet1.xml'));
-            } finally {
-                $zip->close();
+        $workbook = new RegisterWorkbook('equipment');
+        $months = [
+            'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+            'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь',
+        ];
+        $workshops = ['1', '2', '4', '5', '6', '9', '10', '11', '17', '18', '138', '143', '272'];
+        $expectedRows = [1 => self::HEADER];
+        $expectedMerges = [];
+        foreach ($months as $month) {
+            $firstRow = count($expectedRows) + 1;
+            $lastRow = $firstRow + count($workshops) - 1;
+            $expectedMerges[] = "A{$firstRow}:A{$lastRow}";
+            foreach ($workshops as $index => $workshop) {
+                $expectedRows[] = $index === 0 ? [$month, $workshop] : [1 => $workshop];
             }
+        }
+
+        $this->assertSame($expectedRows, $workbook->read($path));
+        $this->assertSame(
+            [1 => array_values(RegisterWorkbook::fields('equipment'))],
+            $workbook->readEquipment($path, 2028)['rows'],
+        );
+
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($path, ZipArchive::RDONLY));
+        try {
+            $document = new DOMDocument;
+            $this->assertTrue($document->loadXML($zip->getFromName('xl/worksheets/sheet1.xml'), LIBXML_NONET));
+            $sheet = new DOMXPath($document);
+            $sheet->registerNamespace('s', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main');
+            $this->assertSame('A2', $sheet->evaluate('string(//s:pane[@state="frozen"]/@topLeftCell)'));
+
+            $this->assertSame(
+                $expectedMerges,
+                array_map(static fn ($range): string => $range->nodeValue, iterator_to_array($sheet->query('//s:mergeCell/@ref'))),
+            );
+            $this->assertCount(1, $sheet->query('//s:dataValidation[@type="whole" and @sqref="C2:F157"]'));
         } finally {
-            unlink($path);
+            $zip->close();
         }
     }
 

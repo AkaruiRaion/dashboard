@@ -91,7 +91,6 @@ class DashboardController extends Controller
             'fanMonth' => $user->canViewSection('fans') ? app(FanScheduleQuery::class)->months(latestOnly: true)->first() : null,
             'cashFlow' => $user->canViewSection('cash_flow') ? app(CashFlowQuery::class)->statement() : null,
             'safetyDate' => $safetyDate, 'safety' => $safetySummary,
-            'sszWorkshopUrl' => $sszAllowed ? route('dashboard.ssz.workshop') : null,
             'sszDate' => $sszAllowed ? $filters['to'] : null, 'ssz' => $sszAllowed ? $ssz->overview($filters['from'], $filters['to'], $filters['today'], $sszPeriod['totals']) : null,
             'qualityDate' => $qualityAllowed ? $filters['to'] : null, 'qualityCount' => $qualitySummary['count'] ?? null,
             'qualityDays' => $qualitySummary['days'] ?? [],
@@ -209,12 +208,6 @@ class DashboardController extends Controller
             return redirect()->route('dashboard.overview');
         }
         $metadata = $ssz->metadata();
-        if ($request->routeIs('dashboard.ssz.workshop')) {
-            return Inertia::render('SszWorkshop', [
-                ...$this->navigation($user), 'fans' => $metadata['fans'],
-                'refreshToken' => $this->refreshToken($user, $user->canViewAttendance(), $user->canViewSection('safety')),
-            ]);
-        }
         $selection = $request->validate([
             'unit' => ['nullable', 'string', Rule::in(array_keys($metadata['units']))],
             'category' => ['nullable', 'string', Rule::in($metadata['categories'])],
@@ -307,7 +300,6 @@ class DashboardController extends Controller
             'emergency' => $emergency->period($filters['from'], $filters['to'], $recipient, $state, $search, $day),
             'recipients' => $emergency->recipients(), 'states' => EmergencyTask::STATES,
             'recordUrl' => route('dashboard.emergency.record', ['id' => '__id__']),
-            'registerUrl' => $user->canRegisterEmergencyTasks() ? app(DataEntryPage::class)->getUrl().'#emergency-entry' : null,
         ]);
     }
 

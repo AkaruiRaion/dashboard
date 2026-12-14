@@ -68,9 +68,12 @@ class EmergencyDashboardTest extends TestCase
         $period = ['from' => '2026-10-01', 'to' => '2026-10-31'];
         $url = fn (array $filters = []): string => route('dashboard.emergency', [...$period, ...$filters]);
         $this->get($url())->assertInertia(fn (Page $p) => $p->component('Emergency', false)
-            ->where('emergency.count', 9)->has('emergency.days', 5)->has('emergency.recipients', 4)->has('emergency.sources', 9));
+            ->missing('registerUrl')->where('emergency.count', 9)->has('emergency.days', 5)->has('emergency.recipients', 4)->has('emergency.sources', 9));
         $this->get($url(['day' => '2026-10-22']))->assertInertia(fn (Page $p) => $p->where('emergency.count', 4)->has('emergency.days', 5));
-        $this->get($url(['recipient' => '10']))->assertInertia(fn (Page $p) => $p->where('emergency.count', 4));
+        $this->travelTo(CarbonImmutable::parse('2026-10-31 12:00 Europe/Moscow'));
+        $this->get(route('dashboard.emergency', ['period' => 'month', 'recipient' => '10']))
+            ->assertInertia(fn (Page $p) => $p->where('period', 'month')->where('from', '2026-10-01')->where('to', '2026-10-31')
+                ->where('recipient', '10')->where('emergency.count', 4));
         $this->get($url(['search' => '138']))->assertInertia(fn (Page $p) => $p->where('emergency.count', 1)->where('emergency.rows.0.preliminary', true));
         $this->get($url(['state' => 'Выполнено']))->assertInertia(fn (Page $p) => $p->where('emergency.count', 0)->has('emergency.rows', 0));
         $id = EmergencyTask::query()->where('number', '138')->value('id');
@@ -98,7 +101,7 @@ class EmergencyDashboardTest extends TestCase
         DB::table('dashboard_section_grants')->insert(['division_id' => $assignment->division_id, 'section' => 'emergency']);
         $this->get('/')->assertInertia(fn (Page $p) => $p->where('emergencyUrl', $url)
             ->where('emergencyDate', '2026-10-22')->where('emergency.count', 4));
-        $this->get($url)->assertInertia(fn (Page $p) => $p->where('registerUrl', null)->where('emergency.count', 4));
+        $this->get($url)->assertInertia(fn (Page $p) => $p->where('emergency.count', 4));
         $this->getJson($detail)->assertOk()->assertJsonPath('updateUrl', null);
         $token = $this->getJson(route('dashboard.changes'))->assertJsonPath('emergency', true)->json('token');
         DB::table('dashboard_section_grants')->where('section', 'emergency')->delete();

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
 import DashboardLayout from '../../Components/Dashboard/DashboardLayout.vue';
 import Panel from '../../Components/Dashboard/AttendancePanel.vue';
 import Chart from '../../Components/Dashboard/EquipmentChart.vue';
@@ -9,7 +9,7 @@ import EquipmentTable from '../../Components/Dashboard/EquipmentTable.vue';
 import { count, dateLabel, percent } from '../../Components/Dashboard/attendanceNumbers.js';
 import { monthly, monthName, periodLabel, summary, unitOrder } from '../../Components/Dashboard/equipmentNumbers.js';
 
-const props=defineProps({equipment:Object,equipmentUrl:String,overviewUrl:String,refreshToken:String});
+const props=defineProps({equipment:Object,equipmentUrl:String,refreshToken:String});
 const unit=ref(''), month=ref('all'), exclude=ref(true);
 const months=computed(()=>monthly(props.equipment.rows,props.equipment.year));
 const partial=computed(()=>months.value.at(-1)?.cutoff ? months.value.at(-1) : null);
@@ -61,8 +61,11 @@ watch(()=>[props.refreshToken,props.equipment.year],()=>dialog.value?.close());
 <DashboardLayout><div class="attendance equipment">
     <h1>Оборудование · ППР и внеплановые ремонты</h1>
     <p class="eq-sub">Подразделения ({{ new Set(equipment.rows.map(r=>r.unit)).size }}) · данные за {{ equipment.year }} год</p>
-    <Link :href="overviewUrl" class="eq-back">← Назад</Link>
-    <div class="v31-filters"><label v-if="equipment.years.length>1">Год<select :value="equipment.year" @change="router.get(equipmentUrl,{year:$event.target.value})"><option v-for="year in equipment.years" :key="year">{{ year }}</option></select></label>
+    <div class="v31-filters">
+        <label>Год<select :value="equipment.year" :disabled="!equipment.years.length" @change="router.get(equipmentUrl, { year: $event.target.value })">
+            <option v-if="!equipment.years.includes(equipment.year)" :value="equipment.year" disabled>{{ equipment.year }}</option>
+            <option v-for="year in equipment.years" :key="year" :value="year">{{ year }}</option>
+        </select></label>
         <label>Месяц<select v-model="month"><option value="all">Все доступные месяцы</option><option v-for="m in visibleMonths" :key="m.month" :value="m.month">{{ monthName(m.month) }}{{ m.cutoff?' · по '+dateLabel(m.cutoff).slice(0,5):'' }}</option></select></label>
         <label>Подразделение<select v-model="unit"><option value="">Все</option><option v-for="u in units" :key="u" :value="u">{{ unitLabels.get(u) }}</option></select></label>
     </div>

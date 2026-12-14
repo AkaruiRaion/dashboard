@@ -44,7 +44,6 @@ Route::middleware([Authenticate::class, 'cache.headers:private;no_store', Middle
     Route::get('/dashboard/finance/cash-flow', [DashboardController::class, 'cashFlow'])->name('dashboard.cash-flow');
     Route::get('/dashboard/safety', [DashboardController::class, 'safety'])->name('dashboard.safety');
     Route::get('/dashboard/ssz', [DashboardController::class, 'ssz'])->name('dashboard.ssz');
-    Route::get('/dashboard/ssz/workshop-18', [DashboardController::class, 'ssz'])->name('dashboard.ssz.workshop');
     Route::get('/dashboard/ssz/records/{id}', [DashboardController::class, 'sszRecord'])->name('dashboard.ssz.record');
     Route::get('/dashboard/quality', [DashboardController::class, 'quality'])->name('dashboard.quality');
     Route::get('/dashboard/emergency', [DashboardController::class, 'emergency'])->name('dashboard.emergency');

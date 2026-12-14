@@ -5,6 +5,7 @@ import { dateLabel } from './attendanceNumbers.js';
 
 const props = defineProps({ url: String, period: String, today: String, from: String, to: String, division: [Number, String], divisions: Array, selection: Object,
     dayLabel: { type: String, default: 'Сегодня' }, showDivision: { type: Boolean, default: true } });
+const emit = defineEmits(['visit']);
 const presets = computed(() => [['today', props.dayLabel], ['week', '7 дней'], ['month', 'Месяц'], ['quarter', 'Квартал'], ['year', 'Год']]);
 const expanded = ref(props.period === 'custom');
 const start = ref(props.from || props.today);
@@ -25,6 +26,7 @@ const latestEnd = computed(() => {
 function visit(period, division = props.division, from = props.from, to = props.to) {
     const query = { ...props.selection, period, division: division || undefined };
     if (period === 'custom') Object.assign(query, { from, to });
+    emit('visit');
     router.get(props.url, query, { preserveState: true, preserveScroll: true });
 }
 </script>

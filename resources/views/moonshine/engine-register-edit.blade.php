@@ -1,12 +1,11 @@
 <div class="space-y-4">
-    <div class="flex flex-wrap items-center gap-3">
-        <a class="btn" href="{{ $listUrl }}"><x-moonshine::icon icon="arrow-left" /> К реестру</a>
-        @if($edit)
+    @if($edit)
+        <div class="flex flex-wrap items-center gap-3">
             <x-moonshine::badge :color="$edit->active ? 'success' : 'secondary'">{{ $edit->active ? 'В эксплуатации' : 'Архив' }}</x-moonshine::badge>
             <span class="text-sm">Запись № {{ $edit->id }} · редакция {{ $edit->revision }}</span>
             <a class="btn" href="#engine-history">История изменений</a>
-        @endif
-    </div>
+        </div>
+    @endif
 
     @if(session('engine_status'))
         <x-moonshine::alert type="success" role="status">{{ session('engine_status') }}</x-moonshine::alert>

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Dashboard;
 
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use DOMElement;
 use DOMXPath;
 use Illuminate\Validation\ValidationException;
@@ -447,8 +449,8 @@ class OpimOriginalWorkbook extends XlsxWorksheet
                 }, $format);
             }
         }
-        if (in_array($key, OpimRegister::MONEY, true) && str_contains(strtolower($value), 'e') && abs((float) $value) < 1e12 && (float) $value === round((float) $value, 2)) {
-            return number_format((float) $value, 2, '.', '');
+        if (in_array($key, OpimRegister::MONEY, true) && strlen($value) <= 1000 && ! preg_match('/e[+-]?\d{4,}/i', $value)) {
+            return (string) BigDecimal::of($value)->toScale(2, RoundingMode::HalfUp);
         }
 
         return $value;

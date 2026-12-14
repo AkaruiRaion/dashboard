@@ -131,6 +131,24 @@ class OpimImportJournalTest extends TestCase
         $this->assertDatabaseCount('register_import_items', 3);
     }
 
+    public function test_numeric_excel_amounts_round_to_cents_before_comparison(): void
+    {
+        $path = $this->book(
+            ['D6' => 'ГТД', 'Q6' => 10.55, 'R6' => ['12.871000000000001'], 'U6' => ['5.275']],
+            ['B5' => 'ГТД', 'K5' => 10.25, 'L5' => ['12.505'], 'B83' => 'USD', 'K83' => 15.999, 'M83' => ['-5E-3']],
+        );
+        $runs = $this->upload($path, kinds: ['gazprom', 'operators']);
+        $this->assertSame([], array_merge(...array_values(array_column($runs, 'errors'))));
+        $gas = $this->sheet()['rows'][0];
+        [$rub, $usd] = $this->sheet(4055)['rows'];
+        $this->assertSame([1287, 'manual', 528], [$gas['vat'], $gas['vatMode'], $gas['advance']]);
+        $this->assertSame([1251, 1600, -1], [$rub['vat'], $usd['base'], $usd['advance']]);
+
+        $before = $this->sheet();
+        $this->upload($this->book(['D6' => 'ГТД', 'R6' => 12.87, 'U6' => 5.28]));
+        $this->assertSame($before, $this->sheet());
+    }
+
     public function test_weekly_updates_preserve_ids_and_ordinary_blanks_but_clear_removed_notes(): void
     {
         $path = $this->book(['D6' => 'Тест ГТД', 'K6' => 'отгружено', 'Q6' => 100, 'U6' => 10, 'AD6' => 'май 2027', 'AE6' => '15.05.2027']);
@@ -175,6 +193,7 @@ class OpimImportJournalTest extends TestCase
     }
 
     #[TestWith([['D6' => 'ГТД', 'Q6' => [null]], 'Q6'])]
+    #[TestWith([['D6' => 'ГТД', 'R6' => '12.505'], 'точностью'])]
     #[TestWith([['D6' => 'ГТД', 'U6' => ['#DIV/0!', 'e']], 'U6'])]
     #[TestWith([['U6' => 0], 'D6'])]
     #[TestWith([['D6' => 'ГТД', 'D7' => ' гтд '], '6 и 7'])]
