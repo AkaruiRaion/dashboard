@@ -96,7 +96,9 @@ class AdministrationAccessTest extends TestCase
             $menu->assertSee($page);
             $sources->assertSee($page);
             $download = $this->actingAs($admin, 'moonshine')->get($template)->assertDownload();
-            unlink($download->baseResponse->getFile()->getPathname());
+            if ($download->baseResponse->shouldDeleteFileAfterSend()) {
+                unlink($download->baseResponse->getFile()->getPathname());
+            }
             $this->get(url()->query($page, $context))->assertOk()->assertSee($template)->assertSee($store);
             $this->from($page)->post($store, $context + ['mode' => 'skip'])->assertSessionHasErrors('workbook');
 
