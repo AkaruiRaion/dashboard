@@ -38,7 +38,7 @@ class ReleaseInitializationTest extends TestCase
             $this->assertSame([null, null], app(OpimRegister::class)->sheets()->pluck('asOf')->all());
 
             foreach ([
-                'users', 'moonshine_users', 'sessions', 'jobs', 'failed_jobs', 'register_import_runs', 'import_source_states',
+                'users', 'moonshine_users', 'sessions', 'jobs', 'failed_jobs', 'register_import_runs', 'import_source_states', 'import_source_actions',
                 'data_entry_assignments', 'dashboard_section_grants', 'entry_safety_events', 'emergency_tasks', 'quality_act_records',
                 'attendance_history_facts', 'attendance_history_meetings', 'meeting_report_revisions', 'equipment_repair_archive',
                 'service_kpi_registers', 'engine_register', 'fan_schedule_months', 'fan_schedule_rows', 'ssz_rows',

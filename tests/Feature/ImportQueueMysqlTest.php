@@ -60,6 +60,7 @@ class ImportQueueMysqlTest extends TestCase
         if (isset($this->user)) {
             DB::rollBack(0);
             DB::table('jobs')->where('queue', 'integrations')->delete();
+            DB::table('import_source_actions')->where('actor_id', $this->user->id)->delete();
             DB::table('import_source_states')->where('source', 'equipment')->delete();
             DB::table('jobs')->where('queue', 'imports')->delete();
             DB::table('failed_jobs')->whereIn('uuid', DB::table('register_import_runs')->select('job_uuid'))->delete();
@@ -82,6 +83,89 @@ class ImportQueueMysqlTest extends TestCase
         }
         $this->removeOpimBooks();
         parent::tearDown();
+    }
+
+    public function test_a_live_worker_sees_a_changed_interval_and_a_concurrent_stop_invalidates_queued_checks(): void
+    {
+        config(['import_sources.enabled' => true, 'import_sources.sources.equipment.enabled' => true]);
+        $sources = app(ImportSources::class);
+        $this->assertTrue($sources->enqueue('equipment', checkOnly: true));
+        $worker = $this->process(<<<'PHP'
+            config(['import_sources.enabled' => true,
+                'import_sources.sources.equipment.enabled' => true,
+                'import_sources.sources.equipment.directory' => dirname($argv[1]),
+                'import_sources.sources.equipment.filename' => basename($argv[1]),
+                'import_sources.sources.equipment.ready' => 'rename',
+                'import_sources.sources.equipment.interval' => 60,
+                'import_sources.sources.equipment.stable' => true,
+            ]);
+            exit($kernel->call('queue:work', ['connection' => 'database', '--queue' => 'integrations',
+                '--max-jobs' => 3, '--sleep' => 1, '--no-interaction' => true]));
+            PHP, $this->path);
+        $worker->start();
+        try {
+            $this->waitForChecks($worker);
+            $this->assertSame('waiting_for_stability', $sources->status('equipment')['diagnostic']);
+            DB::table('import_source_states')->where('source', 'equipment')->update(['observed_at' => now()->subMinutes(2)]);
+            $sources->configure('equipment', true, 1, $this->user->id);
+            $this->assertTrue($sources->enqueue('equipment', checkOnly: true));
+            $this->waitForChecks($worker);
+            $this->assertSame('verified', $sources->status('equipment')['diagnostic']);
+
+            DB::transaction(function () use ($sources): void {
+                $this->assertTrue($sources->enqueue('equipment'));
+                $sources->configure('equipment', false, 1, $this->user->id);
+            });
+            $this->assertSame(0, $worker->wait(), $worker->getErrorOutput().$worker->getOutput());
+            $this->assertDatabaseEmpty('register_import_runs');
+            $this->assertDatabaseEmpty('jobs');
+            $this->assertSame('verified', $sources->status('equipment')['diagnostic']);
+        } finally {
+            $worker->stop();
+        }
+    }
+
+    private function waitForChecks(Process $worker): void
+    {
+        $deadline = microtime(true) + 10;
+        while ($worker->isRunning() && DB::table('jobs')->where('queue', 'integrations')->exists() && microtime(true) < $deadline) {
+            usleep(30000);
+        }
+        $this->assertDatabaseEmpty('jobs');
+        $this->assertTrue($worker->isRunning(), $worker->getErrorOutput());
+    }
+
+    public function test_enqueue_waiting_on_an_uncommitted_stop_observes_the_disabled_source(): void
+    {
+        config(['import_sources.enabled' => true, 'import_sources.sources.equipment.enabled' => true]);
+        $sources = app(ImportSources::class);
+        $sources->configure('equipment', true, 15, $this->user->id);
+        $scheduler = $this->process(<<<'PHP'
+            config(['import_sources.enabled' => true, 'import_sources.sources.equipment.enabled' => true]);
+            exit(app(App\Services\Dashboard\ImportSources::class)->enqueue('equipment', due: true) ? 1 : 0);
+            PHP);
+
+        DB::beginTransaction();
+        try {
+            $sources->configure('equipment', false, 15, $this->user->id);
+            $scheduler->start();
+            $deadline = microtime(true) + 10;
+            do {
+                $blocked = DB::scalar("SELECT COUNT(*) FROM information_schema.processlist
+                    WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND INFO LIKE '%import_source_states%'");
+                if ($blocked) {
+                    break;
+                }
+                usleep(20000);
+            } while ($scheduler->isRunning() && microtime(true) < $deadline);
+            DB::commit();
+            $this->assertSame(0, $scheduler->wait(), $scheduler->getErrorOutput().$scheduler->getOutput());
+            $this->assertSame(1, (int) $blocked);
+            $this->assertDatabaseEmpty('jobs');
+        } finally {
+            DB::rollBack(0);
+            $scheduler->stop();
+        }
     }
 
     public function test_smb_queue_hands_off_a_local_copy_to_an_independent_import_worker(): void

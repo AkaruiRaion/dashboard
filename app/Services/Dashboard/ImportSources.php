@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use RuntimeException;
 use stdClass;
 use Throwable;
@@ -23,37 +24,87 @@ class ImportSources
         private readonly RegisterImportJournal $journal,
     ) {}
 
-    public function enabled(string $source): bool
+    public function environmentRestriction(string $source): ?string
     {
-        return config('import_sources.enabled')
-            && config("import_sources.sources.$source.enabled")
-            && (! app()->isProduction() || config('import_sources.allow_production'));
+        return match (true) {
+            ! isset(config('import_sources.sources')[$source]) => 'Неизвестный источник',
+            ! config('import_sources.enabled') => 'SMB отключён в окружении',
+            app()->isProduction() && ! config('import_sources.allow_production') => 'Нет допуска в Production',
+            ! config("import_sources.sources.$source.enabled") => 'Источник запрещён в окружении',
+            default => null,
+        };
     }
 
-    public function enqueue(string $source, bool $due = false, bool $retry = false): bool
+    public function enabled(string $source): bool
     {
-        if (! $this->enabled($source)) {
-            return false;
+        return $this->environmentRestriction($source) === null && ($this->state($source)->first()->enabled ?? true);
+    }
+
+    public function configure(string $source, bool $enabled, int $interval, int $actorId): void
+    {
+        if ($this->environmentRestriction($source) !== null || $interval < 1 || $interval > 1440) {
+            throw new InvalidArgumentException('Недопустимые настройки источника.');
         }
 
-        return DB::transaction(function () use ($source, $due, $retry): bool {
+        DB::transaction(function () use ($source, $enabled, $interval, $actorId): void {
             DB::table('import_source_states')->insertOrIgnore(['source' => $source]);
             $state = $this->state($source);
             $previous = $state->lockForUpdate()->firstOrFail();
-            $interval = max(1, config("import_sources.sources.$source.interval"));
-            if (($due && $previous->last_queued_at > now()->subMinutes($interval)->toDateTimeString())
+            $old = [
+                'enabled' => (bool) ($previous->enabled ?? true),
+                'interval_minutes' => $previous->interval_minutes ?? config("import_sources.sources.$source.interval"),
+            ];
+            $new = ['enabled' => $enabled, 'interval_minutes' => $interval];
+            $state->update($new + ($enabled ? [] : [
+                'check_job_uuid' => null, 'observation' => null,
+                'diagnostic' => $previous->diagnostic === 'checking' ? 'cancelled' : $previous->diagnostic,
+            ]));
+            $this->audit($source, $actorId, 'settings', previous: $old, new: $new);
+        }, 3);
+    }
+
+    /**
+     * @param  array{enabled: bool, interval_minutes: int}|null  $previous
+     * @param  array{enabled: bool, interval_minutes: int}|null  $new
+     */
+    private function audit(string $source, int $actorId, string $action, ?string $uuid = null, ?array $previous = null, ?array $new = null): void
+    {
+        DB::table('import_source_actions')->insert([
+            'source' => $source, 'actor_id' => $actorId, 'action' => $action, 'job_uuid' => $uuid,
+            'previous_settings' => $previous ? json_encode($previous, JSON_THROW_ON_ERROR) : null,
+            'new_settings' => $new ? json_encode($new, JSON_THROW_ON_ERROR) : null,
+            'created_at' => now(),
+        ]);
+    }
+
+    public function enqueue(string $source, bool $due = false, bool $retry = false, bool $checkOnly = false, ?int $actorId = null): bool
+    {
+        if ($this->environmentRestriction($source) !== null) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($source, $due, $retry, $checkOnly, $actorId): bool {
+            DB::table('import_source_states')->insertOrIgnore(['source' => $source]);
+            $state = $this->state($source);
+            $previous = $state->lockForUpdate()->firstOrFail();
+            $interval = max(1, $previous->interval_minutes ?? config("import_sources.sources.$source.interval"));
+            if (! ($previous->enabled ?? true)
+                || ($due && $previous->last_queued_at > now()->subMinutes($interval)->toDateTimeString())
                 || ($previous->check_job_uuid !== null && $this->queue->hasJob('integrations', $previous->check_job_uuid))) {
                 return false;
             }
 
-            $uuid = $this->queue->push('integrations', (new CheckImportSource($source, $retry))->beforeCommit());
-            $state->update(['check_job_uuid' => $uuid, 'last_queued_at' => now()]);
+            $uuid = $this->queue->push('integrations', (new CheckImportSource($source, $retry, $checkOnly))->beforeCommit());
+            $state->update(['check_job_uuid' => $uuid, 'last_queued_at' => $checkOnly ? $previous->last_queued_at : now()]);
+            if ($actorId !== null) {
+                $this->audit($source, $actorId, $checkOnly ? 'check' : ($retry ? 'retry' : 'import'), $uuid);
+            }
 
             return true;
         }, 3);
     }
 
-    public function check(string $source, string $uuid, bool $retry): bool
+    public function check(string $source, string $uuid, bool $retry, bool $checkOnly = false): bool
     {
         $state = $this->state($source)->where('check_job_uuid', $uuid);
         if (! $this->enabled($source) || ! $state->exists()) {
@@ -74,15 +125,18 @@ class ImportSources
                 return false;
             }
 
+            $status = $this->status($source, persist: ! $checkOnly);
+            if (! $status['enabled'] || $status['check_job_uuid'] !== $uuid) {
+                return true;
+            }
             $state->update(['last_checked_at' => now(), 'diagnostic' => 'checking']);
-            $status = $this->status($source);
-            if ($status['result'] === 'pending') {
+            if (! $checkOnly && $status['result'] === 'pending') {
                 $state->update(['diagnostic' => 'import_pending']);
 
                 return true;
             }
 
-            $diagnostic = $this->poll($source, $state, $retry);
+            $diagnostic = $this->poll($source, $state, $retry, $checkOnly, $status['interval']);
             $state->update(['diagnostic' => $diagnostic]);
         } catch (Throwable $error) {
             $state->update(['diagnostic' => 'technical_error']);
@@ -101,11 +155,11 @@ class ImportSources
             ->update(['diagnostic' => 'technical_error']);
     }
 
-    public function status(string $source): array
+    public function status(string $source, bool $persist = true): array
     {
-        return DB::transaction(function () use ($source): array {
+        return DB::transaction(function () use ($source, $persist): array {
             $query = $this->state($source);
-            $state = $query->lockForUpdate()->first();
+            $state = $persist ? $query->lockForUpdate()->first() : $query->first();
             $ids = json_decode($state->run_ids ?? '[]', true, flags: JSON_THROW_ON_ERROR);
             $runs = DB::table('register_import_runs')->whereIn('id', $ids)->get(['id', 'status', 'finished_at']);
             $result = match (true) {
@@ -118,11 +172,16 @@ class ImportSources
             $synchronized = $state->last_synchronized_at ?? null;
             if ($result === 'succeeded' && $runs->max('finished_at') > $synchronized) {
                 $synchronized = $runs->max('finished_at');
-                $query->update(['last_synchronized_at' => $synchronized]);
+                if ($persist) {
+                    $query->update(['last_synchronized_at' => $synchronized]);
+                }
             }
 
             return [
-                'enabled' => $this->enabled($source),
+                'enabled' => $this->environmentRestriction($source) === null && ($state->enabled ?? true),
+                'interval' => $state->interval_minutes ?? config("import_sources.sources.$source.interval"),
+                'check_job_uuid' => $state->check_job_uuid ?? null,
+                'processing' => $runs->contains('status', 'running'),
                 'last_queued_at' => $state->last_queued_at ?? null,
                 'last_checked_at' => $state->last_checked_at ?? null,
                 'last_received_at' => $state->last_received_at ?? null,
@@ -135,7 +194,7 @@ class ImportSources
         }, 3);
     }
 
-    private function poll(string $source, Builder $state, bool $retry): string
+    private function poll(string $source, Builder $state, bool $retry, bool $checkOnly, int $interval): string
     {
         $config = config("import_sources.sources.$source");
         $filename = $config['filename'];
@@ -147,7 +206,7 @@ class ImportSources
             || str_starts_with($filename, '~$') || strtolower(pathinfo($filename, PATHINFO_EXTENSION)) !== 'xlsx'
             || $config['format'] !== ($source === 'opim' ? 'original' : 'xlsx') || $config['mode'] !== 'skip'
             || ($year !== null && filter_var($year, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1900, 'max_range' => 9998]]) === false)
-            || $limit < 1 || $limit > ImportFiles::maxBytes($source) || $config['interval'] < 1
+            || $limit < 1 || $limit > ImportFiles::maxBytes($source) || $interval < 1
             || ! in_array($config['ready'], ['rename', 'marker'], true)) {
             return 'invalid_configuration';
         }
@@ -180,7 +239,7 @@ class ImportSources
 
                 return 'waiting_for_stability';
             }
-            if (Carbon::parse($previous->observed_at)->addMinutes($config['interval'])->isFuture()) {
+            if (Carbon::parse($previous->observed_at)->addMinutes($interval)->isFuture()) {
                 return 'waiting_for_stability';
             }
         }
@@ -224,6 +283,9 @@ class ImportSources
             }
 
             $state->update(['last_received_at' => now(), 'last_sha256' => $sha]);
+            if ($checkOnly) {
+                return 'verified';
+            }
 
             return $this->register($source, $state, $config, $year, $sha, $copy, $local, $retry);
         } finally {
@@ -312,7 +374,8 @@ class ImportSources
     private function register(string $source, Builder $state, array $config, ?int $year, string $sha, string $copy, string $local, bool $retry): string
     {
         return DB::transaction(function () use ($source, $state, $config, $year, $sha, $copy, $local, $retry): string {
-            if (! $state->lockForUpdate()->first()) {
+            $current = $state->lockForUpdate()->first();
+            if (! $current || ! ($current->enabled ?? true) || $this->environmentRestriction($source) !== null) {
                 return 'superseded';
             }
 

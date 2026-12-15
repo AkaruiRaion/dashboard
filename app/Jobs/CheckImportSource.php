@@ -19,11 +19,15 @@ class CheckImportSource implements ShouldQueue
 
     public array $backoff = [30, 60];
 
-    public function __construct(public readonly string $source, public readonly bool $retry = false) {}
+    public function __construct(
+        public readonly string $source,
+        public readonly bool $retry = false,
+        public readonly bool $checkOnly = false,
+    ) {}
 
     public function handle(ImportSources $sources): void
     {
-        if (! $sources->check($this->source, $this->job->uuid(), $this->retry)) {
+        if (! $sources->check($this->source, $this->job->uuid(), $this->retry, $this->checkOnly ?? false)) {
             $this->release(60);
         }
     }

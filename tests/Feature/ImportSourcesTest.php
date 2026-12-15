@@ -163,6 +163,28 @@ class ImportSourcesTest extends TestCase
         $this->assertSame([], Storage::disk('local')->files('imports'));
     }
 
+    public function test_disabling_during_copy_prevents_registration_even_after_immediate_reenable(): void
+    {
+        $this->configure('equipment', ['enabled' => true]);
+        $this->book('equipment', 1);
+        $user = MoonshineUser::factory()->create();
+        $this->partialMock(ImportFiles::class)->shouldReceive('stage')->once()->andReturnUsing(
+            static function (string $copy, $stream, int $limit) use ($user): int {
+                $size = (new ImportFiles)->stage($copy, $stream, $limit);
+                $sources = app(ImportSources::class);
+                $sources->configure('equipment', false, 10, $user->id);
+                $sources->configure('equipment', true, 10, $user->id);
+
+                return $size;
+            }
+        );
+
+        $this->poll('equipment');
+        $this->assertDatabaseEmpty('register_import_runs');
+        $this->assertDatabaseEmpty('jobs');
+        $this->assertSame([], Storage::disk('local')->files('imports'));
+    }
+
     public function test_damaged_and_oversized_workbooks_are_rejected_before_registration(): void
     {
         $this->configure('ssz', ['enabled' => true, 'max_bytes' => 32]);
