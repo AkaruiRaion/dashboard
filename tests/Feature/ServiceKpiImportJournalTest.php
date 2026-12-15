@@ -12,6 +12,8 @@ use App\Services\Dashboard\ServiceKpiWorkbook;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
@@ -117,6 +119,73 @@ class ServiceKpiImportJournalTest extends TestCase
             ->assertSee('Снимок KPI 01.2028 · редакция №3')->assertSee('Dit_Fill')->assertDontSee('Новый срок');
     }
 
+    public function test_queued_uploads_preserve_the_catalog_revisions_and_saved_result(): void
+    {
+        $this->withoutVite();
+        $disk = Storage::fake('local');
+        config(['queue.kpi_async' => true, 'queue.equipment_async' => false]);
+        $operator = MoonshineUser::factory()->create();
+        $this->actingAs($operator, 'moonshine');
+        $this->get(app(ServiceKpiImportPage::class)->getUrl())->assertSee('Загрузить в очередь');
+
+        $rows = [self::HEADER, ['ДИТ (252)'], ['Dit_Queue', 'Срок', 60, 75], ['Dit_Fill', 'Факт'], ['Dit_Keep', 'Остаток', 42]];
+        $response = $this->upload($rows, 'base.xlsx');
+        $first = DB::table('register_import_runs')->sole();
+        $url = $this->journalUrl(['run' => $first->id]);
+        $response->assertRedirect($url)->assertSessionHasNoErrors();
+        $this->get($url)->assertSee('В очереди')->assertSee('Обновить статус')->assertSee('data-import-status', false);
+        $status = route('moonshine.register-import.status', $first->id);
+        $this->getJson($status)->assertExactJson(['status' => 'queued', 'stage' => 'validated', 'attempts' => 0]);
+        $this->assertDatabaseHas('register_import_runs', [
+            'id' => $first->id, 'dataset' => 'kpi', 'source' => 'kpi', 'report_year' => self::YEAR, 'mode' => 'skip',
+            'trigger' => 'manual', 'operator_id' => $operator->id, 'operator_name' => $operator->name,
+        ]);
+        $this->assertDatabaseCount('service_kpi_month_versions', 0);
+        $disk->assertExists($first->input_path);
+        $this->deliver();
+        $disk->assertMissing($first->input_path);
+        $this->getJson($status)->assertExactJson(['status' => 'succeeded', 'stage' => 'completed', 'attempts' => 1]);
+        $initial = DB::table('service_kpi_month_versions')->where('run_id', $first->id)->orderBy('month')->get();
+        $this->assertSame([1, 3], $initial->pluck('month')->all());
+        $this->assertSame($initial[0]->revision, $initial[1]->revision);
+        $indicator = DB::table('service_kpi_indicators')->where('code', 'Dit_Queue')->sole();
+
+        $this->upload([self::HEADER, ['ДИТ (252)'], ['dit_queue', 'Срок', 70], ['Dit_Fill', 'Факт', 0]], 'fill.xlsx', json: true)->assertOk();
+        $this->deliver();
+        $this->assertDatabaseHas('register_import_items', ['item_key' => 'Dit_Queue', 'reason' => 'different']);
+        $this->assertDatabaseHas('register_import_items', ['item_key' => 'Dit_Fill', 'reason' => 'missing_value']);
+
+        $rows = [self::HEADER, ['ДИТ (252)'], ['dit_queue', 'Новый срок', 0, 0], ['Dit_New', 'Новый факт', 1], ['Dit_Fill', 'Факт']];
+        $this->upload($rows, 'replace.xlsx', 'replace');
+        $replacement = DB::table('register_import_runs')->where('filename', 'replace.xlsx')->sole();
+        $this->deliver();
+        $versions = DB::table('service_kpi_month_versions')->where('run_id', $replacement->id)->orderBy('month')->get();
+        $this->assertSame([1, 3], $versions->pluck('month')->all());
+        $this->assertSame($versions[0]->revision, $versions[1]->revision);
+        $this->assertDatabaseHas('service_kpi_indicators', ['id' => $indicator->id, 'code' => 'Dit_Queue', 'name' => 'Новый срок', 'group_id' => $indicator->group_id]);
+        $snapshot = array_column(json_decode($versions[0]->snapshot, true, flags: JSON_THROW_ON_ERROR)['services'][0]['rows'], null, 'indicator_code');
+        $this->assertSame([0.0], $snapshot['Dit_Queue']['values']);
+        $this->assertSame([0.0], $snapshot['Dit_Fill']['values']);
+        $this->assertSame([42.0], $snapshot['Dit_Keep']['values']);
+        $this->assertSame([1.0], $snapshot['Dit_New']['values']);
+        $revisionUrl = $this->journalUrl(['run' => $first->id, 'revision_month' => 1]);
+        $this->get($revisionUrl)->assertOk()->assertSee('60 %')->assertDontSee('Новый срок');
+
+        [$rows[2], $rows[3]] = [$rows[3], $rows[2]];
+        $this->upload($rows, 'reordered.xlsx', 'replace');
+        $this->deliver();
+        $this->assertDatabaseHas('register_import_runs', ['filename' => 'reordered.xlsx', 'status' => 'succeeded', 'revision' => null]);
+        $details = DB::table('register_import_items')->count();
+        $replay = app(RegisterImportJournal::class)->process($replacement->id, $replacement->job_uuid);
+        $this->assertSame([
+            'added' => [], 'updated' => ['Январь', 'Март'], 'skipped' => [], 'empty' => ['Февраль'],
+            'revisions' => [1 => $versions[0]->revision, 3 => $versions[1]->revision],
+        ], $replay['counts']);
+        $this->assertDatabaseCount('service_kpi_month_versions', 5);
+        $this->assertDatabaseCount('register_import_items', $details);
+        $this->assertDatabaseHas('register_import_runs', ['id' => $replacement->id, 'attempts' => 1, 'row_count' => 4]);
+    }
+
     public function test_validation_failures_are_registered_and_identify_the_rejected_cell(): void
     {
         $this->withoutVite();
@@ -153,16 +222,24 @@ class ServiceKpiImportJournalTest extends TestCase
 
     #[TestWith(['Dit_Duplicate'])]
     #[TestWith(['dit_duplicate'])]
-    public function test_duplicate_code_reports_both_workbook_cells(string $duplicate): void
+    #[TestWith(['dit_duplicate', true])]
+    public function test_duplicate_code_reports_both_workbook_cells(string $duplicate, bool $queued = false): void
     {
         $this->withoutVite();
+        config(['queue.kpi_async' => $queued]);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
 
         $response = $this->upload([self::HEADER, ['ДИТ (252)'], ['Dit_Duplicate', 'Срок', 60], [$duplicate, 'Факт', 75]], 'duplicate.xlsx', 'replace');
 
         $run = DB::table('register_import_runs')->sole();
-        $response->assertRedirect($this->journalUrl(['run' => $run->id]))->assertSessionHasErrors('workbook');
-        $this->assertSame('failed', $run->status);
+        $response->assertRedirect($this->journalUrl(['run' => $run->id]));
+        if ($queued) {
+            $response->assertSessionHasNoErrors();
+            $this->deliver();
+        } else {
+            $response->assertSessionHasErrors('workbook');
+        }
+        $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'status' => 'failed', 'attempts' => 1]);
         $this->assertDatabaseHas('register_import_items', [
             'run_id' => $run->id, 'sheet' => 'Лист1', 'row_number' => 4, 'cell' => 'A4',
             'item_key' => $duplicate, 'result' => 'rejected', 'reason' => 'validation',
@@ -241,6 +318,42 @@ class ServiceKpiImportJournalTest extends TestCase
         $this->assertGreaterThan(1000, DB::table('register_import_items')->where('run_id', $result['id'])->count());
     }
 
+    #[TestWith([['ДИТ (252)'], ['Dit_System_01', 'Другое название', 75], 'Название в справочнике KPI'])]
+    #[TestWith([['ФЭО (259)'], ['Dit_System_01', 'Срок', 75], 'закреплён за другой группой'])]
+    #[TestWith([['ДИТ (252)'], ['Dit_System_New', 'Новый факт', 75], 'Код отсутствует в утверждённом справочнике KPI'])]
+    #[TestWith([['ДИТ (252)'], ['Dit_System_01', 'Срок', 75], 'Родительская связь', true])]
+    #[TestWith([['ДИТ (252)'], ['Dit_System_01', 'Другое название', 75], 'Название в опубликованном месяце', false, true])]
+    public function test_system_delivery_records_classification_conflicts(array $group, array $row, string $message, bool $parentAdded = false, bool $renamed = false): void
+    {
+        $this->withoutVite();
+        $disk = Storage::fake('local');
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->upload([self::HEADER, ['ДИТ (252)'], ['Dit_System_01', 'Срок', 60]], 'base.xlsx');
+        if ($parentAdded) {
+            $this->upload([self::HEADER, ['ДИТ (252)'], ['Dit_System', 'Родитель']], 'parent.xlsx');
+        }
+        if ($renamed) {
+            $this->upload([self::HEADER, ['ДИТ (252)'], ['Dit_System_01', 'Другое название', null, 60]], 'rename.xlsx');
+        }
+        $count = DB::table('service_kpi_month_versions')->count();
+        $catalog = DB::table('service_kpi_indicators')->orderBy('id')->get()->toJson();
+        $register = DB::table('service_kpi_registers')->where('year', self::YEAR)->value('revision');
+        config(['queue.kpi_async' => true]);
+        $path = $disk->path('system.xlsx');
+        app(ServiceKpiWorkbook::class)->write($path, [self::HEADER, $group, $row]);
+        $run = app(RegisterImportJournal::class)->kpi($path, 'system.xlsx', self::YEAR, trigger: 'automatic', operatorName: 'Импорт KPI');
+        $this->deliver();
+
+        $this->assertDatabaseHas('register_import_runs', ['id' => $run['id'], 'trigger' => 'automatic', 'status' => 'failed', 'attempts' => 1, 'revision' => null]);
+        $this->assertDatabaseHas('register_import_items', ['run_id' => $run['id'], 'item_key' => $row[0], 'cell' => 'A3', 'result' => 'rejected']);
+        $this->get($this->journalUrl(['run' => $run['id']]))->assertOk()->assertSee($message);
+        $this->assertSame($catalog, DB::table('service_kpi_indicators')->orderBy('id')->get()->toJson());
+        $this->assertDatabaseCount('service_kpi_month_versions', $count);
+        $this->assertDatabaseHas('service_kpi_registers', ['year' => self::YEAR, 'revision' => $register]);
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseCount('failed_jobs', 0);
+    }
+
     public function test_upload_and_journal_revision_require_the_administrator_role(): void
     {
         $this->withoutVite();
@@ -257,6 +370,13 @@ class ServiceKpiImportJournalTest extends TestCase
         $this->get($this->journalUrl(['run' => $run->id]))->assertForbidden();
         $this->get($this->journalUrl(['run' => $run->id, 'revision_month' => 1]))->assertForbidden();
         $this->assertDatabaseCount('register_import_runs', 1);
+    }
+
+    private function deliver(): void
+    {
+        $job = Queue::connection('database')->pop('imports');
+        $this->assertNotNull($job);
+        $job->fire();
     }
 
     private function journalUrl(array $query = []): string

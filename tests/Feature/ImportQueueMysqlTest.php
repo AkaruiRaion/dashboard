@@ -7,8 +7,10 @@ namespace Tests\Feature;
 use App\Models\MoonshineUser;
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterWorkbook;
+use App\Services\Dashboard\ServiceKpiWorkbook;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\Process\Process;
@@ -37,6 +39,7 @@ class ImportQueueMysqlTest extends TestCase
         $this->assertDatabaseCount('failed_jobs', 0);
         $this->assertDatabaseCount('register_import_runs', 0);
         $this->assertDatabaseMissing('equipment_repair_archive', ['year' => 2097]);
+        $this->assertDatabaseMissing('service_kpi_registers', ['year' => 2097]);
         $this->user = MoonshineUser::factory()->create();
         $this->path = storage_path('framework/cache/queue.xlsx');
         $this->book(12);
@@ -50,6 +53,9 @@ class ImportQueueMysqlTest extends TestCase
             DB::table('failed_jobs')->whereIn('uuid', DB::table('register_import_runs')->select('job_uuid'))->delete();
             DB::table('equipment_repair_versions')->whereIn('source_key', DB::table('equipment_repair_archive')->where('year', 2097)->select('source_key'))->delete();
             DB::table('equipment_repair_archive')->where('year', 2097)->delete();
+            DB::table('service_kpi_month_versions')->where('year', 2097)->delete();
+            DB::table('service_kpi_registers')->where('year', 2097)->delete();
+            DB::table('service_kpi_indicators')->where('code', 'Dit_Queue_Mysql')->delete();
             DB::table('register_import_items')->whereIn('run_id', DB::table('register_import_runs')->where('report_year', 2097)->select('id'))->delete();
             DB::table('register_import_runs')->where('report_year', 2097)->delete();
             $this->user->delete();
@@ -99,20 +105,26 @@ class ImportQueueMysqlTest extends TestCase
         Storage::disk('local')->assertDirectoryEmpty('imports');
     }
 
-    public function test_parallel_identical_books_and_worker_exit_before_ack_publish_once(): void
+    #[TestWith(['equipment'])]
+    #[TestWith(['kpi'])]
+    public function test_parallel_identical_books_and_worker_exit_before_ack_publish_once(string $dataset): void
     {
-        $revision = DB::table('register_input_revisions')->where('dataset', 'equipment');
+        if ($dataset === 'kpi') {
+            config(['queue.kpi_async' => true]);
+            $this->kpiBook(70);
+        }
+        $revision = DB::table('register_input_revisions')->where('dataset', $dataset);
         $before = $revision->value('revision');
         $submit = <<<'PHP'
-            $automatic = $argv[1] === 'automatic';
-            $result = app(App\Services\Dashboard\RegisterImportJournal::class)->equipment(
-                $argv[2], 'queue.xlsx', 2097, trigger: $argv[1], operatorId: $automatic ? null : (int) $argv[3],
+            [$script, $dataset, $trigger, $path, $operator] = $argv;
+            $result = app(App\Services\Dashboard\RegisterImportJournal::class)->{$dataset}(
+                $path, 'queue.xlsx', 2097, trigger: $trigger, operatorId: $trigger === 'automatic' ? null : (int) $operator,
             );
             exit($result['errors'] ? 11 : 0);
             PHP;
         $uploads = [];
         foreach (['manual', 'automatic'] as $trigger) {
-            $process = $this->process($submit, $trigger, $this->path, (string) $this->user->id);
+            $process = $this->process($submit, $dataset, $trigger, $this->path, (string) $this->user->id);
             $process->start();
             $uploads[] = $process;
         }
@@ -153,10 +165,60 @@ class ImportQueueMysqlTest extends TestCase
         DB::table('jobs')->update(['reserved_at' => time() - 800]);
         $this->worker()->mustRun();
         $this->assertDatabaseCount('jobs', 0);
+        if ($dataset === 'kpi') {
+            $published = DB::table('service_kpi_month_versions')->where('year', 2097)->orderBy('month')->get();
+            $this->assertSame([1, 3], $published->pluck('month')->all());
+            $this->assertSame(1, $published->pluck('revision')->unique()->count());
+            $this->assertSame(1, $published->pluck('run_id')->unique()->count());
+            $this->assertDatabaseHas('service_kpi_registers', ['year' => 2097, 'revision' => $published[0]->revision]);
+            $this->assertSame(['added', 'added', 'skipped', 'skipped'], DB::table('register_import_items')->orderBy('result')->pluck('result')->all());
+            $this->assertSame([1, 1], DB::table('register_import_runs')->orderBy('id')->pluck('attempts')->all());
+
+            return;
+        }
         $this->assertSame($before + 1, $revision->value('revision'));
         $this->assertSame(1, DB::table('equipment_repair_archive')->where('year', 2097)->count());
         $this->assertSame(['added', 'skipped'], DB::table('register_import_items')->orderBy('result')->pluck('result')->all());
         $this->assertDatabaseCount('equipment_repair_versions', 0);
+    }
+
+    public function test_kpi_finalization_failure_rolls_back_and_a_lost_job_can_resume_publication(): void
+    {
+        config(['queue.kpi_async' => true]);
+        $this->kpiBook(70);
+        $original = $this->submit('kpi');
+        $this->worker()->mustRun();
+        $original = DB::table('register_import_runs')->find($original->id);
+        $this->assertSame('succeeded', $original->status);
+        $this->kpiBook(0, addIndicator: true);
+        $replacement = $this->submit('kpi');
+
+        $this->worker('fail')->mustRun();
+        $this->assertDatabaseHas('register_import_runs', ['id' => $replacement->id, 'status' => 'retrying', 'attempts' => 1]);
+        $this->assertDatabaseHas('service_kpi_registers', ['year' => 2097, 'revision' => $original->revision]);
+        $this->assertDatabaseCount('service_kpi_month_versions', 2);
+        $this->assertDatabaseMissing('service_kpi_indicators', ['code' => 'Dit_Queue_Mysql']);
+        $this->assertDatabaseMissing('register_import_items', ['run_id' => $replacement->id]);
+        Storage::disk('local')->assertExists($replacement->input_path);
+        $this->makeAvailable(30);
+
+        DB::table('jobs')->delete();
+        DB::table('register_import_runs')->where('id', $replacement->id)->update(['activity_at' => now()->subHour()]);
+        config(['queue.kpi_async' => false]);
+        $this->artisan('dashboard:maintain-imports')->assertSuccessful();
+        $this->assertDatabaseCount('jobs', 1);
+        $this->assertNotSame($replacement->job_uuid, DB::table('register_import_runs')->where('id', $replacement->id)->value('job_uuid'));
+        $this->worker()->mustRun();
+
+        $this->assertDatabaseHas('register_import_runs', ['id' => $replacement->id, 'operation_id' => $replacement->operation_id, 'status' => 'succeeded', 'attempts' => 2]);
+        $this->assertDatabaseHas('service_kpi_indicators', ['code' => 'Dit_Queue_Mysql']);
+        $this->assertDatabaseCount('service_kpi_month_versions', 4);
+        $published = DB::table('service_kpi_month_versions')->where('run_id', $replacement->id)->orderBy('month')->get();
+        $this->assertSame([1, 3], $published->pluck('month')->all());
+        $this->assertSame(1, $published->pluck('revision')->unique()->count());
+        $this->assertNotSame($original->revision, $published[0]->revision);
+        $this->assertSame([0.0], json_decode($published[0]->snapshot, true, flags: JSON_THROW_ON_ERROR)['services'][0]['rows'][0]['values']);
+        Storage::disk('local')->assertMissing($replacement->input_path);
     }
 
     public function test_failed_publication_rolls_back_history_and_retries_until_success_or_exhaustion(): void
@@ -234,9 +296,23 @@ class ImportQueueMysqlTest extends TestCase
         ]);
     }
 
-    private function submit(): stdClass
+    private function kpiBook(int $value, bool $addIndicator = false): void
     {
-        $result = app(RegisterImportJournal::class)->equipment($this->path, 'queue.xlsx', 2097, 'replace', operatorId: $this->user->id);
+        $indicator = DB::table('service_kpi_indicators')->where('code_key', 'dit_01')->sole();
+        $group = DB::table('service_kpi_groups')->where('id', $indicator->group_id)->sole();
+        $rows = [
+            [ServiceKpiWorkbook::CODE_HEADER, 'Наименование', 'Январь', 'Март'], [$group->name],
+            [$indicator->code, $indicator->name, $value, $value],
+        ];
+        if ($addIndicator) {
+            $rows[] = ['Dit_Queue_Mysql', 'Новый факт', 1];
+        }
+        app(ServiceKpiWorkbook::class)->write($this->path, $rows);
+    }
+
+    private function submit(string $dataset = 'equipment'): stdClass
+    {
+        $result = app(RegisterImportJournal::class)->{$dataset}($this->path, 'queue.xlsx', 2097, 'replace', operatorId: $this->user->id);
 
         return DB::table('register_import_runs')->find($result['id']);
     }
@@ -253,7 +329,9 @@ class ImportQueueMysqlTest extends TestCase
             }
             PHP;
 
-        return new Process([PHP_BINARY, '-r', $bootstrap."\n".$code, ...$arguments], base_path(), ['APP_ENV' => 'testing'], timeout: 30);
+        return new Process([PHP_BINARY, '-r', $bootstrap."\n".$code, ...$arguments], base_path(), [
+            'APP_ENV' => 'testing', 'KPI_IMPORT_ASYNC' => config('queue.kpi_async') ? 'true' : 'false',
+        ], timeout: 30);
     }
 
     private function worker(string $fault = ''): Process
