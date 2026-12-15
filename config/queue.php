@@ -18,6 +18,7 @@ return [
     'equipment_async' => filter_var(env('EQUIPMENT_IMPORT_ASYNC', false), FILTER_VALIDATE_BOOL),
     'kpi_async' => filter_var(env('KPI_IMPORT_ASYNC', false), FILTER_VALIDATE_BOOL),
     'opim_async' => filter_var(env('OPIM_IMPORT_ASYNC', false), FILTER_VALIDATE_BOOL),
+    'ssz_async' => filter_var(env('SSZ_IMPORT_ASYNC', false), FILTER_VALIDATE_BOOL),
 
     /*
     |--------------------------------------------------------------------------

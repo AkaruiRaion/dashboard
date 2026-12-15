@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\MoonShine\Pages\SszImportPage;
+use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\SszRegister;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -22,7 +22,7 @@ class SszImportController extends Controller
         return response()->download(storage_path('app/excel-templates/ssz-project.xlsx'), 'ССЗ.xlsx', ['Cache-Control' => 'private, no-store']);
     }
 
-    public function store(Request $request, SszRegister $register): RedirectResponse|JsonResponse
+    public function store(Request $request, RegisterImportJournal $journal): RedirectResponse|JsonResponse
     {
         $user = $request->user();
         abort_unless($user->isSuperUser(), 403);
@@ -34,9 +34,9 @@ class SszImportController extends Controller
             'workbook.max' => 'Размер книги превышает 8 МиБ.',
         ]);
         $file = $data['workbook'];
-        $run = $register->import($file->getRealPath(), Str::limit($file->getClientOriginalName(), 255, ''), $user);
+        $result = $journal->ssz($file->getRealPath(), $file->getClientOriginalName(), 'manual', $user->id, $user->name);
 
-        $url = url()->query(app(SszImportPage::class)->getUrl(), ['run' => $run]);
+        $url = url()->query(app(SszImportPage::class)->getUrl(), ['run' => $result['ssz_run']]);
 
         return $request->expectsJson() ? response()->json(['redirect' => $url]) : redirect($url);
     }

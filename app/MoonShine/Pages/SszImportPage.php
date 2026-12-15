@@ -53,11 +53,15 @@ class SszImportPage extends Page
 
         $run = isset($filters['run']) ? DB::table('ssz_import_runs')->where('id', $filters['run'])->firstOrFail() : null;
         $sheets = $run ? DB::table('ssz_import_sheets')->where('run_id', $run->id)->orderBy('id')->get() : collect();
+        $attempt = ($run->register_import_run_id ?? null) ? DB::table('register_import_runs')->find($run->register_import_run_id) : null;
+        $workbookErrors = $attempt ? DB::table('register_import_items')->where('run_id', $attempt->id)->pluck('message') : collect();
+        $journalUrl = app(RegisterImportJournalPage::class)->getUrl();
         $runs = DB::table('ssz_import_runs')->orderByDesc('id')->simplePaginate(15)->withQueryString();
         $date = $filters['date'] ?? ($run ? $sheets->where('status', 'published')->max('report_date') : $register->rows()->max('report_date'));
         $rows = $date ? $register->rows()->where('report_date', $date)->orderBy('row_number')->get() : collect();
 
-        return [Box::make('Загрузка книги и журнал', [FlexibleRender::make(view('moonshine.ssz-import', compact('run', 'runs', 'sheets', 'rows', 'date', 'pageUrl')))])];
+        return [Box::make('Загрузка книги и журнал', [FlexibleRender::make(view('moonshine.ssz-import',
+            compact('run', 'runs', 'attempt', 'workbookErrors', 'journalUrl', 'sheets', 'rows', 'date', 'pageUrl')))])];
     }
 
     private function correctionComponents(SszRegister $register, stdClass $row, string $field, array $fields, ?int $run): array

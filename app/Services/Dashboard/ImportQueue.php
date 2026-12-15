@@ -18,6 +18,7 @@ class ImportQueue
             'equipment' => config('queue.equipment_async'),
             'kpi' => config('queue.kpi_async'),
             'opim' => config('queue.opim_async'),
+            'ssz' => config('queue.ssz_async'),
             default => false,
         };
     }

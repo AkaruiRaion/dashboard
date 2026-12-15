@@ -2,6 +2,7 @@
     $time = static fn ($value) => $value ? \Illuminate\Support\Carbon::parse($value, 'UTC')->timezone('Europe/Moscow')->format('d.m.Y H:i:s') : '—';
     $months = \App\Services\Dashboard\ServiceKpiRegister::MONTHS;
     $percentage = static fn ($value) => $value === null ? '—' : $value.' %';
+    $isSsz = $run?->dataset === 'ssz';
 @endphp
 
 <div class="space-y-4">
@@ -44,7 +45,7 @@
 
         <div class="table-responsive">
             <table class="table">
-                <caption>Итоги по строкам оборудования и ячейкам KPI</caption>
+                <caption>Итоги по строкам реестров, ячейкам KPI и листам ССЗ</caption>
                 <thead><tr>
                     <th scope="col">Раздел и файл</th><th scope="col">Период</th><th scope="col">Инициатор</th>
                     <th scope="col">Запуск и режим</th><th scope="col">Статус</th><th scope="col">Начало (МСК) и длительность</th>
@@ -57,10 +58,15 @@
                             $first = $summary->min('first_period');
                             $last = $summary->max('last_period');
                             $formatPeriod = static fn ($period) => sprintf('%02d.%04d', $period % 100, intdiv($period, 100));
+                            $isSszAttempt = $attempt->dataset === 'ssz';
+                            $sszSummary = $sszSummaries->get($attempt->id, collect())->keyBy('status');
+                            $sszFirst = $sszSummary->whereNotNull('first_date')->min('first_date');
+                            $sszLast = $sszSummary->max('last_date');
                         @endphp
                         <tr>
                             <td>{{ $selects['dataset'][1][$attempt->dataset] }} {{ $opimSheets->get($attempt->id) }}<br>
                                 <a href="{{ url()->query($pageUrl, ['run' => $attempt->id]) }}" class="link">{{ $attempt->filename ?: 'Попытка №'.$attempt->id }}</a>
+                                @if ($isSszAttempt && $sszSummary->has('empty'))<br>Заготовок: {{ $sszSummary['empty']->quantity }}@endif
                             </td>
                             <td>
                                 @if ($attempt->dataset === 'kpi')
@@ -69,6 +75,8 @@
                                     @empty
                                         {{ $attempt->report_year ?? '—' }}
                                     @endforelse
+                                @elseif ($sszFirst)
+                                    {{ $sszFirst }}@if ($sszFirst !== $sszLast) – {{ $sszLast }}@endif
                                 @elseif ($first)
                                     {{ $formatPeriod($first) }}@if ($first !== $last) – {{ $formatPeriod($last) }}@endif
                                 @else
@@ -85,7 +93,9 @@
                                     —
                                 @endif
                             </td>
-                            @foreach ($results as $key => $label)<td>{{ $summary->firstWhere('result', $key)->quantity ?? 0 }}</td>@endforeach
+                            @foreach ($results as $key => $label)
+                                <td>{{ $isSszAttempt ? ($sszSummary->get($key === 'added' ? 'published' : $key)->quantity ?? 0) : ($summary->firstWhere('result', $key)->quantity ?? 0) }}</td>
+                            @endforeach
                         </tr>
                     @empty
                         <tr><td colspan="10">По этим фильтрам загрузок нет.</td></tr>
@@ -102,13 +112,16 @@
                 </x-moonshine::alert>
                 @break
             @case('partial')
-                <x-moonshine::alert class="import-result" type="warning" role="status">Импорт завершён частично. Проверьте отклонённые строки.</x-moonshine::alert>
+                <x-moonshine::alert class="import-result" type="warning" role="status">
+                    {{ $isSsz ? 'Книга обработана частично.' : 'Импорт завершён частично. Проверьте отклонённые строки.' }}
+                </x-moonshine::alert>
                 @break
             @case('queued')
             @case('retrying')
             @case('running')
                 @if ($run->operation_id ?? null)
-                    <x-moonshine.import-run-status :run="$run->id" :state="$run->status" :stage="$run->stage" :attempts="$run->attempts" />
+                    <x-moonshine.import-run-status :run="$run->id" :state="$run->status" :stage="$run->stage" :attempts="$run->attempts"
+                        :processed="$isSsz ? $sheets->count() : null" :total="$isSsz ? $run->row_count : null" />
                 @else
                     <x-moonshine::alert class="import-result" type="warning" role="status">Окончание не зафиксировано. Загрузка может ещё обрабатываться.</x-moonshine::alert>
                 @endif
@@ -121,7 +134,7 @@
         @endswitch
         <div class="import-actions">
             <a href="{{ url()->query($pageUrl, ['dataset' => $run->dataset]) }}" class="btn">К журналу</a>
-            <a href="{{ $uploadUrl }}" class="btn">{{ $isOpim ? 'К загрузке ОПиМ' : ($isKpi ? 'К загрузке KPI' : 'К загрузке оборудования') }}</a>
+            <a href="{{ $uploadUrl }}" class="btn">{{ $isSsz ? 'К журналу ССЗ' : ($isOpim ? 'К загрузке ОПиМ' : ($isKpi ? 'К загрузке KPI' : 'К загрузке оборудования')) }}</a>
         </div>
         <dl>
             <dt>Раздел и источник</dt><dd>{{ $selects['dataset'][1][$run->dataset] }} · {{ $run->source }}</dd>
@@ -141,15 +154,22 @@
                 @endif
                 <dt>Попыток обработки</dt><dd>{{ $run->attempts }}</dd>
                 @if ($run->row_count !== null)
-                    <dt>Прочитано строк данных</dt><dd>{{ $run->row_count }}</dd>
+                    <dt>{{ $isSsz ? 'Листов в книге' : 'Прочитано строк данных' }}</dt><dd>{{ $run->row_count }}</dd>
                 @endif
             @endif
             <dt>Длительность</dt><dd>{{ $run->finished_at ? (strtotime($run->finished_at) - strtotime($run->started_at)).' с' : '—' }}</dd>
             <dt>Последний подтверждённый этап</dt>
-            <dd>{{ ['registered' => 'Попытка зарегистрирована', 'validated' => 'Проверены параметры и файл', 'read' => 'Книга прочитана', 'completed' => 'Итог зафиксирован'][$run->stage] }}</dd>
-            <dt>Редакция публикации</dt><dd>{{ $run->revision ?? '—' }}</dd>
+            <dd>{{ ['registered' => 'Попытка зарегистрирована', 'validated' => 'Проверены параметры и файл', 'read' => $isSsz ? 'Открыта книга' : 'Книга прочитана', 'completed' => 'Итог зафиксирован'][$run->stage] }}</dd>
+            <dt>{{ $isSsz ? 'Последняя редакция этой загрузки' : 'Редакция публикации' }}</dt><dd>{{ $run->revision ?? '—' }}</dd>
         </dl>
 
+        @if ($isSsz)
+            <section id="register-import-details" class="space-y-3">
+                @include('moonshine.ssz-import-sheets', [
+                    'processing' => !$run->finished_at, 'total' => $run->finished_at ? $run->row_count : null,
+                ])
+            </section>
+        @else
         @if ($isOpim)
             <p>{{ \App\Services\Dashboard\OpimRegister::NAMES[$opim['kind'] ?? ''] ?? 'ОПиМ' }} · справка №{{ $opim['registerId'] ?? '—' }} · {{ ['original' => 'Оригинал', 'project' => 'Проектный шаблон'][$opim['format'] ?? ''] ?? '—' }}</p>
             @isset($opim['sheetId'])
@@ -338,5 +358,6 @@
             </table>
         </div>
         {{ $items->links() }}
+        @endif
     @endif
 </div>

@@ -132,10 +132,14 @@ for (const form of document.querySelectorAll('[data-register-import]')) {
 
 for (const panel of document.querySelectorAll('[data-import-status]')) {
     const { importStatus, state, stage, attempts } = panel.dataset;
+    const sheetProgress = panel.querySelector('[data-import-sheet-progress]');
     async function refresh() {
         try {
             const response = await fetch(importStatus, {
-                headers: { Accept: 'application/json' },
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                },
                 cache: 'no-store',
             });
             if ([401, 403, 419].includes(response.status)) {
@@ -146,9 +150,17 @@ for (const panel of document.querySelectorAll('[data-import-status]')) {
                 throw new Error();
             }
             const current = await response.json();
-            if (current.status !== state || current.stage !== stage || String(current.attempts) !== attempts) {
+            if (current.status !== state || (!sheetProgress && current.stage !== stage) || String(current.attempts) !== attempts) {
                 window.location.reload();
                 return;
+            }
+            if (sheetProgress && current.total > 0) {
+                const progress = sheetProgress.querySelector('progress');
+                progress.max = current.total;
+                progress.value = current.processed;
+                sheetProgress.querySelector('[data-import-sheet-count]').textContent =
+                    'Обработано листов: ' + current.processed + ' из ' + current.total;
+                sheetProgress.hidden = false;
             }
         } catch {
             window.setTimeout(refresh, 10000);

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Dashboard;
 
 use App\Models\MoonshineUser;
+use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -17,55 +19,68 @@ class SszRegister
 
     public function __construct(private SszWorkbook $workbook, private PublishedSsz $published) {}
 
-    public function import(string $path, string $source, MoonshineUser $user): int
+    public function import(string $path, string $source, int $run, Closure $guard): void
     {
-        $days = $this->workbook->days($path);
-        $days->rewind();
-        $run = DB::table('ssz_import_runs')->insertGetId([
-            'source_file' => $source, 'operator_id' => $user->id, 'operator_name' => $user->name, 'started_at' => now(),
-        ]);
-        foreach ($days as $day) {
-            $entry = ['run_id' => $run, 'report_date' => $day['date'], 'sheet' => $day['sheet']];
-            try {
-                if (isset($day['error'])) {
-                    throw ValidationException::withMessages(['workbook' => $day['error']]);
+        $completed = DB::table('ssz_import_sheets')->where('run_id', $run)->pluck('sheet_index');
+        $days = $this->workbook->days($path, array_fill_keys($completed->all(), true),
+            fn (int $total): bool => DB::transaction(fn (): bool => $guard($total), 3));
+        foreach ($days as $index => $day) {
+            $entry = ['run_id' => $run, 'sheet_index' => $index, 'report_date' => $day['date'],
+                'sheet' => Str::limit($day['sheet'], 255, '')];
+            $active = DB::transaction(function () use ($day, $entry, $source, $guard): bool {
+                if (! $guard()) {
+                    return false;
                 }
-                $this->publishDay($entry, $day['read'], $source);
-            } catch (ValidationException $error) {
-                DB::table('ssz_import_sheets')->insert($entry + ['status' => 'rejected', 'error' => $error->getMessage()]);
+                if (isset($day['error'])) {
+                    DB::table('ssz_import_sheets')->insert($entry + ['status' => 'rejected', 'error' => $day['error']]);
+                } else {
+                    $this->publishDay($entry, $day['read'], $source);
+                }
+
+                return true;
+            }, 3);
+            if (! $active) {
+                return;
             }
         }
-        DB::table('ssz_import_runs')->where('id', $run)->update(['finished_at' => now()]);
-
-        return $run;
     }
 
-    private function publishDay(array $entry, \Closure $read, string $source): void
+    public function sheets(int $run): Builder
     {
-        DB::transaction(function () use ($entry, $read, $source): void {
-            $revision = $this->lockRegister();
-            $date = $entry['report_date'];
-            $journal = DB::table('ssz_import_sheets');
-            if (DB::table('ssz_rows')->where('report_date', $date)->where('superseded', false)->exists()
-                || $this->published->rows($date, $date)->isNotEmpty()) {
-                $journal->insert($entry + ['status' => 'skipped']);
+        return DB::table('ssz_import_sheets')->where('run_id', DB::table('ssz_import_runs')
+            ->where('register_import_run_id', $run)->select('id'));
+    }
 
-                return;
-            }
+    private function publishDay(array $entry, Closure $read, string $source): void
+    {
+        $revision = $this->lockRegister();
+        $date = $entry['report_date'];
+        $journal = DB::table('ssz_import_sheets');
+        if (DB::table('ssz_rows')->where('report_date', $date)->where('superseded', false)->exists()
+            || $this->published->rows($date, $date)->isNotEmpty()) {
+            $journal->insert($entry + ['status' => 'skipped']);
 
+            return;
+        }
+
+        try {
             $rows = $read();
-            $hasValues = collect($rows)->contains(fn (array $row): bool => ! $row['is_total']
-                && collect(array_diff_key($row['fields'], self::TEXT_FIELDS))->contains(fn (?string $value): bool => $value !== null));
-            if (! $hasValues) {
-                $journal->insert($entry + ['status' => 'empty']);
+        } catch (ValidationException $error) {
+            $journal->insert($entry + ['status' => 'rejected', 'error' => $error->getMessage()]);
 
-                return;
-            }
+            return;
+        }
+        $hasValues = collect($rows)->contains(fn (array $row): bool => ! $row['is_total']
+            && collect(array_diff_key($row['fields'], self::TEXT_FIELDS))->contains(fn (?string $value): bool => $value !== null));
+        if (! $hasValues) {
+            $journal->insert($entry + ['status' => 'empty']);
 
-            DB::table('ssz_rows')->insert(array_map(fn (array $row): array => $this->rowAttributes($row, $date, $entry['sheet'], $source), $rows));
-            $revision->increment('revision');
-            $journal->insert($entry + ['status' => 'published', 'row_count' => count($rows) - 1, 'register_revision' => $revision->value('revision')]);
-        }, 3);
+            return;
+        }
+
+        DB::table('ssz_rows')->insert(array_map(fn (array $row): array => $this->rowAttributes($row, $date, $entry['sheet'], $source), $rows));
+        $revision->increment('revision');
+        $journal->insert($entry + ['status' => 'published', 'row_count' => count($rows) - 1, 'register_revision' => $revision->value('revision')]);
     }
 
     private function rowAttributes(array $row, string $date, string $sheet, string $source): array

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Dashboard;
 
 use App\Models\Division;
+use Closure;
 use DOMElement;
 use DOMXPath;
 use Generator;
@@ -28,8 +29,11 @@ class SszWorkbook extends XlsxWorksheet
         'T4' => 'п', 'U4' => 'ф',
     ];
 
-    /** @return Generator<array{sheet:string,date:?string,read?:\Closure,error?:string}> */
-    public function days(string $path): Generator
+    /**
+     * @param  array<int, true>  $completed
+     * @return Generator<int, array{sheet:string,date:?string,read?:Closure,error?:string}>
+     */
+    public function days(string $path, array $completed = [], ?Closure $onStart = null): Generator
     {
         $zip = $this->openArchive($path);
         try {
@@ -37,6 +41,9 @@ class SszWorkbook extends XlsxWorksheet
             $sheets = $workbook->query('/s:workbook/s:sheets/s:sheet');
             if ($sheets->length === 0) {
                 $this->invalid('В книге нет листов.');
+            }
+            if ($onStart !== null && ! $onStart($sheets->length)) {
+                return;
             }
             $targets = [];
             foreach ($this->xml($zip, 'xl/_rels/workbook.xml.rels')->query('//*[local-name()="Relationship"]') as $relationship) {
@@ -48,27 +55,33 @@ class SszWorkbook extends XlsxWorksheet
                 }
             }
             $strings = $this->sharedStrings($zip);
-            foreach ($sheets as $sheet) {
+            foreach ($sheets as $offset => $sheet) {
+                $index = $offset + 1;
+                if (isset($completed[$index])) {
+                    continue;
+                }
                 $name = $sheet->getAttribute('name');
+                $date = null;
                 try {
                     $target = $targets[$sheet->getAttributeNS(self::REL, 'id')] ?? $this->invalid('Некорректная ссылка на лист.');
                     $xml = $this->xml($zip, $target);
                     $title = $this->value($xml, $xml->query('//s:sheetData/s:row/s:c[@r="A1"]')->item(0), $strings);
-                    $date = $this->date($title, $name);
+                    $date = $this->date($title);
+                    $this->checkSheetDate($date, $name);
                 } catch (ValidationException $error) {
-                    yield ['sheet' => $name, 'date' => null, 'error' => $error->getMessage()];
+                    yield $index => ['sheet' => $name, 'date' => $date, 'error' => $error->getMessage()];
 
                     continue;
                 }
 
-                yield ['sheet' => $name, 'date' => $date, 'read' => fn (): array => $this->readDay($xml, $strings)];
+                yield $index => ['sheet' => $name, 'date' => $date, 'read' => fn (): array => $this->readDay($xml, $strings)];
             }
         } finally {
             $zip->close();
         }
     }
 
-    private function date(?string $title, string $sheet): string
+    private function date(?string $title): string
     {
         if (! preg_match('/\bза\h+(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?=\D|$)/ui', $title ?? '', $match)) {
             $this->invalid('Ячейка A1. Укажите полную отчётную дату в заголовке после слова «за».');
@@ -78,13 +91,19 @@ class SszWorkbook extends XlsxWorksheet
         if ($year < 1000 || ! checkdate((int) $month, (int) $day, $year)) {
             $this->invalid('Ячейка A1. Некорректная отчётная дата.');
         }
+
+        return sprintf('%04d-%02d-%02d', $year, $month, $day);
+    }
+
+    private function checkSheetDate(string $date, string $sheet): void
+    {
+        [$year, $month, $day] = array_map(intval(...), explode('-', $date));
         if (preg_match('/\A(\d{1,2})\.(\d{1,2})(?:\.(\d{4}|\d{2}))?\.?\z/D', trim($sheet), $tab)
-            && ((int) $tab[1] !== (int) $day || (int) $tab[2] !== (int) $month
+            && ((int) $tab[1] !== $day || (int) $tab[2] !== $month
                 || (isset($tab[3]) && (int) $tab[3] !== (strlen($tab[3]) === 2 ? $year % 100 : $year)))) {
             $this->invalid('Отчётная дата в A1 расходится с названием листа.');
         }
 
-        return sprintf('%04d-%02d-%02d', $year, $month, $day);
     }
 
     private function readDay(DOMXPath $xml, array $strings): array

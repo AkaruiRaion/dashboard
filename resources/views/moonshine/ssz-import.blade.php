@@ -1,17 +1,16 @@
 @php
-    $statuses = ['published' => 'Опубликован', 'skipped' => 'День уже опубликован', 'empty' => 'Пустая заготовка', 'rejected' => 'Отклонён'];
     $published = $sheets->where('status', 'published')->count();
     $rejected = $sheets->where('status', 'rejected')->count();
-    $resultType = $rejected && !$published ? 'error' : 'warning';
-    if ($run?->finished_at && $published && !$rejected) {
-        $resultType = 'success';
-    }
+    $state = $attempt->status ?? ($run?->finished_at ? ($rejected ? ($published ? 'partial' : 'failed') : 'succeeded') : 'running');
+    $resultType = ['failed' => 'error', 'partial' => 'warning', 'succeeded' => $published ? 'success' : 'info'][$state] ?? 'warning';
 @endphp
 <div class="space-y-4">
-    @if ($run)
+    @if ($attempt && !$attempt->finished_at)
+        <x-moonshine.import-run-status :run="$attempt->id" :state="$state" :stage="$attempt->stage" :attempts="$attempt->attempts"
+            :processed="$sheets->count()" :total="$attempt->row_count">Книга ССЗ.</x-moonshine.import-run-status>
+    @elseif ($run)
         <x-moonshine::alert class="import-result" :type="$resultType" role="status">
-            {{ $run->finished_at ? 'Книга обработана.' : 'Обработка книги не завершена.' }}
-            Опубликовано дней: {{ $published }}. Отклонено листов: {{ $rejected }}.
+            {{ ['succeeded' => 'Книга обработана.', 'partial' => 'Книга обработана частично.', 'failed' => 'Импорт завершён с ошибкой.'][$state] ?? 'Обработка книги не завершена.' }}
             <a class="underline" href="#ssz-import-result">Результаты попытки</a>
         </x-moonshine::alert>
     @endif
@@ -28,26 +27,22 @@
         <x-slot:details>
             <p>Книгу XLS сначала сохраните в Excel как XLSX.</p>
         </x-slot:details>
+        <x-slot:links>
+            <a class="btn" href="{{ url()->query($journalUrl, ['dataset' => 'ssz']) }}">Общий журнал загрузок</a>
+        </x-slot:links>
     </x-moonshine.import-form>
 
     @if($run)
         <section id="ssz-import-result" class="space-y-3">
             <h3 class="font-semibold">Результаты загрузки {{ $run->source_file }}</h3>
             <p>{{ $run->operator_name }} · {{ $run->started_at }} (UTC)@if(!$run->finished_at) · Загрузка не завершена @endif</p>
-            <div class="table-responsive">
-                <table class="table">
-                    <thead><tr><th>Лист</th><th>Отчётная дата</th><th>Результат</th><th>Строки цехов</th><th>Редакция</th><th>Ошибка</th></tr></thead>
-                    <tbody>
-                        @foreach($sheets as $sheet)
-                            <tr>
-                                <td>{{ $sheet->sheet }}</td>
-                                <td>@if($sheet->report_date)<a class="underline" href="{{ url()->query($pageUrl, ['run' => $run->id, 'date' => $sheet->report_date]) }}">{{ $sheet->report_date }}</a>@else — @endif</td>
-                                <td>{{ $statuses[$sheet->status] }}</td><td>{{ $sheet->row_count }}</td><td>{{ $sheet->register_revision ?? '—' }}</td><td>{{ $sheet->error ?? '—' }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
+            @if ($attempt)
+                <p><a class="link" href="{{ url()->query($journalUrl, ['run' => $attempt->id]) }}">Попытка №{{ $attempt->id }} в общем журнале</a></p>
+            @endif
+            @include('moonshine.ssz-import-sheets', [
+                'sszUrl' => $pageUrl, 'sszRun' => $run->id, 'processing' => $attempt && !$attempt->finished_at,
+                'total' => $run->finished_at ? ($attempt->row_count ?? null) : null,
+            ])
         </section>
     @endif
 

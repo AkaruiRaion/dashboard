@@ -30,6 +30,8 @@ class RegisterImportJournal
 
     public const string OPIM_PARAMETERS = 'parameters';
 
+    public const string SSZ_SOURCE = 'ssz';
+
     public function __construct(
         private readonly RegisterInput $register,
         private readonly ServiceKpiWorkbook $kpiWorkbook,
@@ -37,6 +39,7 @@ class RegisterImportJournal
         private readonly OpimPublication $publication,
         private readonly ImportQueue $queue,
         private readonly ImportFiles $files,
+        private readonly SszRegister $sszRegister,
     ) {}
 
     /**
@@ -71,6 +74,20 @@ class RegisterImportJournal
         return $this->submit('kpi', $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName);
     }
 
+    /**
+     * Accepts a readable local XLSX. System callers can use the defaults.
+     *
+     * @return array{id:int, ssz_run:int, counts:?array, errors:array}
+     */
+    public function ssz(
+        string $path, ?string $filename = null, string $trigger = 'automatic', ?int $operatorId = null, ?string $operatorName = null,
+    ): array {
+        $result = $this->submit('ssz', $path, $filename ?? basename($path), null, 'skip', self::SSZ_SOURCE, $trigger,
+            $operatorId, $operatorName ?? ($trigger === 'automatic' ? 'Система' : null));
+
+        return $result + ['ssz_run' => DB::table('ssz_import_runs')->where('register_import_run_id', $result['id'])->value('id')];
+    }
+
     private function submit(
         string $dataset,
         ?string $path,
@@ -83,7 +100,7 @@ class RegisterImportJournal
         ?string $operatorName,
     ): array {
         $async = $this->queue->enabled($dataset);
-        if (! $async && ! Schema::hasColumn('register_import_runs', 'operation_id')) {
+        if ($dataset !== 'ssz' && ! $async && ! Schema::hasColumn('register_import_runs', 'operation_id')) {
             return $this->import($dataset, $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName);
         }
 
@@ -91,11 +108,21 @@ class RegisterImportJournal
         $result = DB::transaction(function () use ($dataset, $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName, $async): array {
             $id = $this->begin($dataset, $source, $trigger, $filename, $operatorId, $operatorName, Str::uuid()->toString());
             $query = DB::table('register_import_runs')->where('id', $id);
+            if ($dataset === 'ssz') {
+                DB::table('ssz_import_runs')->insert([
+                    'register_import_run_id' => $id, 'source_file' => $filename, 'operator_id' => $operatorId,
+                    'operator_name' => $operatorName ?? '—', 'started_at' => now(),
+                ]);
+            }
             try {
                 $this->validateFile($id, $dataset, $path, $filename, $year, $mode);
                 $copy = $this->files->copy($path, $query->firstOrFail());
                 $query->update(['input_path' => $copy]);
             } catch (ValidationException $error) {
+                if ($dataset === 'ssz') {
+                    return $this->finishSsz($query->firstOrFail(), 'registered', $error->getMessage(), 'validation');
+                }
+
                 return $this->reject($id, $error, 'registered');
             }
 
@@ -121,11 +148,22 @@ class RegisterImportJournal
         $stage = 'validated';
         $pending = $this->pending($id, $uuid);
         try {
-            $claimed = (clone $pending)->where('attempts', '<', ProcessImportRun::ATTEMPTS)->increment('attempts', 1, [
-                'status' => 'running', 'stage' => $stage, 'activity_at' => now(),
-            ]);
+            $claimed = DB::transaction(function () use ($pending, $stage): ?stdClass {
+                $run = (clone $pending)->where('attempts', '<', ProcessImportRun::ATTEMPTS)->lockForUpdate()->first();
+                if ($run !== null) {
+                    $pending->increment('attempts', 1, ['status' => 'running', 'stage' => $stage, 'activity_at' => now()]);
+                    $run->attempts++;
+                }
+
+                return $run;
+            }, 3);
             if (! $claimed) {
                 return $pending->exists() ? $this->failRun($id, $uuid) : $this->result($id);
+            }
+            if ($claimed->dataset === 'ssz') {
+                $pending->where('attempts', $claimed->attempts);
+
+                return $this->processSsz($claimed, $pending, $stage);
             }
 
             return DB::transaction(function () use ($pending, $id, &$stage): array {
@@ -192,11 +230,12 @@ class RegisterImportJournal
                 'equipment' => $run->source === self::EQUIPMENT_SOURCE,
                 'kpi' => in_array($run->source, [self::KPI_SOURCE, self::KPI_FOLDER_SOURCE], true),
                 'opim' => $run->source === self::OPIM_SOURCE && $run->mode === 'skip',
+                'ssz' => $run->source === self::SSZ_SOURCE && $run->mode === 'skip',
                 default => false,
             },
             default => false,
         };
-        if (! in_array($run->dataset, ['equipment', 'kpi', 'opim'], true) || ! $allowed) {
+        if (! in_array($run->dataset, ['equipment', 'kpi', 'opim', 'ssz'], true) || ! $allowed) {
             throw ValidationException::withMessages(['workbook' => 'Нет прав на выполнение импорта.']);
         }
     }
@@ -212,6 +251,14 @@ class RegisterImportJournal
     {
         $items = DB::table('register_import_items')->where('run_id', $id);
         $run = DB::table('register_import_runs')->find($id);
+        if ($run?->dataset === 'ssz') {
+            $counts = $this->sszRegister->sheets($id)->selectRaw('status, COUNT(*) AS quantity')->groupBy('status')
+                ->pluck('quantity', 'status')->map(static fn (int|string $quantity): int => (int) $quantity)->all();
+            $errors = $items->where('result', 'rejected')->pluck('message')->all();
+
+            return ['id' => $id, 'status' => $run->status, 'counts' => $counts + array_fill_keys(['published', 'skipped', 'empty', 'rejected'], 0),
+                'errors' => $errors ? ['workbook' => $errors] : []];
+        }
         if ($run?->dataset === 'opim') {
             $details = $this->opimDetails($id);
             $counts = $run->status === 'succeeded' ? ['added' => 0, 'skipped' => 0, 'replaced' => 0] : null;
@@ -261,6 +308,9 @@ class RegisterImportJournal
 
             $stage ??= $run->stage;
             $message = $this->processingError($run->dataset, $stage);
+            if ($run->dataset === 'ssz') {
+                return $this->finishSsz($run, $stage, $message, 'processing');
+            }
             if ($run->dataset === 'opim') {
                 $result = $this->rejectOpim($id, ValidationException::withMessages(['workbook' => $message]), $stage,
                     $this->opimDetails($id), $run->report_year, 'processing');
@@ -287,6 +337,58 @@ class RegisterImportJournal
         $this->finish($id, [$item], 'failed', $stage, null);
 
         return ['id' => $id, 'counts' => null, 'errors' => $errors];
+    }
+
+    private function processSsz(stdClass $run, Builder $pending, string &$stage): array
+    {
+        $error = null;
+        try {
+            $this->authorize($run);
+            $path = $this->files->verifiedPath($run);
+            $sszRun = DB::table('ssz_import_runs')->where('register_import_run_id', $run->id)->firstOrFail(['id']);
+            $guard = function (?int $total = null) use ($pending, &$stage): bool {
+                $current = (clone $pending)->lockForUpdate()->first();
+                if ($current === null) {
+                    return false;
+                }
+                $this->authorize($current);
+                $progress = ['activity_at' => now()];
+                if ($total !== null) {
+                    $stage = 'read';
+                    $progress += ['stage' => $stage, 'row_count' => $total];
+                }
+                $pending->update($progress);
+
+                return true;
+            };
+            $this->sszRegister->import($path, $run->filename, $sszRun->id, $guard);
+        } catch (ValidationException $exception) {
+            $error = $exception->getMessage();
+        }
+
+        return DB::transaction(function () use ($run, $pending, $stage, $error): array {
+            $current = $pending->lockForUpdate()->first();
+
+            return $current ? $this->finishSsz($current, $stage, $error, 'validation') : $this->result($run->id);
+        }, 3);
+    }
+
+    private function finishSsz(stdClass $run, string $stage, ?string $error, string $reason): array
+    {
+        $summary = $this->sszRegister->sheets($run->id)->selectRaw('status, COUNT(*) AS quantity, MAX(register_revision) AS revision')
+            ->groupBy('status')->get()->keyBy('status');
+        if ($reason === 'processing' && $run->row_count !== null && $summary->sum('quantity') === (int) $run->row_count) {
+            $error = null;
+        }
+        $published = $summary->get('published');
+        $failed = $error !== null || $summary->has('rejected');
+        $status = $failed ? ($published ? 'partial' : 'failed') : 'succeeded';
+        $items = $error === null ? [] : [['result' => 'rejected', 'reason' => $reason, 'message' => Str::limit($error, 1000)]];
+        $this->finish($run->id, $items, $status, $error === null ? 'completed' : $stage, $published?->revision);
+        DB::table('ssz_import_runs')->where('register_import_run_id', $run->id)->update(['finished_at' => now()]);
+        $this->releaseAfterCommit($run);
+
+        return $this->result($run->id);
     }
 
     /**
@@ -555,7 +657,7 @@ class RegisterImportJournal
         $size = $path !== null && is_file($path) && is_readable($path) ? filesize($path) : false;
         $hash = $size !== false ? hash_file('sha256', $path) : false;
         $context = Validator::make(['year' => $year, 'mode' => $mode], [
-            'year' => [$dataset === 'equipment' ? 'nullable' : 'required', 'integer', 'between:1900,9998'],
+            'year' => [in_array($dataset, ['equipment', 'ssz'], true) ? 'nullable' : 'required', 'integer', 'between:1900,9998'],
             'mode' => ['required', 'in:skip,replace'],
         ], [
             'year.required' => 'Укажите отчётный год.',

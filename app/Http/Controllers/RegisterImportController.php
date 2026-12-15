@@ -13,6 +13,7 @@ use App\Services\Dashboard\OpimRegister;
 use App\Services\Dashboard\OpimWorkbook;
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\ServiceKpiWorkbook;
+use App\Services\Dashboard\SszRegister;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,8 +29,11 @@ class RegisterImportController extends Controller
         abort_unless($request->user()->isSuperUser(), 403);
 
         $attempt = DB::table('register_import_runs')->where('id', $run)->firstOrFail();
+        $progress = $attempt->dataset === 'ssz' ? [
+            'total' => $attempt->row_count, 'processed' => app(SszRegister::class)->sheets($run)->count(),
+        ] : [];
 
-        return response()->json(['status' => $attempt->status, 'stage' => $attempt->stage, 'attempts' => $attempt->attempts ?? 0],
+        return response()->json(['status' => $attempt->status, 'stage' => $attempt->stage, 'attempts' => $attempt->attempts ?? 0, ...$progress],
             headers: ['Cache-Control' => 'private, no-store']);
     }
 

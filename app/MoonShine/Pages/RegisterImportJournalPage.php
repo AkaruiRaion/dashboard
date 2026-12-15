@@ -6,6 +6,7 @@ namespace App\MoonShine\Pages;
 
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\ServiceKpiRegister;
+use App\Services\Dashboard\SszRegister;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,7 @@ use stdClass;
 
 class RegisterImportJournalPage extends Page
 {
-    public const array DATASETS = ['equipment' => 'Оборудование', 'kpi' => 'KPI', 'opim' => 'ОПиМ'];
+    public const array DATASETS = ['equipment' => 'Оборудование', 'kpi' => 'KPI', 'opim' => 'ОПиМ', 'ssz' => 'ССЗ'];
 
     public const array STATUSES = [
         'queued' => 'В очереди', 'running' => 'Обработка', 'retrying' => 'Технический повтор',
@@ -116,6 +117,13 @@ class RegisterImportJournalPage extends Page
                         $this->withActualMonths($items);
                     }
                 });
+                $query->orWhereExists(function (Builder $sheets) use ($filters): void {
+                    $sheets->selectRaw('1')->from('ssz_import_runs')
+                        ->join('ssz_import_sheets', 'ssz_import_sheets.run_id', '=', 'ssz_import_runs.id')
+                        ->whereColumn('ssz_import_runs.register_import_run_id', 'register_import_runs.id')
+                        ->when(isset($filters['year']), fn (Builder $query) => $query->whereYear('report_date', $filters['year']))
+                        ->when(isset($filters['month']), fn (Builder $query) => $query->whereMonth('report_date', $filters['month']));
+                });
                 if (! isset($filters['month'])) {
                     $query->orWhere(fn (Builder $run) => $run->where('report_year', $filters['year'])
                         ->whereNotExists(fn (Builder $items) => $items->selectRaw('1')->from('register_import_items')
@@ -142,8 +150,12 @@ class RegisterImportJournalPage extends Page
 
         $opimSheets = DB::table('register_import_items')->whereIn('run_id', $runs->getCollection()->where('dataset', 'opim')->pluck('id'))
             ->groupBy('run_id')->selectRaw('run_id, MIN(sheet) AS sheet')->pluck('sheet', 'run_id');
+        $sszSummaries = DB::table('ssz_import_runs')->whereIn('register_import_run_id', $runs->getCollection()->where('dataset', 'ssz')->pluck('id'))
+            ->join('ssz_import_sheets', 'ssz_import_sheets.run_id', '=', 'ssz_import_runs.id')
+            ->selectRaw('register_import_run_id, status, MIN(report_date) AS first_date, MAX(report_date) AS last_date, COUNT(*) AS quantity')
+            ->groupBy('register_import_run_id', 'status')->get()->groupBy('register_import_run_id');
 
-        return compact('runs', 'summaries', 'kpiPeriods', 'opimSheets');
+        return compact('runs', 'summaries', 'kpiPeriods', 'opimSheets', 'sszSummaries');
     }
 
     private function countableItems(Builder $query): void
@@ -161,6 +173,17 @@ class RegisterImportJournalPage extends Page
 
     private function details(stdClass $run, array $filters): array
     {
+        if ($run->dataset === 'ssz') {
+            abort_if(isset($filters['item']) || isset($filters['revision_month']), 404);
+            $sszRun = DB::table('ssz_import_runs')->where('register_import_run_id', $run->id)->firstOrFail(['id'])->id;
+            $sszUrl = app(SszImportPage::class)->getUrl();
+            $sheets = app(SszRegister::class)->sheets($run->id)->orderBy('sheet_index')->get();
+            $workbookErrors = DB::table('register_import_items')->where('run_id', $run->id)->pluck('message');
+            $uploadUrl = url()->query($sszUrl, ['run' => $sszRun]);
+
+            return ['isOpim' => false, 'isKpi' => false,
+                ...compact('sheets', 'sszRun', 'sszUrl', 'uploadUrl', 'workbookErrors')];
+        }
         $isOpim = $run->dataset === 'opim';
         $isKpi = $run->dataset === 'kpi';
         abort_if(isset($filters['revision_month']) && ! $isKpi, 404);
