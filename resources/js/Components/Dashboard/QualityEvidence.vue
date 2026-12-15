@@ -15,8 +15,8 @@ const error = ref('');
 const sourceGroups = computed(() => {
     const files = new Map();
     for (const row of sourceRows.value) {
-        const key = JSON.stringify([row.source_file, row.sheet]);
-        if (!files.has(key)) files.set(key, { file: row.source_file ?? 'Ручной ввод', sheet: row.sheet, rows: new Set() });
+        const key = JSON.stringify([row.source_label, row.sheet]);
+        if (!files.has(key)) files.set(key, { file: row.source_label, sheet: row.sheet, rows: new Set() });
         if (row.source_row != null) files.get(key).rows.add(row.source_row);
     }
     return [...files.values()].map(file => ({ ...file, rows: [...file.rows].sort((a, b) => a - b) }));
@@ -97,7 +97,7 @@ onUnmounted(cancel);
                     <div><dt>Операция обнаружения</dt><dd>{{ record.operation ?? '—' }}</dd></div>
                     <div><dt>Источник / строка</dt><dd><button class="source-link" @click="sources([record])">Источник</button>
                         <small v-if="record.source_file">{{ record.source_file }} · {{ record.sheet }}!{{ record.source_row }}</small>
-                        <small v-else>Ручной ввод · {{ dateLabel(record.reported_date) }}</small>
+                        <small v-else>{{ record.source_label }}<template v-if="record.reported_date"> · {{ dateLabel(record.reported_date) }}</template></small>
                         <small>Редакция {{ record.version }}</small></dd></div>
                 </dl>
                 <p class="quality-note">Номер акта не является уникальным ID. Тип изделия не задаёт серийный номер двигателя.

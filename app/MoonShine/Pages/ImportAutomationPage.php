@@ -6,6 +6,7 @@ namespace App\MoonShine\Pages;
 
 use App\Services\Dashboard\ImportQueue;
 use App\Services\Dashboard\ImportSources;
+use App\Services\Dashboard\QualityMssqlSync;
 use Illuminate\Support\Facades\DB;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Page;
@@ -30,6 +31,18 @@ class ImportAutomationPage extends Page
         'invalid_workbook' => 'Повреждённая или неполная книга XLSX',
         'invalid_configuration' => 'Проверьте параметры источника в окружении',
         'technical_error' => 'Техническая ошибка проверки',
+    ];
+
+    private const array QUALITY_DIAGNOSTICS = [
+        'quality_queued' => 'Ожидает воркера',
+        'quality_checking' => 'Выполняется P_GETBRAK',
+        'quality_retrying' => 'Ожидается технический повтор',
+        'quality_verified' => 'Подключение и выгрузка проверены',
+        'quality_received' => 'Проверенный снимок передан в очередь импорта',
+        'quality_published' => 'Данные опубликованы',
+        'quality_unchanged' => 'Синхронизация завершена без новых редакций',
+        'quality_partial' => 'Есть расхождения для сверки',
+        'quality_empty' => 'Пустая выгрузка',
     ];
 
     public function getTitle(): string
@@ -99,10 +112,15 @@ class ImportAutomationPage extends Page
             ->groupBy('queue')->get()->keyBy('queue');
         $failed = DB::table(config('queue.failed.table'))->whereIn('queue', $queues)
             ->selectRaw('queue, COUNT(*) AS quantity')->groupBy('queue')->pluck('quantity', 'queue');
+        $quality = app(QualityMssqlSync::class)->status();
+        $quality['message'] ??= self::QUALITY_DIAGNOSTICS[$quality['diagnostic']] ?? 'Проверок ещё не было';
+        $today = now(QualityMssqlSync::ZONE);
+        $quality['from'] = $today->copy()->startOfYear()->toDateString();
+        $quality['to'] = $today->toDateString();
 
         return [Box::make('Очереди', [
             FlexibleRender::make(view('moonshine.import-automation', [
-                ...compact('rows', 'queues', 'jobs', 'failed'),
+                ...compact('rows', 'queues', 'jobs', 'failed', 'quality'),
                 'pageUrl' => $this->getUrl(),
                 'journalUrl' => app(RegisterImportJournalPage::class)->getUrl(),
             ])),

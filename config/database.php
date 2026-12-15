@@ -114,6 +114,21 @@ return [
             // 'trust_server_certificate' => env('DB_TRUST_SERVER_CERTIFICATE', 'false'),
         ],
 
+        'quality_mssql' => [
+            'driver' => 'sqlsrv',
+            'host' => env('QUALITY_DB_HOST'),
+            'port' => (int) env('QUALITY_DB_PORT', 1433),
+            'database' => env('QUALITY_DB_DATABASE', 'KSO_DBF'),
+            'username' => env('QUALITY_DB_USERNAME'),
+            'password' => env('QUALITY_DB_PASSWORD'),
+            'prefix' => '',
+            'readonly' => true,
+            'encrypt' => (string) env('QUALITY_DB_ENCRYPT', 'yes'),
+            'trust_server_certificate' => filter_var(env('QUALITY_DB_TRUST_SERVER_CERTIFICATE', false), FILTER_VALIDATE_BOOL) ? 'yes' : 'no',
+            'login_timeout' => (int) env('QUALITY_DB_LOGIN_TIMEOUT', 5),
+            'query_timeout' => (int) env('QUALITY_DB_QUERY_TIMEOUT', 45),
+        ],
+
     ],
 
     /*

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Dashboard;
 
 use App\Models\Division;
+use App\Services\DataEntry\QualityPositionRegister;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -68,7 +69,7 @@ class QualityQuery
     {
         $rows = $this->periodQuery($from, $to, $unit)->orderBy('act_date')->orderBy('id')->get([
             'id', 'act_date', 'act_number', 'unit', 'culprit', 'part', 'part_name', 'product', 'quantity', 'deviation_code', 'cause', 'operation',
-            'source_file', 'sheet', 'source_row', 'reported_date', 'version',
+            'source_key', 'source_file', 'sheet', 'source_row', 'reported_date', 'version',
         ]);
         if (filled($excludedCause)) {
             $excluded = mb_strtolower($this->causeLabel($excludedCause));
@@ -81,6 +82,8 @@ class QualityQuery
         }
         foreach ($rows as $row) {
             $row->unit_label = Division::dashboardName($row->unit);
+            $row->source_label = $this->sourceLabel($row);
+            unset($row->source_key);
         }
 
         return [
@@ -93,7 +96,8 @@ class QualityQuery
     public function record(int $id): array
     {
         $row = $this->positions()->where('id', $id)->firstOrFail();
-        unset($row->source_key, $row->deleted_at);
+        $row->source_label = $this->sourceLabel($row);
+        unset($row->source_key, $row->deleted_at, $row->mssql_identity, $row->mssql_content_hash, $row->mssql_act_date);
         $current = DB::table('daily_report_versions')->groupBy('daily_report_id')->selectRaw('MAX(id) as id');
         $mentions = DB::table('entry_quality_act_links as link')
             ->join('published_report_forms as p', 'p.form_version_id', '=', 'link.form_version_id')
@@ -116,6 +120,17 @@ class QualityQuery
     {
         return $this->periodQuery($from, $to, null)->orderByDesc('act_date')->orderBy('id')
             ->when($preview, fn (Builder $query) => $query->limit(3))
-            ->get(['id', 'act_date', 'unit', 'part', 'cause', 'source_file', 'version']);
+            ->get(['id', 'act_date', 'unit', 'part', 'cause', 'source_key', 'source_file', 'version'])
+            ->each(function (object $row): void {
+                $row->source_label = $this->sourceLabel($row);
+                unset($row->source_key);
+            });
+    }
+
+    private function sourceLabel(object $row): string
+    {
+        return str_starts_with($row->source_key, QualityPositionRegister::MSSQL_SOURCE_PREFIX)
+            ? QualityPositionRegister::sourceLabel($row)
+            : ($row->source_file ?? 'Ручной ввод');
     }
 }

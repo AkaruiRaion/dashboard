@@ -19,6 +19,7 @@ use App\Http\Controllers\SszImportController;
 use App\Http\Middleware\EnsureAdminAccess;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\RegisterImportPage;
+use App\Services\Dashboard\QualityMssqlSync;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Route;
 use Inertia\Middleware;
@@ -56,7 +57,7 @@ Route::middleware([Authenticate::class, 'cache.headers:private;no_store', Middle
 Route::moonshine(static function (Router $router): void {
     $router->middleware([Authenticate::class, EnsureAdminAccess::class])->group(function (Router $router): void {
         $router->post('import-automation/{source}/{action}', ImportAutomationController::class)
-            ->whereIn('source', array_keys(config('import_sources.sources')))
+            ->whereIn('source', [...array_keys(config('import_sources.sources')), QualityMssqlSync::SOURCE])
             ->whereIn('action', ['settings', 'check', 'import', 'retry'])->name('import-automation');
         $router->get('register-import/{dataset}/template', [RegisterImportController::class, 'download'])
             ->whereIn('dataset', array_keys(RegisterImportPage::SOURCES))->name('register-import.template');

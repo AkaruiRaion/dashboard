@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Dashboard;
 
 use App\Jobs\CheckImportSource;
+use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -64,10 +65,10 @@ class ImportSources
     }
 
     /**
-     * @param  array{enabled: bool, interval_minutes: int}|null  $previous
-     * @param  array{enabled: bool, interval_minutes: int}|null  $new
+     * @param  array<string,bool|int|string>|null  $previous
+     * @param  array<string,bool|int|string>|null  $new
      */
-    private function audit(string $source, int $actorId, string $action, ?string $uuid = null, ?array $previous = null, ?array $new = null): void
+    public function audit(string $source, int $actorId, string $action, ?string $uuid = null, ?array $previous = null, ?array $new = null): void
     {
         DB::table('import_source_actions')->insert([
             'source' => $source, 'actor_id' => $actorId, 'action' => $action, 'job_uuid' => $uuid,
@@ -111,12 +112,35 @@ class ImportSources
             return true;
         }
 
+        try {
+            return $this->withSourceLock($source, function () use ($source, $uuid, $retry, $checkOnly, $state): void {
+                $status = $this->status($source, persist: ! $checkOnly);
+                if (! $status['enabled'] || $status['check_job_uuid'] !== $uuid) {
+                    return;
+                }
+                $state->update(['last_checked_at' => now(), 'diagnostic' => 'checking']);
+                if (! $checkOnly && $status['result'] === 'pending') {
+                    $state->update(['diagnostic' => 'import_pending']);
+
+                    return;
+                }
+
+                $diagnostic = $this->poll($source, $state, $retry, $checkOnly, $status['interval']);
+                $state->update(['diagnostic' => $diagnostic]);
+            });
+        } catch (Throwable $error) {
+            $state->update(['diagnostic' => 'technical_error']);
+
+            throw $error;
+        }
+    }
+
+    public function withSourceLock(string $source, Closure $operation): bool
+    {
         $disk = Storage::disk('local');
         $disk->makeDirectory('import-source-locks');
         $lock = @fopen($disk->path('import-source-locks/'.$source.'.lock'), 'c');
         if ($lock === false) {
-            $state->update(['diagnostic' => 'technical_error']);
-
             throw new RuntimeException('Не удалось открыть блокировку источника.');
         }
 
@@ -124,29 +148,12 @@ class ImportSources
             if (! flock($lock, LOCK_EX | LOCK_NB)) {
                 return false;
             }
+            $operation();
 
-            $status = $this->status($source, persist: ! $checkOnly);
-            if (! $status['enabled'] || $status['check_job_uuid'] !== $uuid) {
-                return true;
-            }
-            $state->update(['last_checked_at' => now(), 'diagnostic' => 'checking']);
-            if (! $checkOnly && $status['result'] === 'pending') {
-                $state->update(['diagnostic' => 'import_pending']);
-
-                return true;
-            }
-
-            $diagnostic = $this->poll($source, $state, $retry, $checkOnly, $status['interval']);
-            $state->update(['diagnostic' => $diagnostic]);
-        } catch (Throwable $error) {
-            $state->update(['diagnostic' => 'technical_error']);
-
-            throw $error;
+            return true;
         } finally {
             fclose($lock);
         }
-
-        return true;
     }
 
     public function failCheck(string $source, string $uuid): void

@@ -261,6 +261,7 @@ th > .required {
 .automation-grid .import-actions { align-items: center; }
 .automation-grid h3 { margin-inline-end: auto; }
 .automation-grid .form-input { display: inline-block; width: 5.25rem; }
+.automation-grid .form-input:is([type="date"], [type="time"]) { width: auto; }
 .automation-grid :disabled { cursor: not-allowed; }
 .automation-grid .underline { text-decoration: underline; text-underline-offset: .2em; }
 @media (min-width: 62rem) {

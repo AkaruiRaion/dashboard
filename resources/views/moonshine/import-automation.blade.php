@@ -30,7 +30,7 @@
         </div>
         <a class="btn btn-primary" href="{{ $pageUrl }}">Обновить статусы</a>
     </div>
-    <p class="import-help">Время по Москве. Пустая очередь не подтверждает работу воркера. После отключения источника уже зарегистрированные попытки завершатся.</p>
+    <p class="import-help">Время по Москве. Пустая очередь не подтверждает работу воркера. После отключения SMB-источника уже зарегистрированные попытки импорта завершатся.</p>
     <div class="automation-grid">
         @foreach ($rows as $code => $row)
             <section class="import-guide" aria-labelledby="source-{{ $code }}">
@@ -83,5 +83,65 @@
                 </form>
             </section>
         @endforeach
+        @php
+            $code = \App\Services\Dashboard\QualityMssqlSync::SOURCE;
+            $sync = $quality['sync'];
+            $snapshot = $quality['snapshot'];
+            $run = $quality['run'];
+            $blocked = ! $quality['enabled'] || $quality['busy'];
+            [$label, $color] = match (true) {
+                ! $quality['enabled'] => ['Отключён', 'gray'],
+                $quality['busy'] => ['В работе', 'info'],
+                $run?->status === 'failed' => ['Ошибка', 'error'],
+                $run?->status === 'partial' => ['Требует сверки', 'warning'],
+                $run?->status === 'succeeded' => ['Завершено', 'success'],
+                default => ['Ожидает запуска', 'info'],
+            };
+        @endphp
+        <section class="import-guide" aria-labelledby="source-{{ $code }}">
+            <div class="import-actions">
+                <h3 id="source-{{ $code }}">Качество — MSSQL</h3>
+                <x-moonshine::badge :color="$color">{{ $label }}</x-moonshine::badge>
+                <a class="underline" href="{{ url()->query($journalUrl, ['dataset' => 'quality']) }}">Журнал</a>
+            </div>
+            @unless ($quality['enabled'])
+                <strong>{{ $quality['restriction'] ?? 'Отключён администратором' }}</strong>
+            @endunless
+            <p>{{ $quality['message'] }}
+                @if ($run)
+                    <a class="underline" href="{{ url()->query($journalUrl, ['run' => $run->id]) }}">Попытка №{{ $run->id }}</a>
+                @endif
+            </p>
+            <dl class="import-facts">
+                <div><dt>Проверка</dt><dd>{{ $time($quality['last_checked_at']) }}</dd></div>
+                <div><dt>Успешная синхронизация</dt><dd>{{ $time($quality['last_synchronized_at']) }}</dd></div>
+                <div><dt>Период последней выгрузки</dt><dd>{{ $snapshot ? $snapshot->period_from.' – '.$snapshot->period_to : '—' }}</dd></div>
+            </dl>
+            @if ($sync && $sync->id !== $run?->id)
+                <a class="underline" href="{{ url()->query($journalUrl, ['run' => $sync->id]) }}">Последняя синхронизация №{{ $sync->id }}</a>
+            @endif
+            <form method="POST" class="import-actions" action="{{ route('moonshine.import-automation', [$code, 'settings']) }}">
+                @csrf
+                <x-moonshine::form.switcher name="enabled" value="1" :checked="$quality['enabled']"
+                    :disabled="$quality['restriction'] !== null" aria-label="Включить качество MSSQL" />
+                <label>Ежедневно, МСК
+                    <input class="form-input" type="time" name="daily_time" required value="{{ $quality['time'] }}" @disabled($quality['restriction'])>
+                </label>
+                <button class="btn" @disabled($quality['restriction'])>Сохранить</button>
+            </form>
+            <form method="POST" class="import-actions" action="{{ route('moonshine.import-automation', [$code, 'import']) }}">
+                @csrf
+                <label>С <input class="form-input" type="date" name="from" required value="{{ old('from', $quality['from']) }}" @disabled($blocked)></label>
+                <label>По <input class="form-input" type="date" name="to" required value="{{ old('to', $quality['to']) }}" @disabled($blocked)></label>
+                <button class="btn btn-primary" @disabled($blocked)>Синхронизировать</button>
+                <button class="btn" formaction="{{ route('moonshine.import-automation', [$code, 'check']) }}" @disabled($blocked)>Проверить подключение</button>
+            </form>
+            @if (in_array($sync?->status, ['failed', 'partial'], true))
+                <form method="POST" action="{{ route('moonshine.import-automation', [$code, 'retry']) }}">
+                    @csrf
+                    <button class="btn" @disabled($blocked)>Повторить за тот же период</button>
+                </form>
+            @endif
+        </section>
     </div>
 </div>

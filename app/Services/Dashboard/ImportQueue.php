@@ -6,6 +6,7 @@ namespace App\Services\Dashboard;
 
 use App\Jobs\CheckImportSource;
 use App\Jobs\ProcessImportRun;
+use App\Jobs\SyncQualityMssql;
 use Illuminate\Queue\DatabaseQueue;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -37,7 +38,7 @@ class ImportQueue
         }
     }
 
-    public function push(string $queueName, ProcessImportRun|CheckImportSource $job): string
+    public function push(string $queueName, ProcessImportRun|CheckImportSource|SyncQualityMssql $job): string
     {
         $queue = Queue::connection('database');
         $config = config('queue.connections.database');
@@ -63,7 +64,7 @@ class ImportQueue
 
     public function recover(RegisterImportJournal $journal): void
     {
-        $stale = DB::table('register_import_runs')->whereNull('finished_at')
+        $stale = DB::table('register_import_runs')->whereNull('finished_at')->where('dataset', '<>', 'quality')
             ->whereNotNull('operation_id')->where('activity_at', '<', now()->subSeconds(config('queue.connections.database.retry_after')));
         foreach ((clone $stale)->select('id')->lazyById() as $candidate) {
             DB::transaction(function () use ($stale, $candidate, $journal): void {

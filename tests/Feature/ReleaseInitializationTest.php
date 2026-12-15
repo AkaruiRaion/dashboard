@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\MoonshineUser;
 use App\Services\Dashboard\OpimRegister;
+use App\Services\Dashboard\QualityMssqlSync;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -18,6 +19,7 @@ class ReleaseInitializationTest extends TestCase
             'database.connections.release' => ['driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true],
             'dashboard.load_prototype_data' => false,
             'import_sources.enabled' => false,
+            'import_sources.quality_mssql.enabled' => false,
             'ldap.enabled' => false,
         ]);
         DB::setDefaultConnection('release');
@@ -38,7 +40,7 @@ class ReleaseInitializationTest extends TestCase
             $this->assertSame([null, null], app(OpimRegister::class)->sheets()->pluck('asOf')->all());
 
             foreach ([
-                'users', 'moonshine_users', 'sessions', 'jobs', 'failed_jobs', 'register_import_runs', 'import_source_states', 'import_source_actions',
+                'users', 'moonshine_users', 'sessions', 'jobs', 'failed_jobs', 'register_import_runs', 'import_source_actions',
                 'data_entry_assignments', 'dashboard_section_grants', 'entry_safety_events', 'emergency_tasks', 'quality_act_records',
                 'attendance_history_facts', 'attendance_history_meetings', 'meeting_report_revisions', 'equipment_repair_archive',
                 'service_kpi_registers', 'engine_register', 'fan_schedule_months', 'fan_schedule_rows', 'ssz_rows',
@@ -46,7 +48,10 @@ class ReleaseInitializationTest extends TestCase
                 $this->assertDatabaseEmpty($table);
             }
 
+            $this->assertDatabaseCount('import_source_states', 1);
+            $this->assertDatabaseHas('import_source_states', ['source' => QualityMssqlSync::SOURCE, 'check_job_uuid' => null]);
             $this->artisan('dashboard:import-source', ['--due' => true])->assertSuccessful();
+            $this->artisan('dashboard:queue-quality-sync')->assertSuccessful();
             $this->assertDatabaseEmpty('jobs');
             $this->withoutVite()->get(route('moonshine.login'))->assertOk();
             $admin = MoonshineUser::factory()->create();

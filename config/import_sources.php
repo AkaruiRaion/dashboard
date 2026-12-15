@@ -20,6 +20,12 @@ foreach (['equipment' => 60, 'kpi' => 60, 'opim' => 30, 'ssz' => 15] as $source 
 }
 
 return [
+    'quality_mssql' => [
+        'enabled' => filter_var(env('QUALITY_SYNC_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'allow_production' => filter_var(env('QUALITY_SYNC_ALLOW_PRODUCTION', false), FILTER_VALIDATE_BOOL),
+        'daily_time' => '03:00',
+        'max_rows' => (int) env('QUALITY_SYNC_MAX_ROWS', 10000),
+    ],
     'enabled' => filter_var(env('SMB_IMPORT_ENABLED', false), FILTER_VALIDATE_BOOL),
     'allow_production' => filter_var(env('SMB_IMPORT_ALLOW_PRODUCTION', false), FILTER_VALIDATE_BOOL),
     'sources' => $sources,

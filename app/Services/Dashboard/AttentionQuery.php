@@ -41,7 +41,7 @@ class AttentionQuery
         foreach ($this->quality->attention($from, $to, $preview) as $act) {
             $rows->push(['kind' => 'quality', 'id' => $act->id, 'date' => $act->act_date,
                 'unit' => Division::dashboardName($act->unit), 'object' => $act->part,
-                'problem' => $act->cause, 'status' => 'Запись источника', 'source' => $act->source_file ?? 'Ручной ввод',
+                'problem' => $act->cause, 'status' => 'Запись источника', 'source' => $act->source_label,
                 'version' => $act->version]);
         }
         foreach ($sszRecords ?? $this->ssz->period($from, $to)['records'] as $row) {

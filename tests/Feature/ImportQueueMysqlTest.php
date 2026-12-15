@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Models\MoonshineUser;
 use App\Services\Dashboard\ImportSources;
 use App\Services\Dashboard\OpimRegister;
+use App\Services\Dashboard\QualityMssqlSync;
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterWorkbook;
 use App\Services\Dashboard\ServiceKpiWorkbook;
@@ -29,6 +30,39 @@ class ImportQueueMysqlTest extends TestCase
     private MoonshineUser $user;
 
     private string $path;
+
+    public function test_two_quality_requests_compete_for_one_run_and_keep_smb_queue_independent(): void
+    {
+        config(['import_sources.quality_mssql.enabled' => true, 'import_sources.enabled' => true,
+            'import_sources.sources.equipment.enabled' => true]);
+        $code = <<<'PHP'
+            config(['import_sources.quality_mssql.enabled' => true]);
+            $queued = app(\App\Services\Dashboard\QualityMssqlSync::class)->enqueue('import', '2097-01-01', '2097-01-10');
+            echo $queued ? 'queued' : 'busy';
+            PHP;
+        $first = $this->process($code);
+        $second = $this->process($code);
+        try {
+            DB::beginTransaction();
+            DB::table('import_source_states')->where('source', QualityMssqlSync::SOURCE)->lockForUpdate()->firstOrFail();
+            $first->start();
+            $second->start();
+            $this->assertTrue(app(ImportSources::class)->enqueue('equipment', checkOnly: true));
+            DB::commit();
+            $this->assertSame(0, $first->wait(), $first->getErrorOutput());
+            $this->assertSame(0, $second->wait(), $second->getErrorOutput());
+            $this->assertEqualsCanonicalizing(['queued', 'busy'], [$first->getOutput(), $second->getOutput()]);
+            $this->assertDatabaseCount('jobs', 2);
+            $this->assertDatabaseCount('register_import_runs', 1);
+        } finally {
+            $first->stop();
+            $second->stop();
+            DB::rollBack(0);
+            DB::table('import_source_states')->where('source', QualityMssqlSync::SOURCE)->update([
+                'check_job_uuid' => null, 'run_ids' => null, 'diagnostic' => null, 'last_queued_at' => null,
+            ]);
+        }
+    }
 
     protected function setUp(): void
     {

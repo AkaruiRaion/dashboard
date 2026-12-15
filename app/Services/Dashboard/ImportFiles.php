@@ -85,29 +85,45 @@ class ImportFiles
 
     public function verifiedPath(stdClass $run): string
     {
-        if (! $run->input_path || ! $this->isWorkbook($run->input_path)) {
-            throw ValidationException::withMessages(['workbook' => 'Нет копии книги. Загрузите файл заново.']);
+        $extension = $run->dataset === 'quality' ? 'json' : 'xlsx';
+        if (! $run->input_path || ! $this->isImportFile($run->input_path, $extension)
+            || ($extension === 'json' && $run->input_path !== "imports/{$run->operation_id}.json")) {
+            throw ValidationException::withMessages(['workbook' => $extension === 'json'
+                ? 'Приватный снимок MSSQL отсутствует.' : 'Нет копии книги. Загрузите файл заново.']);
         }
         $path = Storage::disk('local')->path($run->input_path);
         clearstatcache(true, $path);
         if (! is_file($path) || ! is_readable($path) || filesize($path) !== $run->file_size
             || ! hash_equals($run->sha256, hash_file('sha256', $path))) {
-            throw ValidationException::withMessages(['workbook' => 'Копия книги отсутствует или повреждена. Загрузите файл заново.']);
+            throw ValidationException::withMessages(['workbook' => $extension === 'json'
+                ? 'Приватный снимок MSSQL отсутствует или повреждён.' : 'Копия книги отсутствует или повреждена. Загрузите файл заново.']);
         }
 
         return $path;
     }
 
-    private function isWorkbook(string $path): bool
+    public function qualitySnapshot(stdClass $run, array $rows): array
+    {
+        $path = "imports/{$run->operation_id}.json";
+        $data = json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        DB::afterRollBack(fn () => rescue(fn () => $this->release($path)));
+        if (! Storage::disk('local')->put($path, $data, 'private')) {
+            throw ValidationException::withMessages(['mssql' => 'Не удалось сохранить приватный снимок MSSQL.']);
+        }
+
+        return ['input_path' => $path, 'file_size' => strlen($data), 'sha256' => hash('sha256', $data)];
+    }
+
+    private function isImportFile(string $path, string $extension): bool
     {
         $uuid = pathinfo($path, PATHINFO_FILENAME);
 
-        return Str::isUuid($uuid) && $path === 'imports/'.$uuid.'.xlsx';
+        return Str::isUuid($uuid) && $path === "imports/$uuid.$extension";
     }
 
     public function release(string $path): void
     {
-        if (! $this->isWorkbook($path)) {
+        if (! $this->isImportFile($path, 'xlsx') && ! $this->isImportFile($path, 'json')) {
             return;
         }
 

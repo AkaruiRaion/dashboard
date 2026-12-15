@@ -3,6 +3,7 @@
     $months = \App\Services\Dashboard\ServiceKpiRegister::MONTHS;
     $percentage = static fn ($value) => $value === null ? '—' : $value.' %';
     $isSsz = $run?->dataset === 'ssz';
+    $isQuality = $run?->dataset === 'quality';
 @endphp
 
 <div class="space-y-4">
@@ -75,6 +76,8 @@
                                     @empty
                                         {{ $attempt->report_year ?? '—' }}
                                     @endforelse
+                                @elseif ($attempt->dataset === 'quality')
+                                    {{ $attempt->period_from }} – {{ $attempt->period_to }}
                                 @elseif ($sszFirst)
                                     {{ $sszFirst }}@if ($sszFirst !== $sszLast) – {{ $sszLast }}@endif
                                 @elseif ($first)
@@ -113,7 +116,7 @@
                 @break
             @case('partial')
                 <x-moonshine::alert class="import-result" type="warning" role="status">
-                    {{ $isSsz ? 'Книга обработана частично.' : 'Импорт завершён частично. Проверьте отклонённые строки.' }}
+                    {{ $isQuality ? 'Выгрузка обработана. Проверьте результат сверки.' : ($isSsz ? 'Книга обработана частично.' : 'Импорт завершён частично. Проверьте отклонённые строки.') }}
                 </x-moonshine::alert>
                 @break
             @case('queued')
@@ -128,19 +131,27 @@
                 @break
             @case('succeeded')
                 <x-moonshine::alert class="import-result" :type="$run->revision === null || ($isOpim && empty($opim['published'])) ? 'info' : 'success'" role="status">
-                    {{ $run->revision === null || ($isOpim && empty($opim['published'])) ? 'В этой попытке новые данные не опубликованы.' : 'Импорт завершён. Данные опубликованы.' }}
+                    @if ($isQuality)
+                        {{ $run->mode === 'check' ? 'Подключение и выгрузка проверены без публикации.' : 'Синхронизация завершена.' }}
+                    @else
+                        {{ $run->revision === null || ($isOpim && empty($opim['published'])) ? 'В этой попытке новые данные не опубликованы.' : 'Импорт завершён. Данные опубликованы.' }}
+                    @endif
                 </x-moonshine::alert>
                 @break
         @endswitch
         <div class="import-actions">
             <a href="{{ url()->query($pageUrl, ['dataset' => $run->dataset]) }}" class="btn">К журналу</a>
-            <a href="{{ $uploadUrl }}" class="btn">{{ $isSsz ? 'К журналу ССЗ' : ($isOpim ? 'К загрузке ОПиМ' : ($isKpi ? 'К загрузке KPI' : 'К загрузке оборудования')) }}</a>
+            <a href="{{ $uploadUrl }}" class="btn">{{ $isQuality ? 'К автоматизации' : ($isSsz ? 'К журналу ССЗ' : ($isOpim ? 'К загрузке ОПиМ' : ($isKpi ? 'К загрузке KPI' : 'К загрузке оборудования'))) }}</a>
         </div>
         <dl>
             <dt>Раздел и источник</dt><dd>{{ $selects['dataset'][1][$run->dataset] }} · {{ $run->source }}</dd>
-            <dt>Файл</dt><dd>{{ $run->filename ?? '—' }}@if ($run->file_size !== null) · {{ $run->file_size }} байт @endif</dd>
-            <dt>SHA-256</dt><dd class="break-all">{{ $run->sha256 ?? '—' }}</dd>
-            <dt>Указанный год</dt><dd>{{ $run->report_year ?? '—' }}</dd>
+            @if ($isQuality)
+                <dt>Период DATAD</dt><dd>{{ $run->period_from }} – {{ $run->period_to }}</dd>
+            @else
+                <dt>Файл</dt><dd>{{ $run->filename ?? '—' }}@if ($run->file_size !== null) · {{ $run->file_size }} байт @endif</dd>
+                <dt>SHA-256</dt><dd class="break-all">{{ $run->sha256 ?? '—' }}</dd>
+                <dt>Указанный год</dt><dd>{{ $run->report_year ?? '—' }}</dd>
+            @endif
             <dt>Инициатор</dt><dd>{{ $run->operator_name ?? ($run->trigger === 'automatic' ? 'Система' : '—') }}@if ($run->operator_id) (№{{ $run->operator_id }})@endif</dd>
             <dt>Способ запуска и режим</dt><dd>{{ $selects['trigger'][1][$run->trigger] }} · {{ $selects['mode'][1][$run->mode] ?? '—' }}</dd>
             @if ($run->dataset === 'equipment' && ($run->operation_id ?? null) && $run->trigger === 'automatic' && $run->mode === 'replace')
@@ -154,13 +165,15 @@
                 @endif
                 <dt>Попыток обработки</dt><dd>{{ $run->attempts }}</dd>
                 @if ($run->row_count !== null)
-                    <dt>{{ $isSsz ? 'Листов в книге' : 'Прочитано строк данных' }}</dt><dd>{{ $run->row_count }}</dd>
+                    <dt>{{ $isQuality ? 'Получено записей MSSQL' : ($isSsz ? 'Листов в книге' : 'Прочитано строк данных') }}</dt><dd>{{ $run->row_count }}</dd>
                 @endif
             @endif
             <dt>Длительность</dt><dd>{{ $run->finished_at ? (strtotime($run->finished_at) - strtotime($run->started_at)).' с' : '—' }}</dd>
             <dt>Последний подтверждённый этап</dt>
-            <dd>{{ ['registered' => 'Попытка зарегистрирована', 'validated' => 'Проверены параметры и файл', 'read' => $isSsz ? 'Открыта книга' : 'Книга прочитана', 'completed' => 'Итог зафиксирован'][$run->stage] }}</dd>
-            <dt>{{ $isSsz ? 'Последняя редакция этой загрузки' : 'Редакция публикации' }}</dt><dd>{{ $run->revision ?? '—' }}</dd>
+            <dd>{{ ['registered' => 'Попытка зарегистрирована', 'validated' => 'Проверены параметры и файл', 'read' => $isQuality ? 'Получены строки MSSQL' : ($isSsz ? 'Открыта книга' : 'Книга прочитана'), 'completed' => 'Итог зафиксирован'][$run->stage] }}</dd>
+            @unless ($isQuality)
+                <dt>{{ $isSsz ? 'Последняя редакция этой загрузки' : 'Редакция публикации' }}</dt><dd>{{ $run->revision ?? '—' }}</dd>
+            @endunless
         </dl>
 
         @if ($isSsz)
@@ -169,6 +182,8 @@
                     'processing' => !$run->finished_at, 'total' => $run->finished_at ? $run->row_count : null,
                 ])
             </section>
+        @elseif ($isQuality)
+            @include('moonshine.quality-mssql-import-results')
         @else
         @if ($isOpim)
             <p>{{ \App\Services\Dashboard\OpimRegister::NAMES[$opim['kind'] ?? ''] ?? 'ОПиМ' }} · справка №{{ $opim['registerId'] ?? '—' }} · {{ ['original' => 'Оригинал', 'project' => 'Проектный шаблон'][$opim['format'] ?? ''] ?? '—' }}</p>

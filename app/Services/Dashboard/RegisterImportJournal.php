@@ -32,6 +32,23 @@ class RegisterImportJournal
 
     public const string SSZ_SOURCE = 'ssz';
 
+    public function beginQuality(string $source, string $from, string $to, bool $checkOnly, ?int $actorId, ?string $actorName): int
+    {
+        $id = $this->begin('quality', $source, $actorId === null ? 'automatic' : 'manual', null, $actorId, $actorName, Str::uuid()->toString());
+        $this->advance($id, 'registered', [
+            'period_from' => $from, 'period_to' => $to, 'mode' => $checkOnly ? 'check' : 'skip',
+            'report_year' => substr($from, 0, 4) === substr($to, 0, 4) ? (int) substr($from, 0, 4) : null,
+        ]);
+
+        return $id;
+    }
+
+    public function finishQuality(int $id, array $items, int $received, string $status, string $stage): void
+    {
+        $this->advance($id, $stage, ['row_count' => $received, 'activity_at' => now()]);
+        $this->finish($id, $items, $status, $stage, null);
+    }
+
     public function __construct(
         private readonly RegisterInput $register,
         private readonly ServiceKpiWorkbook $kpiWorkbook,
@@ -150,6 +167,11 @@ class RegisterImportJournal
     /** @return array{id:int, counts:?array, errors:array} */
     public function process(int $id, ?string $uuid): array
     {
+        if ($uuid !== null && $this->isQualityRun($id)) {
+            app(QualityMssqlSync::class)->publish($id, $uuid);
+
+            return ['id' => $id, 'counts' => null, 'errors' => []];
+        }
         $stage = 'validated';
         $pending = $this->pending($id, $uuid);
         try {
@@ -305,6 +327,12 @@ class RegisterImportJournal
 
     public function failRun(int $id, ?string $uuid, ?string $stage = null): array
     {
+        if ($uuid !== null && $this->isQualityRun($id)) {
+            app(QualityMssqlSync::class)->recordFailure($id, $uuid, 'quality_job_error', 'Не удалось завершить публикацию качества.');
+
+            return ['id' => $id, 'counts' => null, 'errors' => []];
+        }
+
         return DB::transaction(function () use ($id, $uuid, $stage): array {
             $run = $this->pending($id, $uuid)->lockForUpdate()->first();
             if (! $run) {
@@ -328,6 +356,11 @@ class RegisterImportJournal
 
             return ['id' => $id, 'counts' => null, 'errors' => ['workbook' => [$message]]];
         }, 3);
+    }
+
+    private function isQualityRun(int $id): bool
+    {
+        return DB::table('register_import_runs')->where('id', $id)->where('source', QualityMssqlSync::SOURCE)->exists();
     }
 
     private function reject(int $id, ValidationException $error, string $stage, ?int $year = null): array

@@ -18,7 +18,7 @@ use stdClass;
 
 class RegisterImportJournalPage extends Page
 {
-    public const array DATASETS = ['equipment' => 'Оборудование', 'kpi' => 'KPI', 'opim' => 'ОПиМ', 'ssz' => 'ССЗ'];
+    public const array DATASETS = ['equipment' => 'Оборудование', 'kpi' => 'KPI', 'opim' => 'ОПиМ', 'ssz' => 'ССЗ', 'quality' => 'Качество — MSSQL'];
 
     public const array STATUSES = [
         'queued' => 'В очереди', 'running' => 'Обработка', 'retrying' => 'Технический повтор',
@@ -26,6 +26,8 @@ class RegisterImportJournalPage extends Page
     ];
 
     private const array RESULTS = ['added' => 'Добавлено', 'replaced' => 'Изменено', 'skipped' => 'Пропущено', 'rejected' => 'Отклонено'];
+
+    private const array QUALITY_RESULTS = ['conflict' => 'Конфликты', 'missing' => 'Исчезли из выгрузки'];
 
     private const array REASONS = [
         'new_engine' => 'новая позиция',
@@ -44,7 +46,7 @@ class RegisterImportJournalPage extends Page
 
     private const array SELECTS = [
         'dataset' => ['Раздел', self::DATASETS],
-        'mode' => ['Режим', ['skip' => 'Пропуск', 'replace' => 'Замена']],
+        'mode' => ['Режим', ['skip' => 'Пропуск', 'replace' => 'Замена', 'check' => 'Проверка подключения']],
         'trigger' => ['Способ запуска', ['manual' => 'Вручную', 'automatic' => 'Автоматически']],
         'status' => ['Статус', self::STATUSES],
     ];
@@ -66,23 +68,23 @@ class RegisterImportJournalPage extends Page
             'run' => ['nullable', 'integer', 'min:1'],
             'item' => ['nullable', 'integer', 'min:1'],
             'revision_month' => ['nullable', 'integer', 'between:1,12'],
-            'result' => ['nullable', 'in:'.implode(',', array_keys(self::RESULTS))],
+            'result' => ['nullable', 'in:'.implode(',', array_keys(self::RESULTS + self::QUALITY_RESULTS))],
             'filename' => ['nullable', 'string', 'max:255'],
             'dataset' => ['nullable', 'in:'.implode(',', array_keys(self::DATASETS))],
             'year' => ['nullable', 'integer', 'between:1900,9998'],
             'month' => ['nullable', 'integer', 'between:1,12'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
-            'mode' => ['nullable', 'in:skip,replace'],
+            'mode' => ['nullable', 'in:'.implode(',', array_keys(self::SELECTS['mode'][1]))],
             'trigger' => ['nullable', 'in:manual,automatic'],
             'status' => ['nullable', 'in:'.implode(',', array_keys(self::SELECTS['status'][1]))],
         ]);
         abort_if((isset($filters['item']) || isset($filters['revision_month'])) && ! isset($filters['run']), 404);
         $pageUrl = $this->getUrl();
         $selects = self::SELECTS;
-        $results = self::RESULTS;
         $reasons = self::REASONS;
         $run = isset($filters['run']) ? DB::table('register_import_runs')->where('id', $filters['run'])->firstOrFail() : null;
+        $results = self::RESULTS + ($run?->dataset === 'quality' ? self::QUALITY_RESULTS : []);
         $viewData = $run ? $this->details($run, $filters) : $this->listing($filters);
 
         return [Box::make($run ? 'Попытка №'.$run->id : 'Попытки импорта', [
@@ -194,6 +196,13 @@ class RegisterImportJournalPage extends Page
 
                 return $item;
             });
+        if ($run->dataset === 'quality') {
+            abort_if(isset($filters['item']), 404);
+            $counts = (clone $query)->selectRaw('reason, result, COUNT(*) AS quantity')->groupBy('result', 'reason')->get();
+            $uploadUrl = app(ImportAutomationPage::class)->getUrl();
+
+            return compact('items', 'counts', 'uploadUrl', 'isOpim', 'isKpi');
+        }
         $counts = (clone $query)->tap($this->countableItems(...))
             ->select('result')->selectRaw('COUNT(*) AS quantity')->groupBy('result')->pluck('quantity', 'result');
         $periods = $isKpi ? [] : (clone $query)->whereNotNull('year')->distinct()->orderBy('year')->pluck('year');
