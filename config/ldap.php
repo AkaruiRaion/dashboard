@@ -3,6 +3,7 @@
 use App\Models\MoonshineUser;
 
 return [
+    'enabled' => env('LDAP_ENABLED', true),
 
     /*
     |--------------------------------------------------------------------------

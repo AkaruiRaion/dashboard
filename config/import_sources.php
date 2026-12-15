@@ -13,7 +13,7 @@ foreach (['equipment' => 60, 'kpi' => 60, 'opim' => 30, 'ssz' => 15] as $source 
         'format' => $source === 'opim' ? 'original' : 'xlsx',
         'year' => env($prefix.'YEAR'),
         'mode' => env($prefix.'MODE', 'skip'),
-        'max_bytes' => (int) env($prefix.'MAX_BYTES', ImportFiles::MAX_BYTES),
+        'max_bytes' => (int) env($prefix.'MAX_BYTES', ImportFiles::maxBytes($source)),
         'ready' => env($prefix.'READY', ''),
         'stable' => filter_var(env($prefix.'STABLE', true), FILTER_VALIDATE_BOOL),
     ];

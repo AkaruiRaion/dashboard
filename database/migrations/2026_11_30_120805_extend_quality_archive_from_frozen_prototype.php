@@ -14,6 +14,10 @@ return new class extends Migration
 
     public function up(): void
     {
+        if (! config('dashboard.load_prototype_data')) {
+            return;
+        }
+
         $rows = $this->archive();
         if (count($rows) !== 9 || count(array_unique(array_column($rows, 'source_key'))) !== 9 || array_sum(array_column($rows, 'quantity')) !== 9) {
             throw new RuntimeException('Состав ноябрьского архива качества расходится с утверждённым макетом.');
@@ -23,6 +27,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (! config('dashboard.load_prototype_data')) {
+            return;
+        }
+
         DB::table('quality_act_records')->whereIn('source_key', array_column($this->archive(), 'source_key'))->delete();
     }
 };

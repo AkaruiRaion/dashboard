@@ -121,12 +121,35 @@ class SszImportTest extends TestCase
     {
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
 
-        $this->postJson(route('moonshine.ssz-import.store'), ['workbook' => UploadedFile::fake()->create('oversized.xlsx', 8193)])
+        $this->postJson(route('moonshine.ssz-import.store'), ['workbook' => UploadedFile::fake()->create('oversized.xlsx', 16385)])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.workbook.0', 'Размер книги превышает 8 МиБ.');
+            ->assertJsonPath('errors.workbook.0', 'Размер книги превышает 16 МиБ.');
 
         $this->assertDatabaseCount('ssz_import_runs', 0);
         $this->assertDatabaseCount('ssz_rows', 0);
+    }
+
+    public function test_a_12_9_mib_workbook_is_published_through_the_upload_and_journal(): void
+    {
+        $this->withoutVite()->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->get(app(SszImportPage::class)->getUrl())->assertOk()->assertSeeText('Формат XLSX, до 16 МиБ.');
+        $path = tempnam(storage_path('framework/cache'), 'ssz-test-');
+        try {
+            $this->sszBook($path, ['07.01' => ['T5' => 25, 'U5' => 24]]);
+            $this->padSszBook($path, 12 * 1024 * 1024 + 900 * 1024);
+            $this->assertSame(12.9, round(filesize($path) / 1024 ** 2, 1));
+            $this->post(route('moonshine.ssz-import.store'), ['workbook' => new UploadedFile($path, 'ССЗ.xlsx', test: true)], ['Accept' => 'application/json'])
+                ->assertOk();
+            $this->assertDatabaseHas('register_import_runs', ['dataset' => 'ssz', 'status' => 'succeeded', 'file_size' => filesize($path)]);
+            $this->assertDatabaseHas('ssz_rows', ['report_date' => '2027-01-07', 'plan' => 25, 'fact' => 24]);
+
+            $this->padSszBook($path, 16 * 1024 * 1024);
+            $result = app(RegisterImportJournal::class)->ssz($path, 'oversized.xlsx');
+            $this->assertDatabaseHas('register_import_items', ['run_id' => $result['id'], 'message' => 'Размер книги превышает 16 МиБ.']);
+            $this->assertDatabaseCount('ssz_rows', 14);
+        } finally {
+            unlink($path);
+        }
     }
 
     public function test_xhr_upload_links_to_the_attempt_with_partially_published_results(): void

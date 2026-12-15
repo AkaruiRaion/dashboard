@@ -59,10 +59,10 @@ return new class extends Migration
 
     private function catalog(): array
     {
-        $archive = json_decode(file_get_contents(database_path('seeders/service-kpi-2026.json')), true, flags: JSON_THROW_ON_ERROR);
+        $groups = json_decode(file_get_contents(database_path('seeders/service-kpi-reference.json')), true, flags: JSON_THROW_ON_ERROR);
         $mapping = json_decode(file_get_contents(database_path('seeders/service-kpi-identifiers-2026.json')), true, flags: JSON_THROW_ON_ERROR);
         $catalog = $groupCodes = $indicatorCodes = [];
-        foreach ($archive['services'] as $group) {
+        foreach ($groups as $group) {
             $id = $group['id'];
             $approved = $mapping[$id] ?? [];
             $code = $approved['code'] ?? '';

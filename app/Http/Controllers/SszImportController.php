@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\MoonShine\Pages\SszImportPage;
+use App\Services\Dashboard\ImportFiles;
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\SszRegister;
 use Illuminate\Http\JsonResponse;
@@ -27,11 +28,11 @@ class SszImportController extends Controller
         $user = $request->user();
         abort_unless($user->isSuperUser(), 403);
         $data = $request->validate([
-            'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192'],
+            'workbook' => ['required', 'file', 'extensions:xlsx', 'max:'.intdiv(ImportFiles::SSZ_MAX_BYTES, 1024)],
             'mode' => ['prohibited'], 'replace' => ['prohibited'],
         ], [
             'workbook.extensions' => 'Сохраните книгу в формате XLSX и загрузите её повторно.',
-            'workbook.max' => 'Размер книги превышает 8 МиБ.',
+            'workbook.max' => ImportFiles::sizeError('ssz'),
         ]);
         $file = $data['workbook'];
         $result = $journal->ssz($file->getRealPath(), $file->getClientOriginalName(), 'manual', $user->id, $user->name);

@@ -41,7 +41,7 @@ class HybridAuthenticationService
             return $user;
         }
 
-        if ($user !== null && (! $user->isLdap() || ! Str::isUuid($user->ldap_guid ?? ''))) {
+        if (! config('ldap.enabled') || ($user !== null && (! $user->isLdap() || ! Str::isUuid($user->ldap_guid ?? '')))) {
             $this->invalidCredentials();
         }
 

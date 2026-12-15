@@ -11,7 +11,6 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $rows = json_decode(file_get_contents(database_path('seeders/equipment-repairs-2026.json')), true, flags: JSON_THROW_ON_ERROR);
         Schema::create('equipment_repair_archive', function (Blueprint $table): void {
             $table->string('source_key')->primary();
             $table->unsignedSmallInteger('year');
@@ -28,6 +27,11 @@ return new class extends Migration
             $table->unsignedInteger('source_row');
             $table->string('source');
         });
+        if (! config('dashboard.load_prototype_data')) {
+            return;
+        }
+
+        $rows = json_decode(file_get_contents(database_path('seeders/equipment-repairs-2026.json')), true, flags: JSON_THROW_ON_ERROR);
         foreach (array_chunk($rows, 50) as $chunk) {
             DB::table('equipment_repair_archive')->insert(array_map(static fn (array $row): array => [
                 ...$row, 'year' => 2026,

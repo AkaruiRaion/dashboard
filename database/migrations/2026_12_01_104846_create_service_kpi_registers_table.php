@@ -12,7 +12,6 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $archive = json_decode(file_get_contents(database_path('seeders/service-kpi-2026.json')), true, flags: JSON_THROW_ON_ERROR);
         Schema::create('service_kpi_registers', function (Blueprint $table): void {
             $table->unsignedSmallInteger('year')->primary();
             $table->string('file');
@@ -24,6 +23,11 @@ return new class extends Migration
         Schema::table('divisions', function (Blueprint $table): void {
             $table->boolean('service_kpi_import')->default(false);
         });
+        if (! config('dashboard.load_prototype_data')) {
+            return;
+        }
+
+        $archive = json_decode(file_get_contents(database_path('seeders/service-kpi-2026.json')), true, flags: JSON_THROW_ON_ERROR);
         DB::table('service_kpi_registers')->insert([
             'year' => 2026, 'file' => $archive['file'], 'sheet' => $archive['sheet'],
             'months' => json_encode($archive['months'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),

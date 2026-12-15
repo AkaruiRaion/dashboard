@@ -178,6 +178,30 @@ class ImportSourcesTest extends TestCase
         $this->assertDatabaseCount('register_import_runs', 0);
     }
 
+    public function test_smb_accepts_large_ssz_books_and_keeps_the_other_sources_at_8_mib(): void
+    {
+        $this->configure('ssz', ['enabled' => true]);
+        $this->book('ssz', 1);
+        $this->padSszBook($this->path, 12 * 1024 * 1024 + 900 * 1024);
+        $this->poll('ssz');
+        $this->consume('imports');
+        $this->assertSame('succeeded', $this->state('ssz')['result']);
+
+        config([
+            'import_sources.sources.equipment.enabled' => true,
+            'import_sources.sources.equipment.directory' => dirname($this->path),
+            'import_sources.sources.equipment.filename' => basename($this->path),
+            'import_sources.sources.equipment.ready' => 'rename',
+        ]);
+        $this->poll('equipment');
+        $this->assertSame('too_large', $this->state('equipment')['diagnostic']);
+
+        $this->padSszBook($this->path, 16 * 1024 * 1024);
+        $this->poll('ssz');
+        $this->assertSame('too_large', $this->state('ssz')['diagnostic']);
+        $this->assertDatabaseCount('register_import_runs', 1);
+    }
+
     public function test_registration_and_state_roll_back_together_and_a_lost_job_is_resumed(): void
     {
         $this->configure('equipment', ['enabled' => true]);

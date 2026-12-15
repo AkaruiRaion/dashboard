@@ -20,6 +20,7 @@
         :action="route('moonshine.ssz-import.store')"
         :template-url="route('moonshine.ssz-import.template')"
         history-url="#ssz-import-history"
+        :max-mib="intdiv(\App\Services\Dashboard\ImportFiles::SSZ_MAX_BYTES, 1024 * 1024)"
         unit="Один лист на отчётный день"
         submit-label="Загрузить и опубликовать новые дни"
     >

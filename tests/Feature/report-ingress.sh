@@ -23,12 +23,13 @@ fpm=${PHP_FPM:-php-fpm8.5}
     echo "daemon off; pid $work/nginx.pid; error_log $work/nginx.log;"
     echo "user $(id -un) $(id -gn); events {} http {"
     echo "client_body_temp_path $work/body; fastcgi_temp_path $work/fastcgi;"
-    sed -e "s|/srv/dashboard/resources/nginx|$project/resources/nginx|g" \
-        -e "s|/srv/dashboard/public|$work/public|g" \
-        -e "s|listen 80;|listen unix:$work/http.sock;|g" \
+    sed "s|/etc/nginx/dashboard|$project/resources/nginx|g" "$project/resources/nginx/report-window.conf"
+    sed -e "s|/srv/dashboard/current/public|$work/public|g" \
+        -e "s|listen 443 ssl;|listen unix:$work/http.sock;|g" \
+        -e '/^[[:space:]]*ssl_certificate/d' \
         -e "s|/var/log/nginx/dashboard-reports.log|$work/requests.log|g" \
         -e "s|include fastcgi_params;|include $params;|g" \
-        -e "s|/run/php/php8.5-fpm.sock|$work/fpm.sock|g" "$project/resources/nginx/dashboard.conf"
+        -e "s|/run/php/dashboard.sock|$work/fpm.sock|g" "$project/resources/nginx/dashboard.conf"
     echo '}'
 } > "$work/nginx.conf"
 cat > "$work/fpm.conf" <<EOF

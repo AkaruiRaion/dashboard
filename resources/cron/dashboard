@@ -1,0 +1,4 @@
+SHELL=/bin/sh
+PATH=/usr/bin:/bin
+
+* * * * * dashboard cd /srv/dashboard/current && umask 027 && /usr/bin/php8.5 -d sys_temp_dir=/srv/dashboard/shared/storage/app/private/tmp artisan schedule:run --no-interaction >> /srv/dashboard/shared/storage/logs/scheduler.log 2>&1

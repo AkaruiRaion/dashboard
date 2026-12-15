@@ -27,6 +27,7 @@
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="DB_URL" value=""/>
+        <env name="DASHBOARD_LOAD_PROTOTYPE_DATA" value="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="EQUIPMENT_IMPORT_ASYNC" value="false"/>

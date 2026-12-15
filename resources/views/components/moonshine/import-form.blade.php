@@ -5,6 +5,7 @@
     'unit',
     'submitLabel' => 'Загрузить и опубликовать',
     'historyUrl' => null,
+    'maxMib' => 8,
     'errorBag' => $errors->getBag('default'),
 ])
 
@@ -14,7 +15,7 @@
         <p>{{ $slot }}</p>
         <dl class="import-facts">
             <div><dt>Единица загрузки</dt><dd>{{ $unit }}</dd></div>
-            <div><dt>Формат файла</dt><dd>XLSX · до 8 МиБ</dd></div>
+            <div><dt>Формат файла</dt><dd>XLSX · до {{ $maxMib }} МиБ</dd></div>
         </dl>
         @isset($details)
             {{ $details }}
@@ -52,7 +53,7 @@
             @php($fileErrors = $errorBag->get('workbook'))
             <div class="import-file">
                 <label class="form-label" for="{{ $id }}-workbook">Книга для загрузки</label>
-                <p id="{{ $id }}-file-help" class="import-help">Формат XLSX, до 8 МиБ.</p>
+                <p id="{{ $id }}-file-help" class="import-help">Формат XLSX, до {{ $maxMib }} МиБ.</p>
                 <input class="form-input" id="{{ $id }}-workbook" name="workbook" type="file" accept=".xlsx" required
                     aria-describedby="{{ $id }}-file-help {{ $id }}-file-errors" @if ($fileErrors) aria-invalid="true" @endif>
                 <ul class="import-errors" id="{{ $id }}-file-errors" data-upload-file-errors role="alert" @if (!$fileErrors) hidden @endif>

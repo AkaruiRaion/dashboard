@@ -11,19 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $statement = json_decode(file_get_contents(database_path('seeders/cash-flow-2026.json')), true, flags: JSON_THROW_ON_ERROR);
-        foreach ($statement['periods'] as &$period) {
-            $period['inflow'] = $period['outflow'] = null;
-            foreach ($period['accounts'] as &$account) {
-                $account['amounts'] = [null, null, null];
-            }
-            unset($account);
-        }
-        unset($period);
-        foreach ($statement['articles'] as &$article) {
-            $article['values'] = array_fill(0, 12, null);
-        }
-        unset($article);
+        $statement = json_decode(file_get_contents(database_path('seeders/cash-flow-reference.json')), true, flags: JSON_THROW_ON_ERROR);
         Schema::create('cash_flow_statements', function (Blueprint $table): void {
             $table->unsignedSmallInteger('year')->primary();
             $table->json('periods');

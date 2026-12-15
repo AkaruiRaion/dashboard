@@ -147,7 +147,7 @@ class ImportSources
             || str_starts_with($filename, '~$') || strtolower(pathinfo($filename, PATHINFO_EXTENSION)) !== 'xlsx'
             || $config['format'] !== ($source === 'opim' ? 'original' : 'xlsx') || $config['mode'] !== 'skip'
             || ($year !== null && filter_var($year, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1900, 'max_range' => 9998]]) === false)
-            || $limit < 1 || $limit > ImportFiles::MAX_BYTES || $config['interval'] < 1
+            || $limit < 1 || $limit > ImportFiles::maxBytes($source) || $config['interval'] < 1
             || ! in_array($config['ready'], ['rename', 'marker'], true)) {
             return 'invalid_configuration';
         }

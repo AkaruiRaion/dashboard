@@ -685,8 +685,8 @@ class RegisterImportJournal
         if (strtolower(pathinfo($filename ?? '', PATHINFO_EXTENSION)) !== 'xlsx') {
             throw ValidationException::withMessages(['workbook' => 'Выберите книгу Excel в формате XLSX.']);
         }
-        if ($size > ImportFiles::MAX_BYTES) {
-            throw ValidationException::withMessages(['workbook' => 'Размер книги превышает 8 МиБ.']);
+        if ($size > ImportFiles::maxBytes($dataset)) {
+            throw ValidationException::withMessages(['workbook' => ImportFiles::sizeError($dataset)]);
         }
         $this->advance($run, 'validated');
 

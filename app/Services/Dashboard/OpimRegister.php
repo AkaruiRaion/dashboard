@@ -48,7 +48,8 @@ class OpimRegister
         }
         $fields = json_decode($sheet->fields, true, flags: JSON_THROW_ON_ERROR);
 
-        return ['kind' => $kind, 'reportYear' => (int) $parts[2], 'id' => (int) $sheet->id, 'name' => $sheet->name, 'source' => $sheet->source, 'asOf' => $sheet->as_of,
+        return ['kind' => $kind, 'reportYear' => (int) $parts[2], 'id' => (int) $sheet->id, 'name' => $sheet->name, 'source' => $sheet->source,
+            'asOf' => (int) $sheet->revision === 0 ? null : $sheet->as_of,
             'revision' => (int) $sheet->revision, 'fields' => array_values(array_filter($fields, static fn (array $field): bool => $field[0] !== 'specSuffix')),
             'rows' => json_decode($sheet->positions, true, flags: JSON_THROW_ON_ERROR)];
     }

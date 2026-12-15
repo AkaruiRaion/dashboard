@@ -15,6 +15,20 @@ class ImportFiles
 {
     public const int MAX_BYTES = 8 * 1024 * 1024;
 
+    public const int SSZ_MAX_BYTES = 16 * 1024 * 1024;
+
+    public static function maxBytes(string $dataset): int
+    {
+        return $dataset === 'ssz' ? self::SSZ_MAX_BYTES : self::MAX_BYTES;
+    }
+
+    public static function sizeError(string $dataset): string
+    {
+        $limit = intdiv(self::maxBytes($dataset), 1024 * 1024);
+
+        return "Размер книги превышает $limit МиБ.";
+    }
+
     /** @param resource $input */
     public function stage(string $path, $input, int $limit): int
     {

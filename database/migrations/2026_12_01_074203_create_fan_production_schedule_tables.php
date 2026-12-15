@@ -11,7 +11,6 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $rows = json_decode(file_get_contents(database_path('seeders/fan-production-schedule.json')), true, flags: JSON_THROW_ON_ERROR);
         Schema::create('fan_schedule_months', function (Blueprint $table): void {
             $table->char('month', 7)->primary();
             $table->date('as_of')->nullable();
@@ -31,6 +30,11 @@ return new class extends Migration
             $table->boolean('fan_schedule_entry')->default(false);
             $table->boolean('fan_schedule_import')->default(false);
         });
+        if (! config('dashboard.load_prototype_data')) {
+            return;
+        }
+
+        $rows = json_decode(file_get_contents(database_path('seeders/fan-production-schedule.json')), true, flags: JSON_THROW_ON_ERROR);
         DB::table('fan_schedule_months')->insert([
             ['month' => '2026-10', 'as_of' => null],
             ['month' => '2026-11', 'as_of' => '2026-11-20'],

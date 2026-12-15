@@ -14,6 +14,10 @@ return new class extends Migration
 
     public function up(): void
     {
+        if (! config('dashboard.load_prototype_data')) {
+            return;
+        }
+
         $rows = [];
         foreach ($this->archive() as $record) {
             if ($record['provenance'] !== 'REAL' || $record['source'] !== 'quality') {
@@ -35,6 +39,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (! config('dashboard.load_prototype_data')) {
+            return;
+        }
+
         DB::table('quality_act_records')->whereIn('source_key', array_column($this->archive(), 'id'))->delete();
     }
 };

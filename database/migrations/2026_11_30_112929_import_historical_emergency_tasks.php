@@ -10,7 +10,9 @@ return new class extends Migration
 {
     public function up(): void
     {
-        (new EmergencyTaskSeeder)->run();
+        if (config('dashboard.load_prototype_data')) {
+            (new EmergencyTaskSeeder)->run();
+        }
     }
 
     public function down(): void

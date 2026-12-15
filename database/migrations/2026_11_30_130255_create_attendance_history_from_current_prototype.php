@@ -11,10 +11,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $archive = json_decode(file_get_contents(database_path('seeders/attendance-history-current.json')), true, flags: JSON_THROW_ON_ERROR);
-        if (count($archive['meetings']) !== 15 || count($archive['facts']) !== 322 || count(array_unique(array_column($archive['facts'], 'id'))) !== 322) {
-            throw new RuntimeException('Состав архива явки не соответствует утверждённому макету.');
-        }
+        $archive = $this->archive();
         Schema::create('attendance_history_meetings', function (Blueprint $table): void {
             $table->string('id')->primary();
             $table->date('date')->index();
@@ -30,6 +27,10 @@ return new class extends Migration
             $table->json('report');
             $table->json('fact');
         });
+        if ($archive === null) {
+            return;
+        }
+
         DB::table('attendance_history_meetings')->insert($archive['meetings']);
         foreach (array_chunk($archive['facts'], 50) as $batch) {
             $rows = array_map(fn (array $row): array => [...$row,
@@ -37,6 +38,20 @@ return new class extends Migration
                 'fact' => json_encode($row['fact'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)], $batch);
             DB::table('attendance_history_facts')->insert($rows);
         }
+    }
+
+    private function archive(): ?array
+    {
+        if (! config('dashboard.load_prototype_data')) {
+            return null;
+        }
+
+        $archive = json_decode(file_get_contents(database_path('seeders/attendance-history-current.json')), true, flags: JSON_THROW_ON_ERROR);
+        if (count($archive['meetings']) !== 15 || count($archive['facts']) !== 322 || count(array_unique(array_column($archive['facts'], 'id'))) !== 322) {
+            throw new RuntimeException('Состав архива явки не соответствует утверждённому макету.');
+        }
+
+        return $archive;
     }
 
     public function down(): void

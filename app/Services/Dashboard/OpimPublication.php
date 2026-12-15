@@ -23,7 +23,7 @@ class OpimPublication
         return DB::transaction(function () use ($kind, $year, $book, $replace, $original, $record, $duplicate): array {
             $date = $book['asOf'];
             $sheet = $this->register->annual($kind, $year, $date);
-            if ($original && $date < $sheet['asOf']) {
+            if ($original && $sheet['asOf'] !== null && $date < $sheet['asOf']) {
                 throw ValidationException::withMessages(['workbook' => "Дата состояния $date раньше опубликованной {$sheet['asOf']}."]);
             }
             $counts = ['added' => 0, 'skipped' => 0, 'replaced' => 0];

@@ -9,7 +9,6 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $rows = json_decode(file_get_contents(database_path('seeders/engine-register.json')), true, flags: JSON_THROW_ON_ERROR);
         Schema::create('engine_register', function (Blueprint $table): void {
             $table->id();
             $table->string('engine')->unique();
@@ -22,6 +21,14 @@ return new class extends Migration
             $table->unsignedInteger('source_row')->nullable();
             $table->unsignedInteger('revision')->default(1);
         });
+        Schema::table('divisions', function (Blueprint $table): void {
+            $table->boolean('engine_register_entry')->default(false);
+        });
+        if (! config('dashboard.load_prototype_data')) {
+            return;
+        }
+
+        $rows = json_decode(file_get_contents(database_path('seeders/engine-register.json')), true, flags: JSON_THROW_ON_ERROR);
         foreach ($rows as &$row) {
             $row['area'] = match ($row['region']) {
                 'Казахстан', 'Узбекистан', 'Туркменистан' => 'foreign',
@@ -34,9 +41,6 @@ return new class extends Migration
             foreach (array_chunk($rows, 80) as $chunk) {
                 DB::table('engine_register')->insert($chunk);
             }
-        });
-        Schema::table('divisions', function (Blueprint $table): void {
-            $table->boolean('engine_register_entry')->default(false);
         });
     }
 

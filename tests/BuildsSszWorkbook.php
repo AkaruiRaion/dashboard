@@ -8,6 +8,20 @@ use ZipArchive;
 
 trait BuildsSszWorkbook
 {
+    private function padSszBook(string $path, int $bytes): void
+    {
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($path));
+        $entry = 'xl/media/test-padding.bin';
+        if ($zip->locateName($entry) !== false) {
+            $this->assertTrue($zip->deleteName($entry));
+        }
+        $this->assertTrue($zip->addFromString($entry, str_repeat('0', $bytes)));
+        $this->assertTrue($zip->setCompressionName($entry, ZipArchive::CM_STORE));
+        $this->assertTrue($zip->close());
+        clearstatcache(true, $path);
+    }
+
     private function sszBook(string $path, array $days, int $year = 2027): void
     {
         copy(base_path('storage/app/excel-templates/ssz-project.xlsx'), $path);
