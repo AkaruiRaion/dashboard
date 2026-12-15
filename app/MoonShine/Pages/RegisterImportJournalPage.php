@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Pages;
 
+use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\ServiceKpiRegister;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -18,6 +19,11 @@ class RegisterImportJournalPage extends Page
 {
     public const array DATASETS = ['equipment' => 'Оборудование', 'kpi' => 'KPI', 'opim' => 'ОПиМ'];
 
+    public const array STATUSES = [
+        'queued' => 'В очереди', 'running' => 'Обработка', 'retrying' => 'Технический повтор',
+        'succeeded' => 'Обработана', 'partial' => 'Частично обработана', 'failed' => 'Ошибка',
+    ];
+
     private const array RESULTS = ['added' => 'Добавлено', 'replaced' => 'Изменено', 'skipped' => 'Пропущено', 'rejected' => 'Отклонено'];
 
     private const array REASONS = [
@@ -27,6 +33,7 @@ class RegisterImportJournalPage extends Page
         'new_period' => 'новый месяц',
         'new_key' => 'новый цех в опубликованном месяце',
         'unchanged' => 'значения совпали',
+        'same_workbook' => 'книга уже обработана',
         'different' => 'значения отличаются, оставлены прежние',
         'missing_value' => 'заполнен пропуск',
         'empty_cell' => 'пустая ячейка',
@@ -38,10 +45,7 @@ class RegisterImportJournalPage extends Page
         'dataset' => ['Раздел', self::DATASETS],
         'mode' => ['Режим', ['skip' => 'Пропуск', 'replace' => 'Замена']],
         'trigger' => ['Способ запуска', ['manual' => 'Вручную', 'automatic' => 'Автоматически']],
-        'status' => ['Статус', [
-            'queued' => 'В очереди', 'running' => 'Обработка', 'retrying' => 'Технический повтор',
-            'succeeded' => 'Обработана', 'partial' => 'Частично обработана', 'failed' => 'Ошибка',
-        ]],
+        'status' => ['Статус', self::STATUSES],
     ];
 
     public function getTitle(): string
@@ -144,8 +148,10 @@ class RegisterImportJournalPage extends Page
 
     private function countableItems(Builder $query): void
     {
-        $query->where(fn (Builder $items) => $items->where('result', '<>', 'rejected')
-            ->orWhere(fn (Builder $row) => $row->whereNotNull('row_number')->where(fn (Builder $reason) => $reason->whereNull('reason')->orWhere('reason', '<>', 'structure'))));
+        $query->where('result', '<>', RegisterImportJournal::OPIM_PARAMETERS)
+            ->where(fn (Builder $items) => $items->where('result', '<>', 'rejected')
+                ->orWhere(fn (Builder $row) => $row->whereNotNull('row_number')->where(fn (Builder $reason) => $reason->whereNull('reason')->orWhere('reason', '<>', 'structure'))));
+        $query->where(fn (Builder $items) => $items->whereNull('reason')->orWhere('reason', '<>', 'same_workbook'));
     }
 
     private function withActualMonths(Builder $items): void
@@ -158,7 +164,7 @@ class RegisterImportJournalPage extends Page
         $isOpim = $run->dataset === 'opim';
         $isKpi = $run->dataset === 'kpi';
         abort_if(isset($filters['revision_month']) && ! $isKpi, 404);
-        $query = DB::table('register_import_items')->where('run_id', $run->id);
+        $query = DB::table('register_import_items')->where('run_id', $run->id)->where('result', '<>', RegisterImportJournal::OPIM_PARAMETERS);
         $items = (clone $query)->when(isset($filters['result']), fn (Builder $items) => $items->where('result', $filters['result']))
             ->orderBy('id')->simplePaginate(40)->withQueryString()->through(static function (stdClass $item): stdClass {
                 $item->details = $item->details === null ? [] : json_decode($item->details, true, flags: JSON_THROW_ON_ERROR);
@@ -170,7 +176,9 @@ class RegisterImportJournalPage extends Page
         $periods = $isKpi ? [] : (clone $query)->whereNotNull('year')->distinct()->orderBy('year')->pluck('year');
         $item = isset($filters['item']) ? $query->where('id', $filters['item'])->firstOrFail() : null;
         $history = $item ? $this->equipmentHistory($run, $item) : null;
-        $opim = $isOpim ? json_decode((clone $query)->orderBy('id')->value('details') ?? '[]', true, flags: JSON_THROW_ON_ERROR) : [];
+        $opimRuns = $isOpim ? app(RegisterImportJournal::class)->opimResults($run->id) : [];
+        $opim = $isOpim ? reset($opimRuns)['details'] : [];
+        $relatedOpim = $isOpim && count($opimRuns) > 1 ? end($opimRuns) : null;
         $register = $isOpim && isset($opim['registerId']) ? DB::table('opim_registers')->where('id', $opim['registerId'])->first(['revision', 'fields', 'source']) : null;
         $labels = $register ? array_column(json_decode($register->fields, true, flags: JSON_THROW_ON_ERROR), 1, 0) : [];
         $labels += ['vatMode' => 'Режим НДС', 'timingOverride314' => 'Ручной срок', 'currency' => 'Валюта'];
@@ -187,7 +195,7 @@ class RegisterImportJournalPage extends Page
 
         $uploadUrl = url()->query(app(RegisterImportPage::SOURCES[$run->dataset])->getUrl(), $run->report_year ? ['year' => $run->report_year] : []);
 
-        return compact('isOpim', 'opim', 'register', 'labels', 'items', 'counts', 'periods', 'item', 'history', 'currentRevision', 'isKpi', 'revisions', 'snapshot', 'uploadUrl');
+        return compact('isOpim', 'opim', 'relatedOpim', 'register', 'labels', 'items', 'counts', 'periods', 'item', 'history', 'currentRevision', 'isKpi', 'revisions', 'snapshot', 'uploadUrl');
     }
 
     private function equipmentHistory(stdClass $run, stdClass $item): array

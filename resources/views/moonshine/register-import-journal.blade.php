@@ -108,17 +108,7 @@
             @case('retrying')
             @case('running')
                 @if ($run->operation_id ?? null)
-                    <div class="import-progress" data-import-status="{{ route('moonshine.register-import.status', $run->id) }}"
-                        data-state="{{ $run->status }}" data-stage="{{ $run->stage }}" data-attempts="{{ $run->attempts }}">
-                        <div class="import-progress-heading" role="status">
-                            <span class="import-spinner" aria-hidden="true"></span>
-                            <span>{{ $selects['status'][1][$run->status] }}.
-                                @if ($run->status === 'retrying') После технической ошибки сервер повторит обработку автоматически. @endif
-                            </span>
-                            <a class="link" href="{{ request()->fullUrl() }}">Обновить статус</a>
-                        </div>
-                    </div>
-                    @vite('resources/js/register-import.js')
+                    <x-moonshine.import-run-status :run="$run->id" :state="$run->status" :stage="$run->stage" :attempts="$run->attempts" />
                 @else
                     <x-moonshine::alert class="import-result" type="warning" role="status">Окончание не зафиксировано. Загрузка может ещё обрабатываться.</x-moonshine::alert>
                 @endif
@@ -161,13 +151,30 @@
         </dl>
 
         @if ($isOpim)
-            <p>{{ \App\Services\Dashboard\OpimRegister::NAMES[$opim['kind'] ?? ''] ?? 'ОПиМ' }} · справка №{{ $opim['registerId'] ?? '—' }} · {{ ($opim['format'] ?? '') === 'original' ? 'Оригинал' : 'Проектный шаблон' }}</p>
-            @isset($opim['inputDate'])
-                <p>Дата книги {{ $opim['inputDate'] }} · {{ implode(' / ', $opim['blocks']) }} · дата справки до загрузки {{ $opim['beforeDate'] ?? '—' }}, после {{ $opim['actualDate'] ?? '—' }}</p>
+            <p>{{ \App\Services\Dashboard\OpimRegister::NAMES[$opim['kind'] ?? ''] ?? 'ОПиМ' }} · справка №{{ $opim['registerId'] ?? '—' }} · {{ ['original' => 'Оригинал', 'project' => 'Проектный шаблон'][$opim['format'] ?? ''] ?? '—' }}</p>
+            @isset($opim['sheetId'])
+                <p>Выбранная справка №{{ $opim['sheetId'] }}.</p>
             @endisset
-            @isset($opim['related'])
-                <a class="link" href="{{ url()->query($pageUrl,['run'=>$opim['related']]) }}">Связанная попытка №{{ $opim['related'] }}</a>
-            @endisset
+            @if (isset($opim['inputDate']) || isset($opim['asOf']))
+                <p>Дата книги {{ $opim['inputDate'] ?? $opim['asOf'] }}
+                    @if (!empty($opim['blocks'])) · {{ implode(' / ', $opim['blocks']) }} @endif
+                    · дата справки до загрузки {{ $opim['beforeDate'] ?? '—' }}, после {{ $opim['actualDate'] ?? '—' }}</p>
+            @endif
+            @if ($relatedOpim)
+                @php
+                    $relatedUrl = url()->query($pageUrl, ['run' => $relatedOpim['id']]);
+                @endphp
+                @if (in_array($relatedOpim['status'], ['queued', 'running', 'retrying'], true))
+                    <x-moonshine.import-run-status :run="$relatedOpim['id']" :state="$relatedOpim['status']" :stage="$relatedOpim['stage']" :attempts="$relatedOpim['attempts']">
+                        <a class="link" href="{{ $relatedUrl }}">Связанная попытка №{{ $relatedOpim['id'] }}</a> ·
+                    </x-moonshine.import-run-status>
+                @else
+                    <p><a class="link" href="{{ $relatedUrl }}">Связанная попытка №{{ $relatedOpim['id'] }}</a> · {{ $selects['status'][1][$relatedOpim['status']] }}.</p>
+                    @if (in_array('succeeded', [$run->status, $relatedOpim['status']], true) && in_array('failed', [$run->status, $relatedOpim['status']], true))
+                        <p>Одна справка обработана, вторая требует повторной загрузки.</p>
+                    @endif
+                @endif
+            @endif
             @if (!empty($opim['mixed']))
                 <p>Часть отличающихся позиций сохранена без изменений. Дата справки не обновлена.</p>
             @endif

@@ -14,17 +14,30 @@ class OpimPublication
     public function __construct(private readonly OpimRegister $register) {}
 
     /** @return array{added:int,skipped:int,replaced:int} */
-    public function publish(string $kind, int $year, array $book, bool $replace, bool $original, ?Closure $record = null): array
+    public function publish(string $kind, int $year, array $book, bool $replace, bool $original, ?Closure $record = null, ?Closure $duplicate = null): array
     {
         if (! $book['rows']) {
             throw ValidationException::withMessages(['workbook' => 'В справке нет заполненных позиций.']);
         }
 
-        return DB::transaction(function () use ($kind, $year, $book, $replace, $original, $record): array {
+        return DB::transaction(function () use ($kind, $year, $book, $replace, $original, $record, $duplicate): array {
             $date = $book['asOf'];
             $sheet = $this->register->annual($kind, $year, $date);
             if ($original && $date < $sheet['asOf']) {
                 throw ValidationException::withMessages(['workbook' => "Дата состояния $date раньше опубликованной {$sheet['asOf']}."]);
+            }
+            $counts = ['added' => 0, 'skipped' => 0, 'replaced' => 0];
+            if ($record && $duplicate && ($previous = $duplicate($sheet['revision'])) !== null) {
+                $record([[
+                    'year' => $year, 'sheet' => $book['sheet'], 'result' => 'skipped', 'reason' => 'same_workbook',
+                    'message' => "Книга уже обработана в попытке №$previous для этой редакции справки.",
+                    'history_revision' => $sheet['revision'], 'details' => [
+                        'registerId' => $sheet['id'], 'beforeDate' => $sheet['asOf'], 'actualDate' => $sheet['asOf'],
+                        'mixed' => false, 'published' => false, 'duplicateOf' => $previous,
+                    ],
+                ]], $sheet['revision']);
+
+                return $counts;
             }
             $rows = $sheet['rows'];
             $indices = $incoming = $items = [];
@@ -35,7 +48,6 @@ class OpimPublication
                 }
                 $indices[$key] = $index;
             }
-            $counts = ['added' => 0, 'skipped' => 0, 'replaced' => 0];
             $mixed = false;
             foreach ($book['rows'] as $line => $values) {
                 $key = $this->register->engineKey((string) ($values['engine'] ?? ''));

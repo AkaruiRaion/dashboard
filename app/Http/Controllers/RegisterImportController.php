@@ -8,6 +8,7 @@ use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\MoonShine\Pages\RegisterImportPage;
 use App\Services\Dashboard\CashFlowImport;
 use App\Services\Dashboard\CashFlowWorkbook;
+use App\Services\Dashboard\ImportQueue;
 use App\Services\Dashboard\OpimRegister;
 use App\Services\Dashboard\OpimWorkbook;
 use App\Services\Dashboard\RegisterImportJournal;
@@ -26,8 +27,10 @@ class RegisterImportController extends Controller
     {
         abort_unless($request->user()->isSuperUser(), 403);
 
-        return response()->json(DB::table('register_import_runs')->where('id', $run)
-            ->firstOrFail(['status', 'stage', 'attempts']), headers: ['Cache-Control' => 'private, no-store']);
+        $attempt = DB::table('register_import_runs')->where('id', $run)->firstOrFail();
+
+        return response()->json(['status' => $attempt->status, 'stage' => $attempt->stage, 'attempts' => $attempt->attempts ?? 0],
+            headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function store(Request $request, string $dataset): RedirectResponse|JsonResponse
@@ -79,9 +82,14 @@ class RegisterImportController extends Controller
             $file?->isValid() ? ($file->getRealPath() ?: null) : null, $file?->getClientOriginalName(),
             $year, $format, $kind === 'both' ? array_keys(OpimRegister::SOURCES) : [$kind], $request->input('mode'),
             operatorId: $request->user()->getKey(), operatorName: $request->user()->name, asOf: $request->input('as_of'),
+            sheetId: $legacy ? $sheet['id'] : null,
         );
+        if (! $legacy || app(ImportQueue::class)->enabled('opim')) {
+            $context['run'] = reset($results)['id'];
+        } else {
+            $request->session()->flash('opim_results', $results);
+        }
         $url = url()->query(app(RegisterImportPage::SOURCES['opim'])->getUrl(), $context);
-        $request->session()->flash('opim_results', $results);
         $request->session()->flashInput(array_filter(['kind' => $kind, 'format' => $format, 'year' => $year] + $request->only('as_of', 'mode'), 'is_scalar'));
         $errors = collect($results)->pluck('errors')->flatten()->unique()->values()->all();
         $redirect = redirect($url);

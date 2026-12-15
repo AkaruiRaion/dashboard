@@ -15,6 +15,7 @@ class ImportFiles
     public function copy(string $source, stdClass $run): string
     {
         $path = 'imports/'.$run->operation_id.'.xlsx';
+        $run->input_path = $path;
         DB::afterRollBack(fn () => rescue(fn () => $this->release($path)));
         $stream = fopen($source, 'rb');
         try {
@@ -25,7 +26,6 @@ class ImportFiles
             fclose($stream);
         }
 
-        $run->input_path = $path;
         $this->verifiedPath($run);
 
         return $path;

@@ -6,6 +6,7 @@ namespace App\Services\Dashboard;
 
 use App\Jobs\ProcessImportRun;
 use App\Models\MoonshineUser;
+use Closure;
 use Generator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +25,10 @@ class RegisterImportJournal
     public const string KPI_SOURCE = 'kpi';
 
     public const string KPI_FOLDER_SOURCE = 'kpi-folder';
+
+    public const string OPIM_SOURCE = 'opim';
+
+    public const string OPIM_PARAMETERS = 'parameters';
 
     public function __construct(
         private readonly RegisterInput $register,
@@ -129,12 +134,16 @@ class RegisterImportJournal
                     return $this->result($id);
                 }
 
-                try {
-                    $this->authorize($run);
-                    $path = $this->files->verifiedPath($run);
-                    $result = $this->publish($run, $path, $stage);
-                } catch (ValidationException $error) {
-                    $result = $this->reject($id, $error, $stage, $run->dataset === 'kpi' ? $run->report_year : null);
+                if ($run->dataset === 'opim') {
+                    $result = $this->processOpim($run, $stage, fn () => $this->files->verifiedPath($run));
+                } else {
+                    try {
+                        $this->authorize($run);
+                        $path = $this->files->verifiedPath($run);
+                        $result = $this->publish($run, $path, $stage);
+                    } catch (ValidationException $error) {
+                        $result = $this->reject($id, $error, $stage, $run->dataset === 'kpi' ? $run->report_year : null);
+                    }
                 }
                 $this->releaseAfterCommit($run);
 
@@ -182,11 +191,12 @@ class RegisterImportJournal
             'automatic' => $run->operator_id === null && match ($run->dataset) {
                 'equipment' => $run->source === self::EQUIPMENT_SOURCE,
                 'kpi' => in_array($run->source, [self::KPI_SOURCE, self::KPI_FOLDER_SOURCE], true),
+                'opim' => $run->source === self::OPIM_SOURCE && $run->mode === 'skip',
                 default => false,
             },
             default => false,
         };
-        if (! in_array($run->dataset, ['equipment', 'kpi'], true) || ! $allowed) {
+        if (! in_array($run->dataset, ['equipment', 'kpi', 'opim'], true) || ! $allowed) {
             throw ValidationException::withMessages(['workbook' => 'Нет прав на выполнение импорта.']);
         }
     }
@@ -201,7 +211,19 @@ class RegisterImportJournal
     private function result(int $id): array
     {
         $items = DB::table('register_import_items')->where('run_id', $id);
-        $run = DB::table('register_import_runs')->find($id, ['dataset', 'status']);
+        $run = DB::table('register_import_runs')->find($id);
+        if ($run?->dataset === 'opim') {
+            $details = $this->opimDetails($id);
+            $counts = $run->status === 'succeeded' ? ['added' => 0, 'skipped' => 0, 'replaced' => 0] : null;
+            if ($counts !== null) {
+                $quantities = (clone $items)->whereNotNull('row_number')->selectRaw('result, COUNT(*) AS quantity')->groupBy('result')->pluck('quantity', 'result')->all();
+                $counts = array_replace($counts, array_map(intval(...), $quantities));
+            }
+            $errors = $run->status === 'failed' ? ['workbook' => $items->where('result', 'rejected')->pluck('message')->all()] : [];
+
+            return ['id' => $id, 'status' => $run->status, 'stage' => $run->stage, 'attempts' => $run->attempts ?? 0,
+                'year' => $run->report_year, 'mode' => $run->mode, 'counts' => $counts, 'errors' => $errors, 'details' => $details];
+        }
         if ($run?->dataset === 'kpi' && $run->status === 'succeeded') {
             $counts = ['added' => [], 'updated' => [], 'skipped' => [], 'empty' => [], 'revisions' => []];
             $months = $items->selectRaw('month, MAX(history_revision) AS revision')
@@ -239,6 +261,13 @@ class RegisterImportJournal
 
             $stage ??= $run->stage;
             $message = $this->processingError($run->dataset, $stage);
+            if ($run->dataset === 'opim') {
+                $result = $this->rejectOpim($id, ValidationException::withMessages(['workbook' => $message]), $stage,
+                    $this->opimDetails($id), $run->report_year, 'processing');
+                $this->releaseAfterCommit($run);
+
+                return $result;
+            }
             $this->finish($id, [['result' => 'rejected', 'reason' => 'processing', 'message' => $message]], 'failed', $stage, null);
             $this->releaseAfterCommit($run);
 
@@ -260,11 +289,16 @@ class RegisterImportJournal
         return ['id' => $id, 'counts' => null, 'errors' => $errors];
     }
 
-    /** @return array<string,array{id:int,counts:?array,errors:array,details:array}> */
+    /**
+     * Accepts a readable local XLSX. System callers may specify a year or use the Moscow calendar year.
+     *
+     * @return array<string,array>
+     */
     public function opim(
-        ?string $path, ?string $filename, mixed $year, mixed $format = 'original',
-        array $kinds = ['gazprom', 'operators'], mixed $mode = 'skip', string $source = 'opim',
+        ?string $path, ?string $filename, mixed $year = null, mixed $format = 'original',
+        array $kinds = ['gazprom', 'operators'], mixed $mode = 'skip', string $source = self::OPIM_SOURCE,
         string $trigger = 'manual', ?int $operatorId = null, ?string $operatorName = null, mixed $asOf = null,
+        ?int $sheetId = null,
     ): array {
         $filename = $this->filename($filename);
         $runs = [];
@@ -277,71 +311,181 @@ class RegisterImportJournal
         if (! $runs) {
             throw ValidationException::withMessages(['kind' => 'Выберите справку.']);
         }
-        foreach ($runs as $kind => $_) {
-            $runs[$kind] = $this->begin('opim', $source, $trigger, $filename, $operatorId, $operatorName);
+        if ($trigger === 'automatic') {
+            $year ??= now('Europe/Moscow')->year;
+            $mode = 'skip';
         }
-        $results = [];
-        foreach ($runs as $kind => $id) {
-            $details = ['kind' => $kind, 'format' => is_string($format) ? Str::limit($format, 30, '') : null,
-                'related' => array_values(array_diff($runs, [$id]))[0] ?? null];
-            $reportYear = null;
-            $stage = 'registered';
-            try {
-                $reportYear = $this->validateFile($id, 'opim', $path, $filename, $year, $mode);
-                $stage = 'validated';
-                Validator::make(['format' => $format, 'as_of' => $asOf], [
-                    'format' => ['required', count($runs) > 1 ? 'in:original' : 'in:original,project'],
-                    'as_of' => ['exclude_unless:format,project', 'required', 'date_format:Y-m-d'],
-                ], ['format.*' => 'Выберите оригинал или проектный шаблон одной справки.', 'as_of.*' => 'Укажите дату состояния справки.'])->validate();
-                $original = $format === 'original';
-                $sheet = $this->opimRegister->annual($kind, $reportYear);
-                $details += ['registerId' => $sheet['id'], 'beforeDate' => $sheet['asOf'], 'sheet' => $original ? $sheet['source'] : $sheet['name']];
-                if ($original) {
-                    $book = (new OpimOriginalWorkbook($kind, $reportYear))->positions($path);
-                } else {
-                    $template = new OpimWorkbook($sheet);
-                    $book = ['sheet' => $sheet['name'], 'asOf' => $asOf, 'rows' => $template->positions($path), 'blocks' => [], 'columns' => $template->columns()];
-                }
-                $details['sheet'] = $book['sheet'];
-                $details['inputDate'] = $book['asOf'];
-                $details['blocks'] = $book['blocks'];
-                $this->advance($id, 'read');
-                $stage = 'read';
-                $record = function (array $items, int $revision) use ($id, &$details): void {
-                    $summary = $items[0]['details'];
-                    $details['published'] = $summary['published'];
-                    $details['actualDate'] = $summary['actualDate'];
-                    $details['mixed'] = $summary['mixed'] || ! empty($summary['missing']);
-                    foreach ($items as &$item) {
-                        $item['details'] += $details;
-                    }
-                    unset($item);
-                    $this->finish($id, $items, 'succeeded', 'completed', $revision);
-                };
-                $counts = $this->publication->publish($kind, $reportYear, $book, $mode === 'replace', $original, $record);
-                $results[$kind] = compact('id', 'counts', 'details') + ['errors' => []];
 
-                continue;
-            } catch (ValidationException $error) {
-                $errors = $error->errors();
-                $location = $error instanceof RegisterImportValidationException ? $error->location : [];
-                $reason = $location['reason'] ?? ($stage === 'validated' ? 'structure' : 'validation');
+        $async = $this->queue->enabled('opim');
+        $tracked = $async || Schema::hasColumn('register_import_runs', 'operation_id');
+        $runs = DB::transaction(function () use ($path, $filename, $year, $format, $runs, $mode, $source, $trigger, $operatorId, $operatorName, $asOf, $sheetId, $async, $tracked): array {
+            foreach ($runs as $kind => $_) {
+                $runs[$kind] = $this->begin('opim', $source, $trigger, $filename, $operatorId, $operatorName, $tracked ? Str::uuid()->toString() : null);
+            }
+
+            $ready = [];
+            foreach ($runs as $kind => $id) {
+                $details = ['kind' => $kind, 'format' => is_string($format) ? Str::limit($format, 30, '') : null,
+                    'related' => array_values(array_diff($runs, [$id]))[0] ?? null, 'sheetId' => $format === 'project' ? $sheetId : null,
+                    'asOf' => $format === 'project' && is_string($asOf) ? Str::limit($asOf, 10, '') : null];
+                $reportYear = null;
+                $stage = 'registered';
+                try {
+                    $reportYear = $this->validateFile($id, 'opim', $path, $filename, $year, $mode);
+                    $stage = 'validated';
+                    Validator::make(['format' => $format, 'as_of' => $asOf], [
+                        'format' => ['required', count($runs) > 1 || $trigger === 'automatic' ? 'in:original' : 'in:original,project'],
+                        'as_of' => ['exclude_unless:format,project', 'required', 'date_format:Y-m-d'],
+                    ], ['format.*' => 'Выберите оригинал или проектный шаблон одной справки.', 'as_of.*' => 'Укажите дату состояния справки.'])->validate();
+                    $details['sheet'] = ($format === 'original' ? OpimRegister::SOURCES : OpimRegister::NAMES)[$kind].' '.$reportYear;
+                    // Keep the worker parameters in the journal until the first outcome takes their place.
+                    DB::table('register_import_items')->insert([
+                        'run_id' => $id, 'year' => $reportYear, 'sheet' => $details['sheet'],
+                        'result' => self::OPIM_PARAMETERS, 'details' => self::encodeDetails($details),
+                    ]);
+                    $ready[] = $id;
+                } catch (ValidationException $error) {
+                    $this->rejectOpim($id, $error, $stage, $details, $reportYear);
+                }
+            }
+
+            if ($tracked && $ready) {
+                $first = DB::table('register_import_runs')->find($ready[0]);
+                try {
+                    $copy = $this->files->copy($path, $first);
+                    DB::table('register_import_runs')->whereIn('id', $ready)->update(['input_path' => $copy]);
+                } catch (ValidationException $error) {
+                    foreach ($ready as $id) {
+                        $this->rejectOpim($id, $error, 'validated', $this->opimDetails($id), $first->report_year);
+                    }
+                    $this->releaseAfterCommit($first);
+
+                    return $runs;
+                }
+                if ($async) {
+                    foreach ($ready as $id) {
+                        $this->queue->enqueue($id);
+                    }
+                }
+            }
+
+            return $runs;
+        });
+
+        return array_map(function (int $id) use ($async, $tracked, $path): array {
+            $run = DB::table('register_import_runs')->find($id);
+            if ($async || $run->finished_at !== null) {
+                return $this->result($id);
+            }
+            if ($tracked) {
+                return $this->process($id, null);
+            }
+
+            $stage = 'validated';
+            try {
+                return DB::transaction(function () use ($run, &$stage, $path): array {
+                    return $this->processOpim($run, $stage, fn () => $path);
+                });
             } catch (Throwable $error) {
                 report($error);
-                $errors = ['workbook' => ['Не удалось обработать справку ОПиМ. Изменения попытки отменены.']];
-                $location = [];
-                $reason = 'processing';
+
+                return DB::transaction(fn () => $this->rejectOpim($id,
+                    ValidationException::withMessages(['workbook' => $this->processingError('opim', $stage)]),
+                    $stage, $this->opimDetails($id), $run->report_year, 'processing'));
             }
-            unset($details['published'],$details['actualDate'],$details['mixed']);
-            $details += $location['details'] ?? [];
-            unset($location['details']);
-            $item = $location + ['year' => $reportYear ?? null, 'sheet' => $details['sheet'] ?? null, 'result' => 'rejected', 'reason' => $reason,
-                'details' => $details, 'message' => Str::limit(implode(' ', collect($errors)->flatten()->all()), 1000)];
-            DB::transaction(fn () => $this->finish($id, [$item], 'failed', $stage, null), 3);
-            $results[$kind] = compact('id', 'errors', 'details') + ['counts' => null];
+        }, $runs);
+    }
+
+    /** @return array<string,array> */
+    public function opimResults(int $id): array
+    {
+        DB::table('register_import_runs')->where('dataset', 'opim')->where('id', $id)->firstOrFail(['id']);
+        $result = $this->result($id);
+        $results = [($result['details']['kind'] ?? 'opim') => $result];
+        if ($related = $result['details']['related'] ?? null) {
+            $other = $this->result($related);
+            $results[$other['details']['kind'] ?? 'related'] = $other;
         }
 
         return $results;
+    }
+
+    private function opimDetails(int $id): array
+    {
+        return json_decode(DB::table('register_import_items')->where('run_id', $id)->orderBy('id')->value('details') ?? '[]', true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function processOpim(stdClass $run, string &$stage, Closure $path): array
+    {
+        $details = $this->opimDetails($run->id);
+        try {
+            $this->authorize($run);
+            $file = $path();
+            $kind = $details['kind'];
+            $year = $run->report_year;
+            $original = $details['format'] === 'original';
+            $sheet = $this->opimRegister->annual($kind, $year);
+            $details += ['registerId' => $sheet['id'], 'beforeDate' => $sheet['asOf']];
+            if ($original) {
+                $book = (new OpimOriginalWorkbook($kind, $year))->positions($file);
+            } else {
+                if ($details['sheetId'] !== null && $details['sheetId'] !== $sheet['id']) {
+                    throw ValidationException::withMessages(['workbook' => 'Выбранная справка не совпадает с проектным шаблоном.']);
+                }
+                $template = new OpimWorkbook($sheet);
+                $book = ['sheet' => $sheet['name'], 'asOf' => $details['asOf'], 'rows' => $template->positions($file), 'blocks' => [], 'columns' => $template->columns()];
+            }
+            $details['sheet'] = $book['sheet'];
+            $details['inputDate'] = $book['asOf'];
+            $details['blocks'] = $book['blocks'];
+            $this->advance($run->id, 'read', isset($run->operation_id) ? ['row_count' => count($book['rows']), 'activity_at' => now()] : []);
+            $stage = 'read';
+
+            $record = function (array $items, int $revision) use ($run, $details): void {
+                $items[0]['details']['mixed'] = $items[0]['details']['mixed'] || ! empty($items[0]['details']['missing']);
+                foreach ($items as &$item) {
+                    $item['details'] += $details;
+                }
+                unset($item);
+                $this->finishOpim($run->id, $items, 'succeeded', 'completed', $revision);
+            };
+            $duplicate = $run->trigger === 'automatic' ? fn (int $revision): ?int => $this->previousOpimRun($run, $details, $revision) : null;
+            $this->publication->publish($kind, $year, $book, $run->mode === 'replace', $original, $record, $duplicate);
+
+            return $this->result($run->id);
+        } catch (ValidationException $error) {
+            return $this->rejectOpim($run->id, $error, $stage, $details, $run->report_year);
+        }
+    }
+
+    private function previousOpimRun(stdClass $run, array $details, int $revision): ?int
+    {
+        return DB::table('register_import_runs as previous')->where([
+            'previous.dataset' => 'opim', 'previous.source' => $run->source, 'previous.trigger' => 'automatic',
+            'previous.report_year' => $run->report_year, 'previous.mode' => $run->mode, 'previous.sha256' => $run->sha256,
+            'previous.status' => 'succeeded', 'previous.revision' => (string) $revision,
+        ])->whereExists(fn (Builder $items) => $items->selectRaw('1')->from('register_import_items')
+            ->whereColumn('run_id', 'previous.id')->where('details->kind', $details['kind'])->where('details->format', $details['format']))
+            ->orderByDesc('previous.id')->value('previous.id');
+    }
+
+    private function rejectOpim(int $id, ValidationException $error, string $stage, array $details, ?int $year, ?string $reason = null): array
+    {
+        $location = $error instanceof RegisterImportValidationException ? $error->location : [];
+        $details += $location['details'] ?? [];
+        unset($location['details']);
+        $item = $location + ['year' => $year, 'sheet' => $details['sheet'] ?? null, 'result' => 'rejected',
+            'reason' => $reason ?? ($stage === 'validated' ? 'structure' : 'validation'),
+            'details' => $details, 'message' => Str::limit(implode(' ', collect($error->errors())->flatten()->all()), 1000)];
+        $this->finishOpim($id, [$item], 'failed', $stage, null);
+
+        return $this->result($id);
+    }
+
+    private function finishOpim(int $id, array $items, string $status, string $stage, ?int $revision): void
+    {
+        DB::table('register_import_items')->where('run_id', $id)->where('result', self::OPIM_PARAMETERS)->delete();
+        $this->finish($id, $items, $status, $stage, $revision);
     }
 
     private function import(
@@ -381,6 +525,10 @@ class RegisterImportJournal
 
     private function processingError(string $dataset, string $stage): string
     {
+        if ($dataset === 'opim') {
+            return 'Не удалось обработать справку ОПиМ. Изменения попытки отменены.';
+        }
+
         return $dataset === 'kpi' && $stage === 'read'
             ? 'Не удалось завершить публикацию KPI. Изменения этой попытки отменены.'
             : 'Не удалось обработать книгу. Проверьте состояние попытки перед повторной загрузкой.';

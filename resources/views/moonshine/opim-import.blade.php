@@ -1,18 +1,29 @@
 @php
     $journal = app(\App\MoonShine\Pages\RegisterImportJournalPage::class)->getUrl();
-    $format = old('format', $context['selected'] ? 'project' : 'original');
-    $kind = old('kind', $context['selected'] ? $sheet['kind'] : 'both');
-    $year = old('year', $context['year']);
+    $attempt = reset($opimResults) ?: [];
+    $format = old('format', $attempt['details']['format'] ?? ($context['selected'] ? 'project' : 'original'));
+    $kind = old('kind', count($opimResults) === 2 ? 'both' : ($attempt['details']['kind'] ?? ($context['selected'] ? $sheet['kind'] : 'both')));
+    $year = old('year', $attempt['year'] ?? $context['year']);
     $template = fn (int $id) => route('moonshine.register-import.template', ['dataset' => 'opim', 'sheet' => $id]);
 @endphp
-@if ($results = session('opim_results'))
-    @if (count($results) === 2 && collect($results)->filter(fn ($result) => $result['errors'])->count() === 1)
+@if ($opimResults)
+    @if (collect($opimResults)->pluck('status')->intersect(['succeeded', 'failed'])->unique()->count() === 2)
         <h3>Одна справка обработана, вторая требует повторной загрузки</h3>
     @endif
-    @foreach ($results as $key => $result)
-        @php($info = $result['details'])
+    @foreach ($opimResults as $key => $result)
+        @php
+            $info = $result['details'];
+            $name = $info['sheet'] ?? \App\Services\Dashboard\OpimRegister::NAMES[$key] ?? 'ОПиМ';
+            $resultLink = url()->query($journal,['run'=>$result['id']]);
+        @endphp
+        @if (in_array($result['status'], ['queued', 'running', 'retrying'], true))
+            <x-moonshine.import-run-status :run="$result['id']" :state="$result['status']" :stage="$result['stage']" :attempts="$result['attempts']">
+                <strong>{{ $name }}</strong> · <a class="underline" href="{{ $resultLink }}">Попытка №{{ $result['id'] }}</a> ·
+            </x-moonshine.import-run-status>
+            @continue
+        @endif
         <x-moonshine::alert class="import-result" :type="$result['errors'] ? 'error' : (!empty($info['mixed']) ? 'warning' : 'info')" role="status">
-            <strong>{{ $info['sheet'] ?? \App\Services\Dashboard\OpimRegister::NAMES[$key] }}</strong>
+            <strong>{{ $name }}</strong>
             @isset($info['inputDate'])
                 · {{ $info['inputDate'] }} @if ($info['blocks']) · {{ implode(' / ', $info['blocks']) }} @endif
             @endisset
@@ -23,7 +34,7 @@
                 Добавлено {{ $result['counts']['added'] }}, изменено {{ $result['counts']['replaced'] }}, пропущено {{ $result['counts']['skipped'] }}.
                 @if ($info['mixed']) Сохранены прежние позиции и дата {{ $info['actualDate'] }}. Проверьте расхождения. @endif
             @endif
-            <a class="underline" href="{{ url()->query($journal,['run'=>$result['id']]) }}">Попытка №{{ $result['id'] }}</a>
+            <a class="underline" href="{{ $resultLink }}">Попытка №{{ $result['id'] }}</a>
         </x-moonshine::alert>
     @endforeach
 @endif
@@ -31,6 +42,7 @@
     <x-moonshine.import-form
         id="register-import" :action="route('moonshine.register-import.store', ['dataset'=>'opim'])"
         :template-url="$template($sheet['id'])" :history-url="url()->query($journal,['dataset'=>'opim'])"
+        :submit-label="$queued ? 'Загрузить в очередь' : 'Загрузить и опубликовать'"
         unit="Одна или обе годовые справки"
     >
         Сохраните оригинал в Excel с пересчитанными формулами и примечаниями. Совпадения определяются по обозначению двигателя внутри справки.
@@ -75,9 +87,10 @@
             </div>
             <div class="import-field" x-show="format === 'project'">
                 <label class="form-label" for="register-import-as-of">Дата состояния справки (только для проектного шаблона одной справки)</label>
-                <input class="form-input" id="register-import-as-of" name="as_of" type="date" x-bind:required="format === 'project'" value="{{ old('as_of', $context['selected'] ? $sheet['asOf'] : '') }}">
+                <input class="form-input" id="register-import-as-of" name="as_of" type="date" x-bind:required="format === 'project'" value="{{ old('as_of', $attempt['details']['asOf'] ?? ($context['selected'] ? $sheet['asOf'] : '')) }}">
             </div>
             @include('moonshine.import-mode', [
+                'selectedMode' => $attempt['mode'] ?? 'skip',
                 'skip'=>'Добавляет новые позиции и сохраняет существующие.',
                 'replace'=>'В оригинале обновляет заполненные поля. Отсутствующее примечание Excel очищает прежний комментарий. Проектный шаблон заменяет позицию целиком.',
             ])

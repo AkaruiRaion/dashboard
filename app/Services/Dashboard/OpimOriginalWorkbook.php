@@ -33,9 +33,27 @@ class OpimOriginalWorkbook extends XlsxWorksheet
 
     private array $merges = [];
 
-    public function __construct(private readonly string $kind, private readonly int $year)
+    public function __construct(private readonly string $kind = '', private readonly int $year = 0)
     {
-        $this->name = OpimRegister::SOURCES[$kind].' '.$year;
+        $this->name = isset(OpimRegister::SOURCES[$kind]) ? OpimRegister::SOURCES[$kind].' '.$year : '';
+    }
+
+    /** @return array<int,array<string,list<string>>> Names grouped by year and kind, including ambiguous matches. */
+    public static function availableSheets(string $path): array
+    {
+        $reader = new self;
+        $zip = $reader->openArchive($path);
+        try {
+            $sheets = [];
+            foreach ($reader->annualSheets($reader->xml($zip, 'xl/workbook.xml')) as [$year, $kind, $name]) {
+                $sheets[$year][$kind][] = $name;
+            }
+            ksort($sheets);
+
+            return $sheets;
+        } finally {
+            $zip->close();
+        }
     }
 
     /** @return array{sheet:string,asOf:string,blocks:list<string>,rows:array<int,array>,locations:array<int,array>} */
@@ -63,16 +81,16 @@ class OpimOriginalWorkbook extends XlsxWorksheet
 
     private function worksheet(ZipArchive $zip, DOMXPath $book): string
     {
+        $this->name = OpimRegister::SOURCES[$this->kind].' '.$this->year;
         $id = null;
-        foreach ($book->query('/s:workbook/s:sheets/s:sheet') as $sheet) {
-            $name = $sheet->getAttribute('name');
-            if ($this->normalize($name) !== $this->normalize($this->name)) {
+        foreach ($this->annualSheets($book) as [$year, $kind, $name, $relationship]) {
+            if ($year !== $this->year || $kind !== $this->kind) {
                 continue;
             }
             if ($id !== null) {
                 $this->fail('Повторяется лист выбранного года.');
             }
-            $id = $sheet->getAttributeNS(self::REL, 'id');
+            $id = $relationship;
             $this->name = $name;
         }
         foreach ($this->xml($zip, 'xl/_rels/workbook.xml.rels')->query('//*[local-name()="Relationship"]') as $link) {
@@ -84,6 +102,18 @@ class OpimOriginalWorkbook extends XlsxWorksheet
             }
         }
         $this->fail('Не найден лист выбранного года.');
+    }
+
+    /** @return iterable<array{int,string,string,string}> */
+    private function annualSheets(DOMXPath $book): iterable
+    {
+        $kinds = array_flip(array_map($this->normalize(...), OpimRegister::SOURCES));
+        foreach ($book->query('/s:workbook/s:sheets/s:sheet') as $sheet) {
+            $name = $sheet->getAttribute('name');
+            if (preg_match('/^(.+) (\d{4})$/D', $this->normalize($name), $parts) && isset($kinds[$parts[1]])) {
+                yield [(int) $parts[2], $kinds[$parts[1]], $name, $sheet->getAttributeNS(self::REL, 'id')];
+            }
+        }
     }
 
     /** @return array<string,string> */

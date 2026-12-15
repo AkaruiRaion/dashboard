@@ -17,6 +17,7 @@ class ImportQueue
         return match ($dataset) {
             'equipment' => config('queue.equipment_async'),
             'kpi' => config('queue.kpi_async'),
+            'opim' => config('queue.opim_async'),
             default => false,
         };
     }

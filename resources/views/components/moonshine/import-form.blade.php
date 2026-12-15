@@ -72,6 +72,6 @@
     </div>
 </div>
 
-@once
+@once('register-import-js')
     @vite('resources/js/register-import.js')
 @endonce

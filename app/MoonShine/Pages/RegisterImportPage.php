@@ -6,6 +6,7 @@ namespace App\MoonShine\Pages;
 
 use App\Services\Dashboard\ImportQueue;
 use App\Services\Dashboard\OpimRegister;
+use App\Services\Dashboard\RegisterImportJournal;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Page;
 use MoonShine\UI\Components\FlexibleRender;
@@ -40,6 +41,7 @@ abstract class RegisterImportPage extends Page
         $context = [];
         $sheets = collect();
         $sheet = null;
+        $opimResults = [];
 
         if ($dataset === 'opim') {
             $sheets = app(OpimRegister::class)->sheets();
@@ -48,6 +50,8 @@ abstract class RegisterImportPage extends Page
             abort_if($sheet === null, 404);
             $year = request()->validate(['year' => ['nullable', 'integer', 'between:1900,9998']])['year'] ?? ($selected ? $sheet['reportYear'] : $sheets->max('reportYear'));
             $context = ['sheet' => $sheet['id'], 'year' => (int) $year, 'selected' => $selected !== null];
+            $run = request()->validate(['run' => ['nullable', 'integer', 'min:1']])['run'] ?? null;
+            $opimResults = $run === null ? session('opim_results', []) : app(RegisterImportJournal::class)->opimResults((int) $run);
         } elseif (in_array($dataset, ['cash-flow', 'equipment', 'kpi'], true)) {
             $year = request()->validate(['year' => ['nullable', 'integer', 'between:1900,9998']])['year'] ?? now('Europe/Moscow')->year;
             $context = ['year' => (int) $year];
@@ -55,7 +59,7 @@ abstract class RegisterImportPage extends Page
 
         return [Box::make('Загрузка книги XLSX', [
             FlexibleRender::make(view($dataset === 'opim' ? 'moonshine.opim-import' : 'moonshine.register-import', [
-                ...compact('dataset', 'context', 'sheets', 'sheet'),
+                ...compact('dataset', 'context', 'sheets', 'sheet', 'opimResults'),
                 'pageUrl' => $this->getUrl(),
                 'queued' => app(ImportQueue::class)->enabled($dataset),
             ])),
