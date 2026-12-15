@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\MoonShine\Pages;
 
+use App\Services\Dashboard\ImportQueue;
 use App\Services\Dashboard\OpimRegister;
 use MoonShine\Laravel\MoonShineAuth;
 use MoonShine\Laravel\Pages\Page;
@@ -56,6 +57,7 @@ abstract class RegisterImportPage extends Page
             FlexibleRender::make(view($dataset === 'opim' ? 'moonshine.opim-import' : 'moonshine.register-import', [
                 ...compact('dataset', 'context', 'sheets', 'sheet'),
                 'pageUrl' => $this->getUrl(),
+                'queued' => app(ImportQueue::class)->enabled($dataset),
             ])),
         ])];
     }

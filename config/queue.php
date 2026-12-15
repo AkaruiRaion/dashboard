@@ -15,7 +15,8 @@ return [
 
     'default' => env('QUEUE_CONNECTION', 'database'),
 
-    'equipment_async' => env('EQUIPMENT_IMPORT_ASYNC', false),
+    'equipment_async' => filter_var(env('EQUIPMENT_IMPORT_ASYNC', false), FILTER_VALIDATE_BOOL),
+    'kpi_async' => filter_var(env('KPI_IMPORT_ASYNC', false), FILTER_VALIDATE_BOOL),
 
     /*
     |--------------------------------------------------------------------------

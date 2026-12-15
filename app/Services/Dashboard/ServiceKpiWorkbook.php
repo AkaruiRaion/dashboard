@@ -117,7 +117,7 @@ class ServiceKpiWorkbook extends XlsxWorksheet
         return $this->publishRows($year, $filename, $this->read($path), $replace, $runId);
     }
 
-    public function publishRows(int $year, string $filename, array $rows, bool $replace, ?int $runId = null, ?Closure $recordImport = null): array
+    public function publishRows(int $year, string $filename, array $rows, bool $replace, ?int $runId = null, ?Closure $recordImport = null, bool $automatic = false): array
     {
         ksort($rows);
         $header = $rows[1] ?? [];
@@ -191,7 +191,7 @@ class ServiceKpiWorkbook extends XlsxWorksheet
             }
         }
 
-        return $this->register->append($year, ['file' => $filename, 'sheet' => self::SHEET, 'months' => $months, 'services' => array_values($groups)], $replace, $runId, $recordImport);
+        return $this->register->append($year, ['file' => $filename, 'sheet' => self::SHEET, 'months' => $months, 'services' => array_values($groups)], $replace, $runId, $recordImport, $automatic);
     }
 
     protected function invalidSheet(string $name, string $message, ?int $row = null, ?string $cell = null): never

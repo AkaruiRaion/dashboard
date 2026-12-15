@@ -12,6 +12,15 @@ use LogicException;
 
 class ImportQueue
 {
+    public function enabled(string $dataset): bool
+    {
+        return match ($dataset) {
+            'equipment' => config('queue.equipment_async'),
+            'kpi' => config('queue.kpi_async'),
+            default => false,
+        };
+    }
+
     public function enqueue(int $id, ?string $previousUuid = null): void
     {
         $queue = Queue::connection('database');
@@ -45,7 +54,7 @@ class ImportQueue
                 if (! $run) {
                     return;
                 }
-                if ($run->job_uuid === null && ! config('queue.equipment_async')) {
+                if ($run->job_uuid === null && ! $this->enabled($run->dataset)) {
                     $journal->failRun($run->id, null);
 
                     return;

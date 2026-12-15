@@ -37,14 +37,14 @@ class ServiceKpiRegister
     }
 
     /** @return array{added:list<string>, updated:list<string>, skipped:list<string>, empty:list<string>, revisions:array<int, string>} */
-    public function append(int $year, array $book, bool $replace = false, ?int $runId = null, ?Closure $recordImport = null): array
+    public function append(int $year, array $book, bool $replace = false, ?int $runId = null, ?Closure $recordImport = null, bool $automatic = false): array
     {
-        return DB::transaction(function () use ($year, $book, $replace, $runId, $recordImport): array {
+        return DB::transaction(function () use ($year, $book, $replace, $runId, $recordImport, $automatic): array {
             $this->lockForPublication();
             $yearRegister = DB::table('service_kpi_registers')->where('year', $year);
             $register = (clone $yearRegister)->first();
             $books = $register ? self::books($register) : [];
-            [$book, $catalog] = $this->identify($book);
+            [$book, $catalog] = $this->identify($book, $automatic);
             $current = [];
             foreach ($books as $stored) {
                 foreach ($stored['months'] as $index => $month) {
@@ -60,6 +60,9 @@ class ServiceKpiRegister
                 $hasValues = $this->hasValues($incoming);
                 $before = ($hasValues || $recordImport !== null) && isset($current[$month])
                     ? $this->month($current[$month][0], $current[$month][1], $catalog) : null;
+                if ($automatic && $hasValues && $before !== null) {
+                    $this->checkPublishedNames($before, $incoming);
+                }
                 $after = ! $hasValues ? null : ($before === null ? $incoming : $this->mergeMonth($before, $incoming, $replace));
                 $number = array_search($month, self::MONTHS, true) + 1;
                 if ($recordImport !== null) {
@@ -162,11 +165,12 @@ class ServiceKpiRegister
         }
     }
 
-    private function identify(array $book): array
+    private function identify(array $book, bool $automatic): array
     {
         $groups = DB::table('service_kpi_groups')->get()->groupBy(fn (object $group): string => mb_strtolower(Str::squish($group->name)));
         $table = DB::table('service_kpi_indicators');
         $catalog = $table->get()->keyBy('code_key')->all();
+        $byId = $automatic ? array_column($catalog, null, 'id') : [];
         $new = [];
 
         foreach ($book['services'] as &$group) {
@@ -189,7 +193,19 @@ class ServiceKpiRegister
                         'details' => ['group_code' => $registered->code, 'group' => $registered->name, 'name' => $row['name']],
                     ]);
                 }
-                if ($indicator === null) {
+                if ($automatic) {
+                    if ($indicator === null || $indicator->name !== $row['name']) {
+                        $this->classificationConflict($book, $group, $row, $indicator === null
+                            ? 'Код отсутствует в утверждённом справочнике KPI.'
+                            : "Название в справочнике KPI — «{$indicator->name}».");
+                    }
+                    $parent = $this->parentByCode($key, $catalog);
+                    if (($parent !== null && $parent->group_id === $indicator->group_id && $parent->id !== $indicator->parent_id)
+                        || ($indicator->parent_id !== null && ($byId[$indicator->parent_id]->group_id !== $indicator->group_id
+                            || $byId[$indicator->parent_id]->archived_at !== null))) {
+                        $this->classificationConflict($book, $group, $row, 'Родительская связь расходится с утверждённым справочником KPI.');
+                    }
+                } elseif ($indicator === null) {
                     $data = ['group_id' => $registered->id, 'code' => $row['indicator_code'], 'name' => $row['name']];
                     $id = $table->insertGetId($data);
                     $catalog[$key] = (object) ['id' => $id, 'parent_id' => null, ...$data];
@@ -202,7 +218,7 @@ class ServiceKpiRegister
         unset($group);
 
         foreach ($new as $key) {
-            $parent = preg_match('/\A(.+)_\d{2}\z/', (string) $key, $parts) ? ($catalog[$parts[1]] ?? null) : null;
+            $parent = $this->parentByCode($key, $catalog);
             if ($parent !== null && $parent->group_id === $catalog[$key]->group_id) {
                 (clone $table)->where('id', $catalog[$key]->id)->update(['parent_id' => $parent->id]);
                 $catalog[$key]->parent_id = $parent->id;
@@ -210,6 +226,35 @@ class ServiceKpiRegister
         }
 
         return [$book, $catalog];
+    }
+
+    private function parentByCode(string $code, array $catalog): ?object
+    {
+        return preg_match('/\A(.+)_\d{2}\z/', $code, $parts) ? ($catalog[$parts[1]] ?? null) : null;
+    }
+
+    private function checkPublishedNames(array $before, array $incoming): void
+    {
+        $groups = array_column($before['services'], null, 'group_code');
+        foreach ($incoming['services'] as $group) {
+            $rows = array_column($groups[$group['group_code']]['rows'] ?? [], null, 'indicator_code');
+            foreach ($group['rows'] as $row) {
+                $published = $rows[$row['indicator_code']] ?? null;
+                if ($row['values'][0] !== null && $published !== null && $published['name'] !== $row['name']) {
+                    $this->classificationConflict($incoming, $group, $row, "Название в опубликованном месяце — «{$published['name']}».");
+                }
+            }
+        }
+    }
+
+    private function classificationConflict(array $book, array $group, array $row, string $message): never
+    {
+        throw RegisterImportValidationException::at([
+            'workbook' => "Строка {$row['row']}, код {$row['indicator_code']}: $message Требуется ручное согласование.",
+        ], [
+            'sheet' => $book['sheet'], 'row_number' => $row['row'], 'cell' => 'A'.$row['row'], 'item_key' => $row['indicator_code'],
+            'details' => ['group_code' => $group['group_code'], 'group' => $group['name'], 'name' => $row['name']],
+        ]);
     }
 
     private function selectMonths(array $book, array $months): array

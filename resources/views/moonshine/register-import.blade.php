@@ -5,6 +5,7 @@
 <x-moonshine.import-form
     id="register-import"
     :action="route('moonshine.register-import.store', ['dataset' => $dataset])"
+    :submit-label="$queued ? 'Загрузить в очередь' : 'Загрузить и опубликовать'"
     :template-url="route('moonshine.register-import.template', ['dataset' => $dataset, ...$context])"
     :history-url="in_array($dataset, ['equipment', 'kpi'], true)
         ? url()->query(app(\App\MoonShine\Pages\RegisterImportJournalPage::class)->getUrl(), ['dataset' => $dataset])
