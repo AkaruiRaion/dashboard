@@ -36,7 +36,7 @@ archive=/transfer/dashboard-REPLACE.tar.gz
 base=/srv/$account
 storage=$base/shared/storage
 
-(cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256")
+(cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256") || exit 1
 groupadd --system "$account"
 groupadd --system "$account-report"
 useradd --system --gid "$account" --groups "$account-report" --no-create-home --shell /usr/sbin/nologin "$account"
@@ -46,8 +46,8 @@ commit=$(tar -xOzf "$archive" RELEASE-COMMIT)
 [[ $commit =~ ^[a-f0-9]{40}$ ]] || exit 1
 release=$base/releases/$commit
 install -d -m 0755 "$base/releases" "$base/shared"
-mkdir -- "$release"
-tar --no-same-owner -xzf "$archive" -C "$release"
+mkdir -- "$release" || exit 1
+tar --no-same-owner -xzf "$archive" -C "$release" || exit 1
 chmod -R go-w "$release"
 install -d -m 0750 -o "$account" -g "$account" "$release/bootstrap/cache"
 mv "$release/storage/app/excel-templates" "$release/excel-templates"
@@ -219,7 +219,18 @@ mysqldump --protocol=TCP -h 127.0.0.1 -u dashboard_test -p \
 tar -C "$base/shared" -czf "$backup/shared.tar.gz" .env storage
 ```
 
-Храните копию вместе с прежним пакетом и конфигурациями служб в защищённом месте. Проверьте восстановление дампа в отдельную пустую MySQL и распаковку storage в отдельный каталог. Для обновления заново разместите пакет, привяжите его к существующим `.env` и `storage`, временно выдайте DDL-права при необходимости, выполните `migrate --force`, обновите кеш. Переключите `current` атомарно и перезагрузите FPM. Для совместимого отката верните `current` на прежний каталог тем же способом. Если прежний код требует прежней схемы, проведите согласованное восстановление БД и storage из одной копии с оценкой новых записей после копии. При откате учтите ссылки очереди и статусы попыток. [MySQL mysqldump](https://dev.mysql.com/doc/refman/8.0/en/mysqldump.html)
+Храните копию вместе с прежним пакетом и конфигурациями служб в защищённом месте. Проверьте её в отдельной БД и каталоге с ограниченным доступом.
+
+```bash
+restore=$(mktemp -d "$base/shared/restore.XXXXXXXX")
+mysql -e 'CREATE DATABASE dashboard_test_restore CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;' || exit 1
+mysql dashboard_test_restore < "$backup/database.sql" || exit 1
+tar -xzf "$backup/shared.tar.gz" -C "$restore"
+mysql dashboard_test_restore -e 'SELECT COUNT(*) FROM migrations; SELECT COUNT(*) FROM jobs;'
+test -r "$restore/.env" && test -d "$restore/storage/app/private"
+```
+
+Для обновления заново разместите пакет, привяжите его к существующим `.env` и `storage`, временно выдайте DDL-права при необходимости и выполните миграции из нового каталога перед переключением. Для совместимого отката укажите `release=$(cat "$backup/release-path")`. Если прежний код требует прежней схемы, согласуйте потерю записей после даты копии, проверьте очередь, предоставьте пользователю среды права на восстановленную схему и пропишите её в `.env`. В том же окне переключите приватный storage на восстановленный каталог, сохранив текущее состояние отдельно. Проверьте соответствие прав, ссылки шаблонов, выключенные интеграции и статусы попыток до возобновления запросов. [MySQL mysqldump](https://dev.mysql.com/doc/refman/8.0/en/mysqldump.html)
 
 ```bash
 ln -sT "$release" "$base/current.next"
