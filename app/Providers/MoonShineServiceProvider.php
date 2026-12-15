@@ -14,6 +14,7 @@ use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\EngineRegisterPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
 use App\MoonShine\Pages\FanSchedulePage;
+use App\MoonShine\Pages\ImportAutomationPage;
 use App\MoonShine\Pages\MeetingReportImportPage;
 use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\MoonShine\Pages\RegisterImportPage;
@@ -69,6 +70,7 @@ class MoonShineServiceProvider extends ServiceProvider
                 DataImportPage::class,
                 SszImportPage::class,
                 RegisterImportJournalPage::class,
+                ImportAutomationPage::class,
                 ...array_values(RegisterImportPage::SOURCES),
                 EngineRegisterPage::class,
                 FanSchedulePage::class,

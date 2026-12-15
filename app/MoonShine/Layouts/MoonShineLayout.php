@@ -11,6 +11,7 @@ use App\MoonShine\Pages\DivisionFormAssignmentsPage;
 use App\MoonShine\Pages\EngineRegisterPage;
 use App\MoonShine\Pages\EnterpriseCalendarPage;
 use App\MoonShine\Pages\FanSchedulePage;
+use App\MoonShine\Pages\ImportAutomationPage;
 use App\MoonShine\Pages\MeetingReportImportPage;
 use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\MoonShine\Pages\RegisterImportPage;
@@ -43,7 +44,7 @@ final class MoonShineLayout extends AppLayout
         $head = parent::getHeadComponent($withAssetsFragment);
         $page = $this->getPage();
         if ($page instanceof RegisterImportPage || $page instanceof RegisterImportJournalPage
-            || $page instanceof SszImportPage || $page instanceof MeetingReportImportPage
+            || $page instanceof SszImportPage || $page instanceof MeetingReportImportPage || $page instanceof ImportAutomationPage
             || ($page instanceof EngineRegisterPage && $page->isImport())) {
             $head->setComponents([
                 ...$head->getComponents(),
@@ -98,6 +99,8 @@ final class MoonShineLayout extends AppLayout
                 MenuItem::make(DataImportPage::class, 'Все источники')->icon('list-bullet')
                     ->canSee(static fn (): bool => request()->user()?->canEnterEngineRegister() ?? false),
                 MenuItem::make(RegisterImportJournalPage::class, 'Журнал загрузок')->icon('clipboard-document-list')
+                    ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
+                MenuItem::make(ImportAutomationPage::class, 'Автоматизация')->icon('clock')
                     ->canSee(static fn (): bool => request()->user()?->isSuperUser() ?? false),
                 MenuItem::make(EngineRegisterPage::class, 'Реестр двигателей')->icon('map')
                     ->canSee(static fn (): bool => request()->user()?->canEnterEngineRegister() ?? false),
