@@ -31,6 +31,7 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="EQUIPMENT_IMPORT_ASYNC" value="false"/>
         <env name="KPI_IMPORT_ASYNC" value="false"/>
+        <env name="SSZ_IMPORT_ASYNC" value="false"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

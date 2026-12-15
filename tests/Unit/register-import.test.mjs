@@ -61,3 +61,52 @@ test('upload progress uses bytes, submission stays locked until the page is rest
     assert.equal(file.disabled, false);
     assert.equal(controls[1].disabled, true);
 });
+
+test('sheet progress appears after the book opens and reloads for the final outcome', async (t) => {
+    const progress = {};
+    const count = {};
+    const sheetProgress = {
+        hidden: true,
+        querySelector: selector => selector === 'progress' ? progress : count,
+    };
+    const panel = {
+        dataset: { importStatus: '/status', state: 'running', stage: 'validated', attempts: '1' },
+        querySelector: () => sheetProgress,
+    };
+    const scheduled = [];
+    let reloads = 0;
+    let current = { status: 'running', stage: 'validated', attempts: 1, total: null, processed: 0 };
+    const originalFetch = globalThis.fetch;
+    globalThis.document = {
+        querySelectorAll: selector => selector === '[data-import-status]' ? [panel] : [],
+        querySelector: () => ({ content: 'token' }),
+    };
+    globalThis.window = {
+        setTimeout: refresh => scheduled.push(refresh),
+        location: { reload: () => reloads++ },
+    };
+    globalThis.fetch = async (url, options) => {
+        assert.equal(url, '/status');
+        assert.equal(options.headers['X-CSRF-TOKEN'], 'token');
+        return { ok: true, json: async () => current };
+    };
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+        delete globalThis.window;
+        delete globalThis.document;
+    });
+
+    await import('../../resources/js/register-import.js?sheet-progress');
+    await scheduled.shift()();
+    assert.equal(sheetProgress.hidden, true);
+    current = { ...current, stage: 'read', total: 4, processed: 4 };
+    await scheduled.shift()();
+    assert.equal(sheetProgress.hidden, false);
+    assert.equal(progress.max, 4);
+    assert.equal(progress.value, 4);
+    assert.equal(reloads, 0);
+
+    current = { ...current, status: 'partial', stage: 'completed' };
+    await scheduled.shift()();
+    assert.equal(reloads, 1);
+});

@@ -6,20 +6,23 @@ namespace Tests\Feature;
 
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
+use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\MoonShine\Pages\SszImportPage;
+use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterInput;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Page;
+use Tests\BuildsSszWorkbook;
 use Tests\TestCase;
-use ZipArchive;
 
 class SszImportTest extends TestCase
 {
-    use LazilyRefreshDatabase;
+    use BuildsSszWorkbook, LazilyRefreshDatabase;
 
     public function test_a_broken_day_leaves_other_days_published_and_a_retry_keeps_manual_corrections(): void
     {
@@ -103,6 +106,9 @@ class SszImportTest extends TestCase
         $this->post(route('moonshine.ssz-import.store'))->assertForbidden();
         $this->put(route('moonshine.ssz-import.update', 'xlsx:'.str_repeat('a', 64)))->assertForbidden();
         $this->get(route('moonshine.ssz-import.template'))->assertForbidden();
+        $this->get(app(SszImportPage::class)->getUrl())->assertForbidden();
+        $this->get(app(RegisterImportJournalPage::class)->getUrl())->assertForbidden();
+        $this->getJson(route('moonshine.register-import.status', 1))->assertForbidden();
         $this->assertThrows(fn () => app(RegisterInput::class)->import('ssz', [], true, 'old.xlsx'), ValidationException::class);
 
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
@@ -162,38 +168,93 @@ class SszImportTest extends TestCase
         $this->get(url()->query($pageUrl, ['row' => $id, 'field' => 'note']))->assertOk()->assertSee('<textarea', false);
     }
 
+    public function test_queued_upload_reports_committed_sheets_and_links_both_journals(): void
+    {
+        $this->withoutVite();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $disk = Storage::fake('local');
+        config(['queue.ssz_async' => true]);
+        $response = $this->upload([
+            '07.01' => ['T5' => 0], '08.01' => [], '09.01' => ['A1' => 'Нет даты'],
+            '10.01' => ['A1' => 'Отчёт за 12.01.2027'], '13.01' => ['T5' => 8],
+        ])->assertRedirect();
+        $run = DB::table('register_import_runs')->sole();
+        $sszRun = DB::table('ssz_import_runs')->sole();
+        $this->assertSame($run->id, $sszRun->register_import_run_id);
+        $this->assertSame($run->sha256, hash_file('sha256', $disk->path($run->input_path)));
+        $job = DB::table('jobs')->sole();
+        $this->assertSame('imports', $job->queue);
+        $this->assertSame($run->job_uuid, json_decode($job->payload)->uuid);
+        $this->assertStringNotContainsString('UploadedFile', $job->payload);
+        $this->assertDatabaseCount('ssz_import_sheets', 0);
+        $this->get($response->headers->get('Location'))->assertOk()->assertSeeText('В очереди');
+        $status = route('moonshine.register-import.status', $run->id);
+        $this->getJson($status)->assertExactJson(['status' => 'queued', 'stage' => 'validated', 'attempts' => 0, 'total' => null, 'processed' => 0]);
+
+        $this->artisan('queue:work', ['connection' => 'database', '--queue' => 'imports', '--once' => true])->assertSuccessful();
+
+        $this->getJson($status)->assertJsonPath('status', 'partial')->assertJsonPath('processed', 5)->assertJsonPath('total', 5);
+        $this->assertSame(['published', 'empty', 'rejected', 'rejected', 'published'], DB::table('ssz_import_sheets')->orderBy('sheet_index')->pluck('status')->all());
+        $this->assertDatabaseHas('ssz_import_sheets', ['sheet_index' => 3, 'report_date' => null, 'status' => 'rejected']);
+        $this->assertDatabaseHas('ssz_import_sheets', ['sheet_index' => 4, 'report_date' => '2027-01-12', 'status' => 'rejected']);
+        $this->assertDatabaseHas('ssz_rows', ['report_date' => '2027-01-07', 'canonical_unit' => 'Цех 1', 'plan' => 0]);
+        $this->assertDatabaseCount('register_import_items', 0);
+        $disk->assertMissing($run->input_path);
+        $journal = app(RegisterImportJournalPage::class)->getUrl();
+        $day = url()->query(app(SszImportPage::class)->getUrl(), ['run' => $sszRun->id, 'date' => '2027-01-07']);
+        $this->get(url()->query($journal, ['run' => $run->id]))->assertOk()->assertSeeText('Книга обработана частично.')
+            ->assertSeeText('Пустая заготовка')->assertSee(e($day), false);
+        $this->get(url()->query($journal, ['dataset' => 'ssz', 'year' => 2027, 'month' => 1]))->assertOk()->assertSeeText('ССЗ.xlsx');
+        $this->get(url()->query($journal, ['dataset' => 'ssz', 'year' => 2027, 'month' => 2]))->assertOk()->assertDontSeeText('ССЗ.xlsx');
+    }
+
+    public function test_system_submission_adds_new_days_and_skips_a_corrected_day(): void
+    {
+        $disk = Storage::fake('local');
+        $admin = MoonshineUser::factory()->create();
+        $this->actingAs($admin, 'moonshine');
+        $this->upload(['07.01' => ['U5' => 8]])->assertRedirect();
+        $id = DB::table('ssz_rows')->where('canonical_unit', 'Цех 1')->value('id');
+        $this->put(route('moonshine.ssz-import.update', $id), ['revision' => 1, 'field' => 'fact', 'value' => '9'])->assertSessionHasNoErrors();
+        $path = $disk->path('system.xlsx');
+        $this->sszBook($path, ['07.01' => ['A8' => null, 'U5' => 42], '08.01' => ['T5' => 0]]);
+        auth('moonshine')->logout();
+
+        $result = app(RegisterImportJournal::class)->ssz($path);
+
+        $this->assertSame('succeeded', $result['status']);
+        $this->assertSame(['published' => 1, 'skipped' => 1, 'empty' => 0, 'rejected' => 0], $result['counts']);
+        $this->assertDatabaseHas('ssz_rows', ['id' => $id, 'revision' => 2, 'fact' => 9]);
+        $this->assertDatabaseHas('register_import_runs', [
+            'id' => $result['id'], 'trigger' => 'automatic', 'source' => 'ssz', 'mode' => 'skip',
+            'operator_id' => null, 'operator_name' => 'Система', 'input_path' => null,
+        ]);
+    }
+
+    public function test_revoked_initiator_cannot_publish_queued_sheets(): void
+    {
+        $admin = MoonshineUser::factory()->create();
+        $this->actingAs($admin, 'moonshine');
+        $disk = Storage::fake('local');
+        config(['queue.ssz_async' => true]);
+        $this->upload(['07.01' => ['T5' => 0]])->assertRedirect();
+        $run = DB::table('register_import_runs')->sole();
+        $admin->update(['moonshine_user_role_id' => MoonshineUser::ROLE_MODERATOR]);
+
+        $this->artisan('queue:work', ['connection' => 'database', '--queue' => 'imports', '--once' => true])->assertSuccessful();
+
+        $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'status' => 'failed', 'attempts' => 1, 'row_count' => null]);
+        $this->assertDatabaseHas('register_import_items', ['run_id' => $run->id, 'message' => 'Нет прав на выполнение импорта.']);
+        $this->assertDatabaseCount('ssz_rows', 0);
+        $this->assertDatabaseCount('ssz_import_sheets', 0);
+        $disk->assertMissing($run->input_path);
+    }
+
     private function upload(array $days, string $name = 'ССЗ.xlsx', int $year = 2027, array $input = []): TestResponse
     {
         $path = tempnam(storage_path('framework/cache'), 'ssz-test-');
-        copy(storage_path('app/excel-templates/ssz-project.xlsx'), $path);
         try {
-            $zip = new ZipArchive;
-            $this->assertTrue($zip->open($path));
-            $original = $zip->getFromName('xl/worksheets/sheet1.xml');
-            $workbook = $zip->getFromName('xl/workbook.xml');
-            $relationships = $zip->getFromName('xl/_rels/workbook.xml.rels');
-            $tabs = '';
-            $number = 0;
-            foreach ($days as $tab => $cells) {
-                $number++;
-                $part = "worksheets/ssz-test-{$number}.xml";
-                $tabs .= '<sheet name="'.$tab.'" sheetId="'.$number.'" r:id="sszTest'.$number.'"/>';
-                $relationships = str_replace('</Relationships>', '<Relationship Id="sszTest'.$number.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="'.$part.'"/></Relationships>', $relationships);
-                $date = rtrim($tab, '.').'.'.$year;
-                $values = ['A1' => 'Отчёт по выполнению суточного задания за '.$date, ...$cells];
-                $sheet = $original;
-                foreach ($values as $ref => $value) {
-                    $sheet = preg_replace('/<c r="'.$ref.'"(?: [^>]*)?(?:(?<=\/)\>|(?<!\/)\>.*?<\/c>)/s', '', $sheet);
-                    if ($value !== null) {
-                        $cell = is_string($value) ? '<c r="'.$ref.'" t="inlineStr"><is><t>'.$value.'</t></is></c>' : '<c r="'.$ref.'"><v>'.$value.'</v></c>';
-                        $sheet = preg_replace('/(<row r="'.substr($ref, 1).'"[^>]*>)/', '$1'.$cell, $sheet);
-                    }
-                }
-                $zip->addFromString('xl/'.$part, $sheet);
-            }
-            $zip->addFromString('xl/workbook.xml', preg_replace('/<sheets>.*?<\/sheets>/s', '<sheets>'.$tabs.'</sheets>', $workbook));
-            $zip->addFromString('xl/_rels/workbook.xml.rels', $relationships);
-            $this->assertTrue($zip->close());
+            $this->sszBook($path, $days, $year);
 
             return $this->from(app(SszImportPage::class)->getUrl())->post(route('moonshine.ssz-import.store'), [
                 'workbook' => new UploadedFile($path, $name, test: true), ...$input,

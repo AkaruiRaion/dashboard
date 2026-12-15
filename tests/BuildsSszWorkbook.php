@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests;
+
+use ZipArchive;
+
+trait BuildsSszWorkbook
+{
+    private function sszBook(string $path, array $days, int $year = 2027): void
+    {
+        copy(base_path('storage/app/excel-templates/ssz-project.xlsx'), $path);
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($path));
+        $original = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $workbook = $zip->getFromName('xl/workbook.xml');
+        $relationships = $zip->getFromName('xl/_rels/workbook.xml.rels');
+        $tabs = '';
+        $number = 0;
+        foreach ($days as $tab => $cells) {
+            $number++;
+            $part = "worksheets/ssz-test-{$number}.xml";
+            $tabs .= '<sheet name="'.$tab.'" sheetId="'.$number.'" r:id="sszTest'.$number.'"/>';
+            $relationships = str_replace('</Relationships>', '<Relationship Id="sszTest'.$number.'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="'.$part.'"/></Relationships>', $relationships);
+            $date = rtrim($tab, '.').'.'.$year;
+            $values = ['A1' => 'Отчёт по выполнению суточного задания за '.$date, ...$cells];
+            $sheet = $original;
+            foreach ($values as $ref => $value) {
+                $sheet = preg_replace('/<c r="'.$ref.'"(?: [^>]*)?(?:(?<=\/)\>|(?<!\/)\>.*?<\/c>)/s', '', $sheet);
+                if ($value !== null) {
+                    $cell = is_string($value) ? '<c r="'.$ref.'" t="inlineStr"><is><t>'.$value.'</t></is></c>' : '<c r="'.$ref.'"><v>'.$value.'</v></c>';
+                    $sheet = preg_replace('/(<row r="'.substr($ref, 1).'"[^>]*>)/', '$1'.$cell, $sheet);
+                }
+            }
+            $zip->addFromString('xl/'.$part, $sheet);
+        }
+        $zip->addFromString('xl/workbook.xml', preg_replace('/<sheets>.*?<\/sheets>/s', '<sheets>'.$tabs.'</sheets>', $workbook));
+        $zip->addFromString('xl/_rels/workbook.xml.rels', $relationships);
+        $this->assertTrue($zip->close());
+    }
+}

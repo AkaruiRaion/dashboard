@@ -9,18 +9,21 @@ use App\Services\Dashboard\OpimRegister;
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterWorkbook;
 use App\Services\Dashboard\ServiceKpiWorkbook;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\Process\Process;
 use Tests\BuildsOpimWorkbook;
+use Tests\BuildsSszWorkbook;
 use Tests\TestCase;
 
 class ImportQueueMysqlTest extends TestCase
 {
-    use BuildsOpimWorkbook;
+    use BuildsOpimWorkbook, BuildsSszWorkbook;
 
     private MoonshineUser $user;
 
@@ -65,6 +68,12 @@ class ImportQueueMysqlTest extends TestCase
             DB::table('opim_registers')->whereIn('id', [4194, 4195])->delete();
             DB::table('register_import_items')->whereIn('run_id', DB::table('register_import_runs')->where('report_year', 2097)->select('id'))->delete();
             DB::table('register_import_runs')->where('report_year', 2097)->delete();
+            $sszRuns = DB::table('ssz_import_runs')->whereNotNull('register_import_run_id');
+            DB::table('ssz_import_sheets')->whereIn('run_id', (clone $sszRuns)->select('id'))->delete();
+            $sszRuns->delete();
+            DB::table('ssz_rows')->whereBetween('report_date', ['2097-01-01', '2097-12-31'])->delete();
+            DB::table('register_import_items')->whereIn('run_id', DB::table('register_import_runs')->where('dataset', 'ssz')->select('id'))->delete();
+            DB::table('register_import_runs')->where('dataset', 'ssz')->delete();
             $this->user->delete();
             unlink($this->path);
         }
@@ -336,16 +345,22 @@ class ImportQueueMysqlTest extends TestCase
     /** @param list<Process> $workers */
     private function runBlockedOpimWorkers(array $registers, array $workers, array $exitCodes): void
     {
+        $this->runBlockedWorkers(DB::table('opim_registers')->whereIn('id', $registers), $workers, $exitCodes);
+    }
+
+    /** @param list<Process> $workers */
+    private function runBlockedWorkers(Builder $register, array $workers, array $exitCodes): void
+    {
         DB::beginTransaction();
         try {
-            DB::table('opim_registers')->whereIn('id', $registers)->lockForUpdate()->get();
+            $register->lockForUpdate()->get();
             foreach ($workers as $worker) {
                 $worker->start();
             }
             $deadline = microtime(true) + 10;
             do {
-                $blocked = (int) DB::scalar("SELECT COUNT(*) FROM information_schema.processlist
-                    WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND INFO LIKE '%opim_registers%for update%'");
+                $blocked = (int) DB::scalar('SELECT COUNT(*) FROM information_schema.processlist
+                    WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND INFO LIKE ?', ["%{$register->from}%for update%"]);
                 if ($blocked === count($workers)) {
                     break;
                 }
@@ -362,6 +377,114 @@ class ImportQueueMysqlTest extends TestCase
                 $worker->stop();
             }
         }
+    }
+
+    public function test_parallel_ssz_workers_publish_overlapping_days_once(): void
+    {
+        config(['queue.ssz_async' => true]);
+        $register = DB::table('register_input_revisions')->where('dataset', 'ssz');
+        $revision = $register->value('revision');
+        $this->sszBook($this->path, ['01.01' => ['T5' => 0], '02.01' => ['T5' => 1]], 2097);
+        $submit = <<<'PHP'
+            [$script, $trigger, $path, $operator] = $argv;
+            $result = app(App\Services\Dashboard\RegisterImportJournal::class)->ssz(
+                $path, trigger: $trigger, operatorId: $trigger === 'manual' ? (int) $operator : null,
+            );
+            exit($result['errors'] ? 11 : 0);
+            PHP;
+        $manual = $this->process($submit, 'manual', $this->path, (string) $this->user->id);
+        $automatic = $this->process($submit, 'automatic', $this->path, '');
+        $manual->start();
+        $automatic->start();
+        foreach ([$manual, $automatic] as $upload) {
+            $this->assertSame(0, $upload->wait(), $upload->getErrorOutput().$upload->getOutput());
+        }
+        $this->assertSame(1, DB::table('register_import_runs')->distinct()->count('sha256'));
+        $this->sszBook($this->path, ['02.01' => ['T5' => 2], '03.01' => ['T5' => 3]], 2097);
+        app(RegisterImportJournal::class)->ssz($this->path);
+        $this->assertDatabaseCount('jobs', 3);
+
+        $this->runBlockedWorkers($register, [$this->worker(), $this->worker(), $this->worker()], [0, 0, 0]);
+
+        $this->assertSame(3, DB::table('register_import_runs')->where('status', 'succeeded')->count());
+        $this->assertSame(['published' => 3, 'skipped' => 3],
+            DB::table('ssz_import_sheets')->selectRaw('status, COUNT(*) AS quantity')->groupBy('status')->orderBy('status')->pluck('quantity', 'status')->all());
+        $this->assertSame(3, DB::table('ssz_import_sheets')->distinct()->count('register_revision'));
+        $this->assertSame($revision + 3, $register->value('revision'));
+        $this->assertDatabaseCount('ssz_import_runs', 3);
+        $this->assertSame(42, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+        $this->assertDatabaseCount('jobs', 0);
+        Storage::disk('local')->assertDirectoryEmpty('imports');
+    }
+
+    public function test_ssz_resumes_after_intermediate_commit_and_ignores_a_stale_delivery_after_completion(): void
+    {
+        config(['queue.ssz_async' => true]);
+        $this->sszBook($this->path, ['01.01' => ['A1' => 'Нет даты'], '02.01' => ['T5' => 0], '03.01' => ['T5' => 1]], 2097);
+        $submission = app(RegisterImportJournal::class)->ssz($this->path);
+        $run = DB::table('register_import_runs')->find($submission['id']);
+        $payload = DB::table('jobs')->sole()->payload;
+        $worker = $this->worker('ssz-exit');
+        $this->assertSame(77, $worker->run(), $worker->getErrorOutput().$worker->getOutput());
+        $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'status' => 'running', 'row_count' => 3, 'finished_at' => null]);
+        $this->assertDatabaseHas('ssz_import_sheets', ['sheet_index' => 1, 'status' => 'rejected', 'report_date' => null]);
+        $this->assertDatabaseHas('ssz_import_sheets', ['sheet_index' => 2, 'status' => 'published']);
+        $this->assertDatabaseMissing('ssz_import_sheets', ['sheet_index' => 3]);
+        $this->assertSame(14, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+        Storage::disk('local')->assertExists($run->input_path);
+        DB::table('jobs')->update(['reserved_at' => time() - 800]);
+
+        $this->worker()->mustRun();
+        Queue::connection('database')->pushRaw($payload, 'imports');
+        $this->worker()->mustRun();
+
+        $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'operation_id' => $run->operation_id, 'attempts' => 2, 'status' => 'partial']);
+        $this->assertDatabaseCount('ssz_import_runs', 1);
+        $this->assertSame(['rejected', 'published', 'published'], DB::table('ssz_import_sheets')->orderBy('sheet_index')->pluck('status')->all());
+        $this->assertSame(28, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+        Storage::disk('local')->assertMissing($run->input_path);
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_ssz_result_write_failure_rolls_back_only_that_day(bool $exhausted): void
+    {
+        config(['queue.ssz_async' => true]);
+        $this->sszBook($this->path, ['01.01' => [], '02.01' => ['T5' => 0], '03.01' => ['T5' => 1], '04.01' => ['T5' => 2]], 2097);
+        $submission = app(RegisterImportJournal::class)->ssz($this->path);
+        $run = DB::table('register_import_runs')->find($submission['id']);
+        $disk = Storage::disk('local');
+        $this->worker('ssz-fail')->mustRun();
+        $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'status' => 'retrying', 'attempts' => 1]);
+        $this->assertDatabaseHas('ssz_import_sheets', ['sheet_index' => 2, 'status' => 'published']);
+        $this->assertDatabaseMissing('ssz_import_sheets', ['sheet_index' => 3]);
+        $this->assertDatabaseMissing('ssz_rows', ['report_date' => '2097-01-03']);
+        $this->makeAvailable(30);
+        $disk->assertExists($run->input_path);
+
+        if ($exhausted) {
+            $this->worker('ssz-fail')->mustRun();
+            $this->makeAvailable(120);
+            $this->worker('ssz-fail')->mustRun();
+            $this->assertDatabaseHas('failed_jobs', ['uuid' => $run->job_uuid]);
+            $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'status' => 'partial', 'attempts' => 3]);
+            $this->assertSame(['empty', 'published'], DB::table('ssz_import_sheets')->orderBy('sheet_index')->pluck('status')->all());
+            $this->assertSame(14, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+        } else {
+            DB::table('jobs')->delete();
+            DB::table('register_import_runs')->where('id', $run->id)->update(['activity_at' => now()->subHour()]);
+            touch($disk->path($run->input_path), time() - 172800);
+            $this->artisan('dashboard:maintain-imports')->assertSuccessful();
+            $disk->assertExists($run->input_path);
+            $this->assertNotSame($run->job_uuid, DB::table('register_import_runs')->find($run->id)->job_uuid);
+            $this->worker()->mustRun();
+            $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'operation_id' => $run->operation_id, 'status' => 'succeeded', 'attempts' => 2]);
+            $this->assertSame(['empty', 'published', 'published', 'published'], DB::table('ssz_import_sheets')->orderBy('sheet_index')->pluck('status')->all());
+            $this->assertSame(42, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+        }
+        $disk->assertMissing($run->input_path);
+        $this->assertDatabaseCount('ssz_import_runs', 1);
+        $this->assertDatabaseCount('jobs', 0);
     }
 
     public function test_failed_publication_rolls_back_history_and_retries_until_success_or_exhaustion(): void
@@ -475,13 +598,27 @@ class ImportQueueMysqlTest extends TestCase
         return new Process([PHP_BINARY, '-r', $bootstrap."\n".$code, ...$arguments], base_path(), [
             'APP_ENV' => 'testing', 'KPI_IMPORT_ASYNC' => config('queue.kpi_async') ? 'true' : 'false',
             'OPIM_IMPORT_ASYNC' => config('queue.opim_async') ? 'true' : 'false',
+            'SSZ_IMPORT_ASYNC' => config('queue.ssz_async') ? 'true' : 'false',
         ], timeout: 30);
     }
 
     private function worker(string $fault = '', ?int $runId = null): Process
     {
         $code = <<<'PHP'
-            DB::connection()->beforeExecuting(static function (string $sql, array $bindings) use ($argv): void {
+            $exitAfterSheet = false;
+            Illuminate\Support\Facades\Event::listen(Illuminate\Database\Events\TransactionCommitted::class,
+                static function () use (&$exitAfterSheet): void {
+                    if ($exitAfterSheet) {
+                        exit(77);
+                    }
+                });
+            DB::connection()->beforeExecuting(static function (string $sql, array $bindings) use ($argv, &$exitAfterSheet): void {
+                if (str_starts_with($sql, 'insert into `ssz_import_sheets`')) {
+                    $exitAfterSheet = $argv[1] === 'ssz-exit' && $bindings[1] === 2;
+                    if ($argv[1] === 'ssz-fail' && $bindings[1] === 3) {
+                        throw new RuntimeException('Simulated sheet result write failure');
+                    }
+                }
                 if ($argv[1] === 'exit' && str_starts_with($sql, 'delete from `jobs`')) {
                     exit(77);
                 }
