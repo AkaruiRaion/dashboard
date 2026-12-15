@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\MoonshineUser;
+use App\Services\Dashboard\OpimRegister;
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterWorkbook;
 use App\Services\Dashboard\ServiceKpiWorkbook;
@@ -14,10 +15,13 @@ use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use stdClass;
 use Symfony\Component\Process\Process;
+use Tests\BuildsOpimWorkbook;
 use Tests\TestCase;
 
 class ImportQueueMysqlTest extends TestCase
 {
+    use BuildsOpimWorkbook;
+
     private MoonshineUser $user;
 
     private string $path;
@@ -40,6 +44,8 @@ class ImportQueueMysqlTest extends TestCase
         $this->assertDatabaseCount('register_import_runs', 0);
         $this->assertDatabaseMissing('equipment_repair_archive', ['year' => 2097]);
         $this->assertDatabaseMissing('service_kpi_registers', ['year' => 2097]);
+        $this->assertDatabaseMissing('opim_registers', ['id' => 4194]);
+        $this->assertDatabaseMissing('opim_registers', ['id' => 4195]);
         $this->user = MoonshineUser::factory()->create();
         $this->path = storage_path('framework/cache/queue.xlsx');
         $this->book(12);
@@ -56,11 +62,13 @@ class ImportQueueMysqlTest extends TestCase
             DB::table('service_kpi_month_versions')->where('year', 2097)->delete();
             DB::table('service_kpi_registers')->where('year', 2097)->delete();
             DB::table('service_kpi_indicators')->where('code', 'Dit_Queue_Mysql')->delete();
+            DB::table('opim_registers')->whereIn('id', [4194, 4195])->delete();
             DB::table('register_import_items')->whereIn('run_id', DB::table('register_import_runs')->where('report_year', 2097)->select('id'))->delete();
             DB::table('register_import_runs')->where('report_year', 2097)->delete();
             $this->user->delete();
             unlink($this->path);
         }
+        $this->removeOpimBooks();
         parent::tearDown();
     }
 
@@ -221,6 +229,141 @@ class ImportQueueMysqlTest extends TestCase
         Storage::disk('local')->assertMissing($replacement->input_path);
     }
 
+    public function test_concurrent_manual_and_system_opim_workers_publish_once_even_after_exit_before_ack(): void
+    {
+        config(['queue.opim_async' => true]);
+        $register = app(OpimRegister::class);
+        $register->annual('gazprom', 2097, '2097-10-16');
+        $path = $this->opimBook(['D6' => 'Двигатель очереди', 'Q6' => 0], year: 2097);
+        $submit = <<<'PHP'
+            [$script, $trigger, $path, $operator] = $argv;
+            $result = app(App\Services\Dashboard\RegisterImportJournal::class)->opim(
+                $path, 'queue.xlsx', 2097, kinds: ['gazprom'], trigger: $trigger,
+                operatorId: $trigger === 'automatic' ? null : (int) $operator,
+            );
+            exit($result['gazprom']['errors'] ? 11 : 0);
+            PHP;
+        $uploads = [];
+        foreach (['manual', 'automatic'] as $trigger) {
+            $upload = $this->process($submit, $trigger, $path, (string) $this->user->id);
+            $upload->start();
+            $uploads[] = $upload;
+        }
+        foreach ($uploads as $upload) {
+            $this->assertSame(0, $upload->wait(), $upload->getErrorOutput().$upload->getOutput());
+        }
+        $this->assertDatabaseCount('jobs', 2);
+        $this->runBlockedOpimWorkers([4194], [$this->worker('exit'), $this->worker()], [77, 0]);
+        $this->assertDatabaseCount('jobs', 1);
+        $this->assertSame(2, DB::table('register_import_runs')->where('status', 'succeeded')->count());
+        DB::table('jobs')->update(['reserved_at' => time() - 800]);
+        $this->worker()->mustRun();
+
+        $this->assertDatabaseCount('jobs', 0);
+        $sheet = $register->sheet(4194);
+        $this->assertSame(1, $sheet['revision']);
+        $this->assertCount(1, $sheet['rows']);
+        $this->assertSame(0, $sheet['rows'][0]['base']);
+        $this->assertSame(['added', 'skipped'], DB::table('register_import_items')->orderBy('result')->pluck('result')->all());
+        $this->assertSame([1, 1], DB::table('register_import_runs')->orderBy('id')->pluck('attempts')->all());
+    }
+
+    public function test_opim_shared_copy_survives_partial_success_and_lost_retry(): void
+    {
+        config(['queue.opim_async' => true]);
+        $journal = app(RegisterImportJournal::class);
+        $register = app(OpimRegister::class);
+        $register->annual('gazprom', 2097, '2097-10-16');
+        $register->annual('operators', 2097, '2097-10-16');
+        $disk = Storage::disk('local');
+        $path = $this->opimBook(['D6' => 'Двигатель ГТД'], ['B5' => 'Двигатель НО'], year: 2097);
+        $runs = $journal->opim($path, 'queue.xlsx', 2097, operatorId: $this->user->id);
+        $gas = DB::table('register_import_runs')->find($runs['gazprom']['id']);
+        $operators = $runs['operators']['id'];
+        $this->assertDatabaseHas('register_import_runs', ['id' => $operators, 'input_path' => $gas->input_path]);
+        $this->runBlockedOpimWorkers([4194, 4195], [$this->worker('fail', $gas->id), $this->worker('fail', $gas->id)], [0, 0]);
+
+        $this->assertDatabaseHas('register_import_runs', ['id' => $operators, 'status' => 'succeeded', 'attempts' => 1]);
+        $this->assertDatabaseHas('register_import_runs', ['id' => $gas->id, 'status' => 'retrying', 'attempts' => 1]);
+        $this->assertDatabaseHas('register_import_items', ['run_id' => $gas->id, 'result' => RegisterImportJournal::OPIM_PARAMETERS]);
+        $this->assertDatabaseMissing('register_import_items', ['run_id' => $gas->id, 'result' => 'added']);
+        $this->assertSame(0, $register->sheet(4194)['revision']);
+        $this->assertSame(1, $register->sheet(4195)['revision']);
+        $disk->assertExists($gas->input_path);
+        $this->makeAvailable(30);
+
+        DB::table('jobs')->delete();
+        DB::table('register_import_runs')->where('id', $gas->id)->update(['activity_at' => now()->subHour()]);
+        config(['queue.opim_async' => false]);
+        $this->artisan('dashboard:maintain-imports')->assertSuccessful();
+        $this->assertDatabaseCount('jobs', 1);
+        $this->assertNotSame($gas->job_uuid, DB::table('register_import_runs')->where('id', $gas->id)->value('job_uuid'));
+        $this->worker()->mustRun();
+        $this->assertDatabaseHas('register_import_runs', ['id' => $gas->id, 'operation_id' => $gas->operation_id, 'status' => 'succeeded', 'attempts' => 2]);
+        $this->assertDatabaseHas('register_import_runs', ['id' => $operators, 'status' => 'succeeded', 'attempts' => 1]);
+        $this->assertSame(1, $register->sheet(4194)['revision']);
+        $disk->assertMissing($gas->input_path);
+
+        config(['queue.opim_async' => true]);
+        $revoked = $journal->opim($path, 'queue.xlsx', 2097, operatorId: $this->user->id);
+        $revokedCopy = DB::table('register_import_runs')->where('id', $revoked['gazprom']['id'])->value('input_path');
+        $this->user->update(['moonshine_user_role_id' => MoonshineUser::ROLE_VIEWER]);
+        $this->worker()->mustRun();
+        $this->worker()->mustRun();
+        $this->assertSame(2, DB::table('register_import_runs')->whereIn('id', array_column($revoked, 'id'))->where('status', 'failed')->where('attempts', 1)->count());
+        $this->assertDatabaseCount('failed_jobs', 0);
+        $this->assertSame(1, $register->sheet(4195)['revision']);
+        $disk->assertMissing($revokedCopy);
+    }
+
+    public function test_opim_registration_rolls_back_both_attempts_when_second_enqueue_fails(): void
+    {
+        config(['queue.opim_async' => true]);
+        $path = $this->opimBook(['D6' => 'Двигатель очереди'], ['B5' => 'Двигатель очереди'], year: 2097);
+        $inserts = 0;
+        DB::connection()->beforeExecuting(static function (string $sql) use (&$inserts): void {
+            if (str_starts_with($sql, 'insert into `jobs`') && ++$inserts === 2) {
+                throw new RuntimeException('Simulated second enqueue failure');
+            }
+        });
+        $this->assertThrows(fn () => app(RegisterImportJournal::class)->opim($path, 'queue.xlsx', 2097, operatorId: $this->user->id), RuntimeException::class, 'Simulated second enqueue failure');
+        $this->assertDatabaseCount('register_import_runs', 0);
+        $this->assertDatabaseCount('register_import_items', 0);
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertSame([], Storage::disk('local')->files('imports'));
+    }
+
+    /** @param list<Process> $workers */
+    private function runBlockedOpimWorkers(array $registers, array $workers, array $exitCodes): void
+    {
+        DB::beginTransaction();
+        try {
+            DB::table('opim_registers')->whereIn('id', $registers)->lockForUpdate()->get();
+            foreach ($workers as $worker) {
+                $worker->start();
+            }
+            $deadline = microtime(true) + 10;
+            do {
+                $blocked = (int) DB::scalar("SELECT COUNT(*) FROM information_schema.processlist
+                    WHERE DB = DATABASE() AND ID <> CONNECTION_ID() AND INFO LIKE '%opim_registers%for update%'");
+                if ($blocked === count($workers)) {
+                    break;
+                }
+                usleep(20000);
+            } while (microtime(true) < $deadline);
+            DB::commit();
+            foreach ($workers as $index => $worker) {
+                $this->assertSame($exitCodes[$index], $worker->wait(), $worker->getErrorOutput().$worker->getOutput());
+            }
+            $this->assertSame(count($workers), $blocked);
+        } finally {
+            DB::rollBack(0);
+            foreach ($workers as $worker) {
+                $worker->stop();
+            }
+        }
+    }
+
     public function test_failed_publication_rolls_back_history_and_retries_until_success_or_exhaustion(): void
     {
         $this->submit();
@@ -331,23 +474,25 @@ class ImportQueueMysqlTest extends TestCase
 
         return new Process([PHP_BINARY, '-r', $bootstrap."\n".$code, ...$arguments], base_path(), [
             'APP_ENV' => 'testing', 'KPI_IMPORT_ASYNC' => config('queue.kpi_async') ? 'true' : 'false',
+            'OPIM_IMPORT_ASYNC' => config('queue.opim_async') ? 'true' : 'false',
         ], timeout: 30);
     }
 
-    private function worker(string $fault = ''): Process
+    private function worker(string $fault = '', ?int $runId = null): Process
     {
         $code = <<<'PHP'
             DB::connection()->beforeExecuting(static function (string $sql, array $bindings) use ($argv): void {
                 if ($argv[1] === 'exit' && str_starts_with($sql, 'delete from `jobs`')) {
                     exit(77);
                 }
-                if ($argv[1] === 'fail' && str_contains($sql, '`finished_at` =') && in_array('succeeded', $bindings, true)) {
+                if ($argv[1] === 'fail' && str_contains($sql, '`finished_at` =') && in_array('succeeded', $bindings, true)
+                    && ($argv[2] === '' || (int) $argv[2] === end($bindings))) {
                     throw new RuntimeException('Simulated journal failure');
                 }
             });
             exit($kernel->call('queue:work', ['connection' => 'database', '--queue' => 'imports', '--once' => true, '--no-interaction' => true]));
             PHP;
 
-        return $this->process($code, $fault);
+        return $this->process($code, $fault, (string) $runId);
     }
 }
