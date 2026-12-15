@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\MoonshineUser;
+use App\Services\Dashboard\ImportSources;
 use App\Services\Dashboard\OpimRegister;
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterWorkbook;
@@ -58,6 +59,8 @@ class ImportQueueMysqlTest extends TestCase
     {
         if (isset($this->user)) {
             DB::rollBack(0);
+            DB::table('jobs')->where('queue', 'integrations')->delete();
+            DB::table('import_source_states')->where('source', 'equipment')->delete();
             DB::table('jobs')->where('queue', 'imports')->delete();
             DB::table('failed_jobs')->whereIn('uuid', DB::table('register_import_runs')->select('job_uuid'))->delete();
             DB::table('equipment_repair_versions')->whereIn('source_key', DB::table('equipment_repair_archive')->where('year', 2097)->select('source_key'))->delete();
@@ -79,6 +82,45 @@ class ImportQueueMysqlTest extends TestCase
         }
         $this->removeOpimBooks();
         parent::tearDown();
+    }
+
+    public function test_smb_queue_hands_off_a_local_copy_to_an_independent_import_worker(): void
+    {
+        config(['import_sources.enabled' => true, 'import_sources.sources.equipment.enabled' => true]);
+        $sources = app(ImportSources::class);
+        $this->assertTrue($sources->enqueue('equipment'));
+        $this->assertFalse($sources->enqueue('equipment'));
+        $this->submit();
+
+        $this->process(<<<'PHP'
+            config(['import_sources.enabled' => true,
+                'import_sources.sources.equipment.enabled' => true,
+                'import_sources.sources.equipment.directory' => dirname($argv[1]),
+                'import_sources.sources.equipment.filename' => basename($argv[1]),
+                'import_sources.sources.equipment.year' => 2097,
+                'import_sources.sources.equipment.ready' => 'rename',
+                'import_sources.sources.equipment.stable' => false,
+                'queue.equipment_async' => false,
+            ]);
+            exit(Artisan::call('queue:work', ['connection' => 'database', '--queue' => 'integrations', '--once' => true]));
+            PHP, $this->path)->mustRun();
+
+        $run = DB::table('register_import_runs')->where('trigger', 'automatic')->sole();
+        $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'status' => 'queued']);
+        $this->assertNull($sources->status('equipment')['last_synchronized_at']);
+        Storage::disk('local')->assertExists($run->input_path);
+        $this->assertTrue(rename($this->path, $this->path.'.offline'));
+        try {
+            $register = DB::table('register_input_revisions')->where('dataset', 'equipment');
+            $this->runBlockedWorkers($register, [$this->worker(), $this->worker()], [0, 0]);
+        } finally {
+            rename($this->path.'.offline', $this->path);
+        }
+
+        $this->assertSame('succeeded', $sources->status('equipment')['result']);
+        $this->assertSame(1, DB::table('equipment_repair_archive')->where('year', 2097)->count());
+        $this->assertDatabaseCount('jobs', 0);
+        Storage::disk('local')->assertMissing($run->input_path);
     }
 
     public function test_existing_sync_publication_survives_the_queue_migration(): void

@@ -56,8 +56,9 @@ class RegisterImportJournal
         string $trigger = 'manual',
         ?int $operatorId = null,
         ?string $operatorName = null,
+        ?string $preparedInput = null,
     ): array {
-        return $this->submit('equipment', $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName);
+        return $this->submit('equipment', $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName, $preparedInput);
     }
 
     /** @return array{id: int, counts: ?array, errors: array} */
@@ -70,8 +71,9 @@ class RegisterImportJournal
         string $trigger = 'manual',
         ?int $operatorId = null,
         ?string $operatorName = null,
+        ?string $preparedInput = null,
     ): array {
-        return $this->submit('kpi', $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName);
+        return $this->submit('kpi', $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName, $preparedInput);
     }
 
     /**
@@ -81,9 +83,10 @@ class RegisterImportJournal
      */
     public function ssz(
         string $path, ?string $filename = null, string $trigger = 'automatic', ?int $operatorId = null, ?string $operatorName = null,
+        ?string $preparedInput = null,
     ): array {
         $result = $this->submit('ssz', $path, $filename ?? basename($path), null, 'skip', self::SSZ_SOURCE, $trigger,
-            $operatorId, $operatorName ?? ($trigger === 'automatic' ? 'Система' : null));
+            $operatorId, $operatorName ?? ($trigger === 'automatic' ? 'Система' : null), $preparedInput);
 
         return $result + ['ssz_run' => DB::table('ssz_import_runs')->where('register_import_run_id', $result['id'])->value('id')];
     }
@@ -98,14 +101,16 @@ class RegisterImportJournal
         string $trigger,
         ?int $operatorId,
         ?string $operatorName,
+        ?string $preparedInput,
     ): array {
-        $async = $this->queue->enabled($dataset);
+        $preparedInput = $trigger === 'automatic' ? $preparedInput : null;
+        $async = $preparedInput !== null || $this->queue->enabled($dataset);
         if ($dataset !== 'ssz' && ! $async && ! Schema::hasColumn('register_import_runs', 'operation_id')) {
             return $this->import($dataset, $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName);
         }
 
         $filename = $this->filename($filename);
-        $result = DB::transaction(function () use ($dataset, $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName, $async): array {
+        $result = DB::transaction(function () use ($dataset, $path, $filename, $year, $mode, $source, $trigger, $operatorId, $operatorName, $async, $preparedInput): array {
             $id = $this->begin($dataset, $source, $trigger, $filename, $operatorId, $operatorName, Str::uuid()->toString());
             $query = DB::table('register_import_runs')->where('id', $id);
             if ($dataset === 'ssz') {
@@ -116,7 +121,7 @@ class RegisterImportJournal
             }
             try {
                 $this->validateFile($id, $dataset, $path, $filename, $year, $mode);
-                $copy = $this->files->copy($path, $query->firstOrFail());
+                $copy = $this->files->prepare($path, $query->firstOrFail(), $preparedInput);
                 $query->update(['input_path' => $copy]);
             } catch (ValidationException $error) {
                 if ($dataset === 'ssz') {
@@ -400,7 +405,7 @@ class RegisterImportJournal
         ?string $path, ?string $filename, mixed $year = null, mixed $format = 'original',
         array $kinds = ['gazprom', 'operators'], mixed $mode = 'skip', string $source = self::OPIM_SOURCE,
         string $trigger = 'manual', ?int $operatorId = null, ?string $operatorName = null, mixed $asOf = null,
-        ?int $sheetId = null,
+        ?int $sheetId = null, ?string $preparedInput = null,
     ): array {
         $filename = $this->filename($filename);
         $runs = [];
@@ -418,9 +423,10 @@ class RegisterImportJournal
             $mode = 'skip';
         }
 
-        $async = $this->queue->enabled('opim');
+        $preparedInput = $trigger === 'automatic' ? $preparedInput : null;
+        $async = $preparedInput !== null || $this->queue->enabled('opim');
         $tracked = $async || Schema::hasColumn('register_import_runs', 'operation_id');
-        $runs = DB::transaction(function () use ($path, $filename, $year, $format, $runs, $mode, $source, $trigger, $operatorId, $operatorName, $asOf, $sheetId, $async, $tracked): array {
+        $runs = DB::transaction(function () use ($path, $filename, $year, $format, $runs, $mode, $source, $trigger, $operatorId, $operatorName, $asOf, $sheetId, $async, $tracked, $preparedInput): array {
             foreach ($runs as $kind => $_) {
                 $runs[$kind] = $this->begin('opim', $source, $trigger, $filename, $operatorId, $operatorName, $tracked ? Str::uuid()->toString() : null);
             }
@@ -454,7 +460,7 @@ class RegisterImportJournal
             if ($tracked && $ready) {
                 $first = DB::table('register_import_runs')->find($ready[0]);
                 try {
-                    $copy = $this->files->copy($path, $first);
+                    $copy = $this->files->prepare($path, $first, $preparedInput);
                     DB::table('register_import_runs')->whereIn('id', $ready)->update(['input_path' => $copy]);
                 } catch (ValidationException $error) {
                     foreach ($ready as $id) {
@@ -679,7 +685,7 @@ class RegisterImportJournal
         if (strtolower(pathinfo($filename ?? '', PATHINFO_EXTENSION)) !== 'xlsx') {
             throw ValidationException::withMessages(['workbook' => 'Выберите книгу Excel в формате XLSX.']);
         }
-        if ($size > 8 * 1024 * 1024) {
+        if ($size > ImportFiles::MAX_BYTES) {
             throw ValidationException::withMessages(['workbook' => 'Размер книги превышает 8 МиБ.']);
         }
         $this->advance($run, 'validated');

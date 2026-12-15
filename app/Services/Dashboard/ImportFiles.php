@@ -8,10 +8,48 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use stdClass;
 
 class ImportFiles
 {
+    public const int MAX_BYTES = 8 * 1024 * 1024;
+
+    /** @param resource $input */
+    public function stage(string $path, $input, int $limit): int
+    {
+        $disk = Storage::disk('local');
+        $disk->makeDirectory('imports');
+        $local = $disk->path($path);
+        $output = @fopen($local, 'xb');
+        if ($output === false) {
+            throw new RuntimeException('Не удалось создать приватную копию книги.');
+        }
+
+        try {
+            $size = @chmod($local, 0600) ? @stream_copy_to_stream($input, $output, $limit + 1) : false;
+            if ($size === false || ! @fflush($output)) {
+                throw new RuntimeException('Не удалось сохранить приватную копию книги.');
+            }
+
+            return $size;
+        } finally {
+            fclose($output);
+        }
+    }
+
+    public function prepare(string $source, stdClass $run, ?string $inputPath): string
+    {
+        if ($inputPath === null) {
+            return $this->copy($source, $run);
+        }
+
+        $run->input_path = $inputPath;
+        $this->verifiedPath($run);
+
+        return $inputPath;
+    }
+
     public function copy(string $source, stdClass $run): string
     {
         $path = 'imports/'.$run->operation_id.'.xlsx';

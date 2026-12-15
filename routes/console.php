@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\CheckImportSources;
 use App\Console\Commands\CloseDailyReports;
 use App\Console\Commands\MaintainImports;
 use Illuminate\Foundation\Inspiring;
@@ -12,3 +13,5 @@ Artisan::command('inspire', function () {
 
 Schedule::command(CloseDailyReports::class)->everyMinute()->withoutOverlapping(10);
 Schedule::command(MaintainImports::class)->everyFiveMinutes()->withoutOverlapping(15)->runInBackground();
+Schedule::command(CheckImportSources::class, ['--due'])->everyMinute()->withoutOverlapping(5)
+    ->when(fn (): bool => config('import_sources.enabled'))->runInBackground();

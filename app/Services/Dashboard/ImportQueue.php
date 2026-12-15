@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Dashboard;
 
+use App\Jobs\CheckImportSource;
 use App\Jobs\ProcessImportRun;
 use Illuminate\Queue\DatabaseQueue;
 use Illuminate\Support\Facades\DB;
@@ -25,25 +26,39 @@ class ImportQueue
 
     public function enqueue(int $id, ?string $previousUuid = null): void
     {
-        $queue = Queue::connection('database');
-        $config = config('queue.connections.database');
-        if (! $queue instanceof DatabaseQueue || $queue->getDatabase() !== DB::connection()
-            || ($config['connection'] ?? DB::getDefaultConnection()) !== DB::getDefaultConnection()
-            || $config['after_commit'] || $config['retry_after'] <= ProcessImportRun::TIMEOUT
-            || DB::transactionLevel() === 0) {
-            throw new LogicException('Проверьте подключение и таймаут очереди импортов.');
-        }
-
-        $jobId = $queue->pushOn('imports', (new ProcessImportRun($id))->beforeCommit());
-        $payload = DB::table($config['table'])->where('id', $jobId)->firstOrFail(['payload'])->payload;
+        $uuid = $this->push('imports', (new ProcessImportRun($id))->beforeCommit());
         $updated = DB::table('register_import_runs')->where('id', $id)->whereNull('finished_at')
             ->where('job_uuid', $previousUuid)->update([
-                'job_uuid' => json_decode($payload, true, flags: JSON_THROW_ON_ERROR)['uuid'],
+                'job_uuid' => $uuid,
                 'queued_at' => now(), 'activity_at' => now(), 'status' => 'queued',
             ]);
         if (! $updated) {
             throw new LogicException('Задание уже поставлено или обработка завершена.');
         }
+    }
+
+    public function push(string $queueName, ProcessImportRun|CheckImportSource $job): string
+    {
+        $queue = Queue::connection('database');
+        $config = config('queue.connections.database');
+        if (! $queue instanceof DatabaseQueue || $queue->getDatabase() !== DB::connection()
+            || ($config['connection'] ?? DB::getDefaultConnection()) !== DB::getDefaultConnection()
+            || $config['after_commit'] || $config['retry_after'] <= $job->timeout
+            || DB::transactionLevel() === 0) {
+            throw new LogicException('Проверьте подключение и таймаут очереди импортов.');
+        }
+
+        $jobId = $queue->pushOn($queueName, $job);
+        $payload = DB::table($config['table'])->where('id', $jobId)->firstOrFail(['payload'])->payload;
+
+        return json_decode($payload, true, flags: JSON_THROW_ON_ERROR)['uuid'];
+    }
+
+    public function hasJob(string $queue, string $uuid): bool
+    {
+        // DatabaseQueue changes the numeric id on release but preserves the payload UUID.
+        return DB::table(config('queue.connections.database.table'))->where('queue', $queue)
+            ->where('payload->uuid', $uuid)->exists();
     }
 
     public function recover(RegisterImportJournal $journal): void
@@ -62,9 +77,7 @@ class ImportQueue
                     return;
                 }
                 if ($run->job_uuid !== null) {
-                    // DatabaseQueue changes the numeric id on release but preserves the payload UUID.
-                    if (DB::table(config('queue.connections.database.table'))->where('queue', 'imports')
-                        ->where('payload->uuid', $run->job_uuid)->exists()) {
+                    if ($this->hasJob('imports', $run->job_uuid)) {
                         return;
                     }
                     if (DB::table(config('queue.failed.table'))->where('uuid', $run->job_uuid)->exists()) {

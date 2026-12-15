@@ -6,8 +6,10 @@ namespace App\Console\Commands;
 
 use App\Services\Dashboard\ImportFiles;
 use App\Services\Dashboard\ImportQueue;
+use App\Services\Dashboard\ImportSources;
 use App\Services\Dashboard\RegisterImportJournal;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class MaintainImports extends Command
@@ -16,7 +18,7 @@ class MaintainImports extends Command
 
     protected $description = 'Восстановить потерянные задания импорта и удалить неиспользуемые копии';
 
-    public function handle(ImportQueue $queue, RegisterImportJournal $journal, ImportFiles $files): int
+    public function handle(ImportQueue $queue, RegisterImportJournal $journal, ImportFiles $files, ImportSources $sources): int
     {
         if (! Schema::hasColumn('register_import_runs', 'operation_id')) {
             return self::SUCCESS;
@@ -24,6 +26,11 @@ class MaintainImports extends Command
 
         $queue->recover($journal);
         $files->prune();
+        if (Schema::hasTable('import_source_states')) {
+            foreach (DB::table('import_source_states')->whereNotNull('run_ids')->pluck('source') as $source) {
+                $sources->status($source);
+            }
+        }
 
         return self::SUCCESS;
     }
