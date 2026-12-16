@@ -62,6 +62,12 @@ abstract class DataEntryReportResource extends ModelResource
         $user = MoonShineAuth::getGuard()->user();
         abort_unless($user instanceof MoonshineUser, 403);
 
+        if (in_array(static::FORM_KEY, ['quality_positions', 'emergency_updates'], true)) {
+            $builder->withExists([
+                'revisions as has_publication' => fn (Builder $query) => $query->where('status', DataEntryReport::STATUS_COMPLETED),
+            ]);
+        }
+
         return $builder->whereHas('assignment', fn (Builder $assignment) => $assignment
             ->where('form_key', static::FORM_KEY)->where('is_active', true)
             ->when(! $user->isSuperUser(), fn (Builder $query) => $query->where('division_id', $user->division_id ?? 0)));

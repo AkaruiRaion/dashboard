@@ -6,7 +6,6 @@ use App\Models\DataEntry\QualityActLink;
 use App\Models\DataEntry\SafetyEvent;
 use App\Models\DataEntry\SszFactEntry;
 use App\Models\DataEntry\SszPlanEntry;
-use App\Models\EmergencyTask;
 use App\MoonShine\Resources\DataEntry\EmergencyUpdateResource;
 use App\MoonShine\Resources\DataEntry\FanFactResource;
 use App\MoonShine\Resources\DataEntry\QualityActLinkResource;
@@ -126,22 +125,24 @@ return [
             'resource' => EmergencyUpdateResource::class, 'fields' => [],
             'tables' => ['tasks' => ['title' => 'Карточка аварийного задания', 'max_rows' => 100, 'fields' => [
                 'task_id' => ['label' => 'Задание', 'type' => 'hidden_id', 'required' => false],
-                'number' => ['label' => 'Номер АЗ', 'type' => 'text', 'required' => true, 'max' => 100],
-                'issue_date' => ['label' => 'Дата выдачи', 'type' => 'date', 'required' => true],
-                'recipient' => ['label' => 'Адресат как в документе', 'type' => 'text', 'required' => true],
-                'division_id' => ['label' => 'Подразделение', 'type' => 'task_division', 'required' => false],
-                'owner' => ['label' => 'Ответственный / исполнитель', 'type' => 'text', 'required' => false],
-                'summary' => ['label' => 'Краткое поручение', 'type' => 'text', 'required' => true],
-                'description' => ['label' => 'Полное поручение', 'type' => 'textarea', 'required' => true, 'max' => 20000],
-                'reason' => ['label' => 'Причина', 'type' => 'textarea', 'required' => false],
-                'due_date' => ['label' => 'Установленный срок', 'type' => 'date', 'required' => false],
-                'due_text' => ['label' => 'Текст срочности', 'type' => 'text', 'required' => false],
-                'provided_division' => ['label' => 'Обеспечиваемое подразделение', 'type' => 'text', 'required' => false],
-                'object' => ['label' => 'Объект / изделие / оборудование / материал', 'type' => 'text', 'required' => false],
-                'source' => ['label' => 'Источник / основание', 'type' => 'textarea', 'required' => true],
-                'positions_text' => ['label' => 'Позиции: объект | количество | единица | срок ГГГГ-ММ-ДД, по одной в строке', 'type' => 'textarea', 'required' => false, 'max' => 30000],
-                'initial_state' => ['label' => 'Состояние', 'type' => 'select', 'required' => true, 'options' => EmergencyTask::STATES],
-                'preliminary' => ['label' => 'Номер / расшифровка требуют проверки', 'type' => 'boolean', 'required' => false],
+                'number' => ['label' => 'Аварийное задание №', 'type' => 'text', 'required' => true, 'max' => 100],
+                'issue_date' => ['label' => 'Дата', 'type' => 'date', 'required' => true],
+                'approved_by' => ['label' => 'Утверждаю', 'type' => 'text', 'required' => true],
+                'division_id' => ['label' => 'Цеху/Отделу', 'type' => 'division', 'required' => true],
+                'owner' => ['label' => 'Ответственный / Исполнитель ФИО', 'type' => 'text', 'required' => true],
+                'reason' => ['label' => 'Причина АЗ', 'type' => 'textarea', 'required' => true],
+                'description' => ['label' => 'Исполнителю необходимо обеспечить цех/подразделение', 'type' => 'textarea', 'required' => true, 'max' => 20000],
+                'due_date' => ['label' => 'Срок', 'type' => 'date', 'required' => true],
+                'monthly_plan' => ['label' => 'ОПП: кол-во ДСЕ в плане тек. Месяца', 'type' => 'integer', 'required' => false],
+                'quarterly_plan' => ['label' => 'В квартальном плане', 'type' => 'integer', 'required' => false],
+                'product' => ['label' => 'Изделие', 'type' => 'text', 'required' => false],
+                'part' => ['label' => 'Деталь', 'type' => 'text', 'required' => false],
+                'lead_name' => ['label' => 'Ведущий', 'type' => 'text', 'required' => false],
+                'executor_name' => ['label' => 'ФИО исполнитель', 'type' => 'text', 'required' => false],
+                'executor_phone' => ['label' => 'Тел. Исполнитель', 'type' => 'text', 'required' => false],
+                'shop_head' => ['label' => 'ФИО нач. цеха', 'type' => 'text', 'required' => false],
+                'alternative_review' => ['label' => 'Альтернативная проработка не возможно (СГТ) Нач т/б', 'type' => 'textarea', 'required' => false],
+                'completion_report' => ['label' => 'О выполнении задания доложить на пульт завода', 'type' => 'textarea', 'required' => false],
             ]]],
         ],
         'fan_daily_fact' => [

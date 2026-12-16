@@ -124,7 +124,7 @@ class DataEntryFormRenderer
             }
             $rowFields = collect($table['fields'])->map(fn (array $field, string $column): Field => $this->field($field, $column))->values()->all();
             if ($assignment->isEmergencyRegister()) {
-                $fields[] = ModalRows::make($table['title'], $prefix.'.rows.'.$key)->emergencyTasks($date, $assignment->division_id)
+                $fields[] = ModalRows::make($table['title'], $prefix.'.rows.'.$key)->emergencyTasks($date)
                     ->fields($rowFields)->creatable(limit: $table['max_rows']);
 
                 continue;
@@ -186,6 +186,7 @@ class DataEntryFormRenderer
                 ActionButton::make(match ($assignment->form_key) {
                     'quality_positions' => 'Опубликовать позиции',
                     'fan_daily_fact' => 'Опубликовать выпуск',
+                    'emergency_updates' => 'Опубликовать задания',
                     default => 'Сохранить форму',
                 })->primary()->customAttributes([
                     'type' => 'submit', 'name' => 'entries['.$assignment->id.'][intent]', 'value' => 'completed',
@@ -202,10 +203,10 @@ class DataEntryFormRenderer
     {
         $definition = $this->service->definition($report->assignment);
         if ($report->assignment->form_key === 'emergency_updates') {
-            $batches = $report->revisions()->get()->filter(fn ($revision) => isset($revision->snapshot['registered_tasks']));
+            $batches = $report->revisions()->with('user')->get()->filter(fn ($revision) => isset($revision->snapshot['registered_tasks']));
             if ($batches->isNotEmpty()) {
                 return Box::make('Аварийные задания · '.$report->report_date->format('d.m.Y'), [
-                    FlexibleRender::make(view('moonshine.emergency-history', ['batches' => $batches])),
+                    FlexibleRender::make(view('moonshine.emergency-history', ['batches' => $batches, 'fields' => config('data_entry.forms.emergency_updates.tables.tasks.fields'), 'divisions' => $this->divisionOptions()])),
                 ]);
             }
         }
@@ -287,8 +288,7 @@ class DataEntryFormRenderer
 
         $field = match ($definition['type']) {
             'hidden_id' => Hidden::make($column),
-            'task_division' => Select::make($label, $column)->options(request()->user()?->isSuperUser() ? $this->divisionOptions()
-                : Division::query()->whereKey(request()->user()?->division_id)->pluck('name', 'id')->all())->native()->nullable(),
+            'integer' => Number::make($label, $column)->step(1),
             'boolean' => Select::make($label, $column)->options([0 => 'Нет', 1 => 'Да'])->native(),
             'number' => Number::make($label, $column)->min($definition['min'] ?? 0)->step(1),
             'decimal' => Number::make($label, $column)->min($definition['min'] ?? 0)->step(10 ** -($definition['scale'] ?? 2)),
@@ -304,6 +304,10 @@ class DataEntryFormRenderer
             'division' => Select::make($label, $column)->options($this->divisionOptions())->nullable()->searchable(),
             default => Text::make($label, $column)->customAttributes(['maxlength' => $definition['max'] ?? 255]),
         };
+
+        if (in_array($column, ['owner', 'executor_name'], true)) {
+            $field->customAttributes(['data-task-name' => $column]);
+        }
 
         return $field->nullable();
     }

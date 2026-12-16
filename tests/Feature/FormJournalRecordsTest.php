@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\DataEntryAssignment;
 use App\Models\DataEntryReport;
+use App\Models\Division;
 use App\Models\EmergencyTask;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\FanSchedulePage;
@@ -185,8 +186,8 @@ class FormJournalRecordsTest extends TestCase
         $assignment = DataEntryAssignment::factory()->create(['form_key' => 'emergency_updates']);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $payload = $this->payload(['rows' => ['tasks' => array_map(
-            fn (string $number): array => ['number' => $number, 'issue_date' => '2026-12-02', 'recipient' => 'Цех',
-                'summary' => 'Задание', 'description' => 'Описание', 'source' => 'Документ', 'initial_state' => 'В работе'],
+            fn (string $number): array => ['number' => $number, 'issue_date' => '2026-12-02', 'division_id' => $assignment->division_id,
+                'approved_by' => 'Утвердил', 'owner' => 'Ответственный', 'reason' => 'Сбой', 'description' => 'Задание', 'due_date' => '2026-12-03'],
             ['MAN-1', 'MAN-2']
         )]]);
         $save = route('moonshine.data-entry.save', $assignment);
@@ -194,16 +195,25 @@ class FormJournalRecordsTest extends TestCase
         $report = DataEntryReport::query()->findOrFail($id);
         $taskId = EmergencyTask::query()->where('number', 'MAN-1')->sole()->id;
         $this->putJson($this->writeUrl('update', 'emergency_updates', 'task', $taskId), [
-            'version' => $this->token('emergency_updates', 'task', $taskId), 'summary' => 'Исправленное задание',
+            'version' => $this->token('emergency_updates', 'task', $taskId), 'description' => 'Исправленное задание',
         ])->assertOk();
-        $this->assertSame(['Исправленное задание', 'Задание'], array_column($report->revisions()->first()->snapshot['registered_tasks'], 'summary'));
+        $this->assertSame(['Исправленное задание', 'Задание'], array_column($report->revisions()->first()->snapshot['registered_tasks'], 'description'));
+        $draft = app(DataEntryService::class)->payload($report->refresh());
+        $draft['rows']['tasks'][0]['executor_name'] = 'В черновике';
+        $this->postJson($save, [...$payload, ...$draft, 'version' => 2, 'intent' => 'draft'])->assertOk();
+        $this->putJson($this->writeUrl('update', 'emergency_updates', 'task', $taskId), [
+            'version' => $this->token('emergency_updates', 'task', $taskId), 'owner' => 'Новый ответственный',
+        ])->assertOk();
+        $this->assertDatabaseHas('emergency_tasks', ['id' => $taskId, 'owner' => 'Новый ответственный', 'executor_name' => null]);
+        $this->assertDatabaseHas('form_journal_record_history', ['record_key' => 'task:'.$taskId, 'action' => 'update']);
+        $this->assertSame('В черновике', $report->revisions()->first()->snapshot['registered_tasks'][0]['executor_name']);
         $this->deleteJson($this->writeUrl('destroy', 'emergency_updates', 'task', $taskId), [
             'version' => $this->token('emergency_updates', 'task', $taskId),
         ])->assertOk();
         $this->assertSame(['MAN-2'], array_column($report->revisions()->first()->snapshot['registered_tasks'], 'number'));
         $this->assertSame(['MAN-1', 'MAN-2'], array_column($report->revisions()->where('version', 1)->first()->snapshot['registered_tasks'], 'number'));
         $working = app(DataEntryService::class)->payload($report->refresh());
-        $this->postJson($save, [...$payload, ...$working, 'version' => 3])->assertOk();
+        $this->postJson($save, [...$payload, ...$working, 'version' => 7])->assertOk();
         $this->assertSame(['MAN-2'], EmergencyTask::query()->whereIn('number', ['MAN-1', 'MAN-2'])->pluck('number')->all());
     }
 
@@ -255,10 +265,12 @@ class FormJournalRecordsTest extends TestCase
             'positions_text' => "Привод | 1 | шт. | 2026-12-05\nВал | 2 | шт. | 2026-12-06",
         ];
         $import = app(RegisterInput::class);
+        $division = Division::query()->create(['name' => 'Цех Д']);
         $fields = RegisterWorkbook::fields('emergency');
         $rows = [1 => array_values($fields), 2 => array_map(fn (string $key) => $input[$key] ?? null, array_keys($fields))];
         $import->import('emergency', $rows, false, 'Аварийные.xlsx');
         $task = EmergencyTask::query()->where('number', $input['number'])->firstOrFail();
+        $task->update(['division_id' => $division->id]);
         $id = $task->id;
         $assignment = DataEntryAssignment::factory()->create(['form_key' => 'emergency_updates']);
         $report = DataEntryReport::factory()->create(['assignment_id' => $assignment->id]);
@@ -271,7 +283,15 @@ class FormJournalRecordsTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('positions_text');
         $this->putJson($url, ['version' => $version, 'positions_text' => implode("\n", array_reverse(explode("\n", $input['positions_text'])))])
             ->assertUnprocessable()->assertJsonValidationErrors('positions_text');
-        $this->putJson($url, ['version' => $version, 'number' => 'AZ-X-100', 'summary' => 'Проверить агрегат'])->assertOk();
+        $this->putJson($url, ['version' => $version, 'number' => 'AZ-X-100'])->assertUnprocessable()
+            ->assertJsonValidationErrors('rows.tasks.0.approved_by');
+        $this->putJson($url, ['version' => $version, 'number' => 'AZ-X-100', 'description' => 'Проверить агрегат',
+            'division_id' => $assignment->division_id, 'owner' => 'Иванов', 'approved_by' => 'Смирнов', 'reason' => 'Отказ', 'due_date' => '2026-12-03'])
+            ->assertUnprocessable()->assertJsonValidationErrors('task');
+        $this->assertSame('В работе', $task->fresh()->initial_state);
+        $this->assertCount(2, $task->fresh()->positions);
+        $this->putJson($url, ['version' => $version, 'number' => 'AZ-X-100', 'description' => 'Проверить агрегат',
+            'division_id' => $task->division_id, 'owner' => 'Иванов', 'approved_by' => 'Смирнов', 'reason' => 'Отказ', 'due_date' => '2026-12-03'])->assertOk();
         $this->assertSame('Проверить агрегат', app(EmergencyQuery::class)->record($id)['summary']);
         $this->assertImportBlocked($import, $rows);
         $this->deleteJson($this->writeUrl('destroy', 'emergency_updates', 'task', $id), [

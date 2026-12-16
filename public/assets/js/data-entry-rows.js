@@ -136,6 +136,9 @@
             entryDisplay(row, column) {
                 const value = row[column];
                 if (value === null || value === undefined || value === '') return '—';
+                if (['issue_date', 'due_date'].includes(column) && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                    return value.split('-').reverse().join('.');
+                }
                 return Object.hasOwn(config.labels[column] ?? {}, value) ? config.labels[column][value] : String(value);
             },
 

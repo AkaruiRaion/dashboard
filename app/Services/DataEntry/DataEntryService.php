@@ -114,6 +114,10 @@ class DataEntryService
                 throw ValidationException::withMessages(['report' => 'Опубликованные позиции удаляются по отдельности в журнале «Позиции актов брака».']);
             }
 
+            if ($assignment->form_key === 'emergency_updates' && $report->revisions()->where('status', DataEntryReport::STATUS_COMPLETED)->exists()) {
+                throw ValidationException::withMessages(['report' => 'Удаляйте опубликованные задания по отдельности во вкладке «Записи». История публикаций сохраняется.']);
+            }
+
             $versions = DB::table('form_versions')->whereIn('revision_id', $report->revisions()->reorder()->select('id'))->pluck('id');
             if ($versions->isNotEmpty()) {
                 $tables = array_column($definition['tables'], 'table');
@@ -130,19 +134,7 @@ class DataEntryService
                 DB::table('form_versions')->whereIn('id', $versions)->delete();
             }
 
-            $taskIds = $assignment->form_key === 'emergency_updates'
-                ? $report->revisions()->where('status', DataEntryReport::STATUS_COMPLETED)->get(['snapshot'])
-                    ->flatMap(fn ($revision) => array_column($revision->snapshot['registered_tasks'] ?? [], 'task_id'))->unique()->values()->all()
-                : [];
             $report->delete();
-            if ($taskIds === []) {
-                return;
-            }
-            $tasks = EmergencyTask::query()->whereKey($taskIds)->orderBy('id')->lockForUpdate()->get(['id']);
-            if (DB::table('entry_emergency_updates')->whereIn('task_id', $tasks->modelKeys())->exists()) {
-                throw ValidationException::withMessages(['report' => 'На задания этой записи ссылается журнал исполнения. Сначала удалите связанные записи исполнения.']);
-            }
-            EmergencyTask::query()->whereKey($tasks->modelKeys())->forceDelete();
         });
     }
 

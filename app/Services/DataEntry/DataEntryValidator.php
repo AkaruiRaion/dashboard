@@ -53,6 +53,9 @@ class DataEntryValidator
             $attributes["rows.$key"] = $table['title'];
             foreach ($table['fields'] as $fieldKey => $field) {
                 $rules["rows.$key.*.$fieldKey"] = $this->fieldRules($field, $completed);
+                if ($key === 'tasks' && $field['type'] === 'date') {
+                    $rules["rows.$key.*.$fieldKey"][] = 'after_or_equal:1000-01-01';
+                }
                 if ($field['type'] === 'fan_release') {
                     $rules["rows.$key.*.$fieldKey"][] = 'distinct';
                 }
@@ -156,7 +159,8 @@ class DataEntryValidator
             'select' => ['string', Rule::in($field['options'])],
             'hidden_id' => ['integer', 'min:1', 'distinct'],
             'boolean' => ['boolean'],
-            'task_division', 'division' => ['integer', Rule::exists('divisions', 'id')],
+            'integer' => ['integer'],
+            'division' => ['integer', Rule::exists('divisions', 'id')],
             'fan_release' => ['string', 'max:270'],
             'quality_act', 'emergency_task' => ['integer', 'min:1'],
             'textarea' => ['string', 'max:'.($field['max'] ?? 5000)],

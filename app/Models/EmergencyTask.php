@@ -21,7 +21,9 @@ class EmergencyTask extends Model
     public const array UPDATE_STATES = ['Без изменений', ...self::STATES, 'Доклад не представлен', 'Новых АЗ не было'];
 
     protected $fillable = ['number', 'issue_date', 'recipient', 'division_id', 'owner', 'summary', 'description',
-        'reason', 'due_date', 'due_text', 'provided_division', 'object', 'source', 'initial_state', 'preliminary', 'positions'];
+        'reason', 'due_date', 'due_text', 'provided_division', 'object', 'source', 'initial_state', 'preliminary', 'positions',
+        'approved_by', 'monthly_plan', 'quarterly_plan', 'product', 'part', 'lead_name', 'executor_name',
+        'executor_phone', 'shop_head', 'alternative_review', 'completion_report'];
 
     public static function parsePositions(string $text): array
     {
@@ -53,6 +55,6 @@ class EmergencyTask extends Model
 
     protected function casts(): array
     {
-        return ['positions' => 'array', 'preliminary' => 'boolean'];
+        return ['positions' => 'array', 'preliminary' => 'boolean', 'monthly_plan' => 'integer', 'quarterly_plan' => 'integer'];
     }
 }

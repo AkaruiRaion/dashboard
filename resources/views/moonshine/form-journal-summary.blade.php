@@ -5,7 +5,7 @@
     @foreach ($summary as $key => $value)
         <div>
             <dt class="font-medium">{{ $fields[$key]['label'] }}</dt>
-            <dd class="whitespace-pre-wrap break-words">{{ $value === null || $value === '' ? '—' : (is_bool($value) ? ($value ? 'Да' : 'Нет') : $value) }}</dd>
+            <dd class="whitespace-pre-wrap break-words">{{ $value === null || $value === '' ? '—' : (is_bool($value) ? ($value ? 'Да' : 'Нет') : (in_array($key, ['issue_date', 'due_date'], true) ? \Carbon\CarbonImmutable::parse($value)->format('d.m.Y') : $value)) }}</dd>
         </div>
     @endforeach
 </dl>

@@ -165,3 +165,12 @@ test('the fan release select renders tags and links the label to the visible sea
     assert.equal(searchAttributes.get('aria-labelledby'), label.id);
     assert.equal(listAttributes.get('aria-labelledby'), label.id);
 });
+
+test('task preview formats dates without changing stored values or literal zero', () => {
+    const {state} = editor();
+    const row = {issue_date: '2026-04-03', due_date: '2026-05-01', monthly_plan: 0};
+    assert.equal(state.entryDisplay(row, 'issue_date'), '03.04.2026');
+    assert.equal(state.entryDisplay(row, 'due_date'), '01.05.2026');
+    assert.equal(state.entryDisplay(row, 'monthly_plan'), '0');
+    assert.equal(row.issue_date, '2026-04-03');
+});

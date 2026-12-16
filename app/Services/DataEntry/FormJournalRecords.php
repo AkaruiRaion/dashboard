@@ -60,11 +60,16 @@ class FormJournalRecords
         };
 
         return DB::query()->fromSub($query, 'records')
-            ->when(isset($filters['q']), fn (Builder $q) => $q->where(function (Builder $q) use ($filters): void {
+            ->when(isset($filters['q']), fn (Builder $q) => $q->where(function (Builder $q) use ($filters, $form): void {
                 $search = '%'.$filters['q'].'%';
                 $q->whereLike('subject', $search)->orWhereLike('description', $search)
                     ->orWhereLike('division_name', $search)->orWhereLike('record_date', $search)
                     ->orWhere(fn (Builder $q) => $q->where('kind', 'baseline')->whereLike('record_id', $search));
+                if ($form === 'emergency_updates') {
+                    foreach (['reason', 'owner', 'product', 'part', 'executor_name', 'approved_by', 'lead_name', 'shop_head', 'recipient', 'summary', 'author_name', 'entry_division'] as $column) {
+                        $q->orWhereLike($column, $search);
+                    }
+                }
             }))
             ->when($filters['from'] ?? null, fn (Builder $q, string $date) => $q->where('record_date', '>=', $date))
             ->when($filters['to'] ?? null, fn (Builder $q, string $date) => $q->where('record_date', '<=', $date))
@@ -206,12 +211,18 @@ class FormJournalRecords
     private function emergency(): Builder
     {
         return DB::table('emergency_tasks as e')->whereNull('e.deleted_at')
+            ->leftJoin('data_entry_reports as report', 'report.id', '=', 'e.registration_report_id')
+            ->leftJoin('data_entry_assignments as a', 'a.id', '=', 'report.assignment_id')
+            ->leftJoin('divisions as entry', 'entry.id', '=', 'a.division_id')
+            ->leftJoin('moonshine_users as author', 'author.id', '=', 'e.author_id')
             ->leftJoin('divisions as d', 'd.id', '=', 'e.division_id')->selectRaw(
                 "'task' as kind, e.id as record_id, e.issue_date as record_date, e.division_id,
                 COALESCE(d.name, e.recipient) as division_name,
                 CASE WHEN e.registration_report_id IS NOT NULL THEN 'manual' WHEN e.import_file IS NOT NULL THEN 'excel'
                     WHEN e.source_key IS NOT NULL THEN 'archive' WHEN NULLIF(e.source, '') IS NOT NULL THEN 'external' ELSE 'unknown' END as source_code,
-                COALESCE(e.import_file, NULLIF(e.source, '')) as source_label, e.number as subject, e.summary as description"
+                COALESCE(e.import_file, NULLIF(e.source, '')) as source_label, e.number as subject, e.description,
+                e.reason, e.owner, e.product, e.part, e.executor_name, e.approved_by, e.lead_name, e.shop_head, e.recipient, e.summary,
+                author.name as author_name, entry.name as entry_division, report.status as report_status"
             );
     }
 

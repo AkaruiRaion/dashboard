@@ -36,9 +36,9 @@ class ModalRows extends Json
 
     private array $newRowDefaults = [];
 
-    public function emergencyTasks(string $date, int $divisionId): static
+    public function emergencyTasks(string $date): static
     {
-        $this->newRowDefaults = ['issue_date' => $date, 'division_id' => $divisionId, 'initial_state' => 'Нет сведений', 'preliminary' => 0];
+        $this->newRowDefaults = ['issue_date' => $date];
 
         return $this;
     }
@@ -149,7 +149,7 @@ class ModalRows extends Json
             if ($this->safetyJournal && ! in_array($column, ['event_number', 'event_date', 'description', 'severity'], true)) {
                 continue;
             }
-            if ($this->newRowDefaults && ! in_array($column, ['number', 'issue_date', 'summary', 'recipient'], true)) {
+            if ($this->newRowDefaults && ! in_array($column, ['number', 'issue_date', 'division_id', 'owner', 'due_date'], true)) {
                 continue;
             }
             if ($this->qualityPositions && ! in_array($column, self::QUALITY_REQUIRED_COLUMNS, true)) {
@@ -166,6 +166,20 @@ class ModalRows extends Json
             'editor' => $editorFields,
             'preview' => $previewFields,
         ];
+    }
+
+    public static function copyOwnerButton(): ActionButton
+    {
+        return ActionButton::make('Как у ответственного')->customAttributes([
+            'type' => 'button',
+            '@click.prevent' => <<<'JS'
+                const container = $el.closest('[data-task-editor], form')
+                const executor = container.querySelector('[data-task-name="executor_name"]')
+                executor.value = container.querySelector('[data-task-name="owner"]').value
+                executor.dispatchEvent(new Event('input', { bubbles: true }))
+                executor.focus()
+                JS,
+        ]);
     }
 
     /** @param list<Preview> $previewFields */
@@ -201,6 +215,15 @@ class ModalRows extends Json
                 'optional' => Arr::except($editorFields, self::QUALITY_REQUIRED_COLUMNS),
             ]))
             : FieldsGroup::make($editorFields);
+        if ($this->newRowDefaults) {
+            $required = array_keys(array_filter(config('data_entry.forms.emergency_updates.tables.tasks.fields'),
+                static fn (array $field): bool => $field['required']));
+            $fields = FlexibleRender::make(view('moonshine.fields.emergency-editor', [
+                'required' => Arr::only($editorFields, $required),
+                'optional' => Arr::except($editorFields, $required),
+                'copyOwner' => self::copyOwnerButton(),
+            ]));
+        }
         $modal = Modal::make($this->qualityPositions ? 'Позиция акта брака' : $this->getLabel(), components: [
             Div::make([
                 $fields,

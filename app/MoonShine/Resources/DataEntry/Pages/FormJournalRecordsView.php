@@ -6,6 +6,7 @@ namespace App\MoonShine\Resources\DataEntry\Pages;
 
 use App\Models\DataEntryReport;
 use App\Models\Division;
+use App\MoonShine\Fields\ModalRows;
 use App\MoonShine\Pages\FanSchedulePage;
 use App\MoonShine\Pages\ReportJournalPage;
 use App\MoonShine\Resources\DataEntry\DataEntryReportResource;
@@ -162,9 +163,16 @@ class FormJournalRecordsView
     {
         $date = Text::make(match ($form) {
             'safety_events' => 'Дата происшествия',
-            'emergency_updates' => 'Дата выдачи',
             default => 'Отчётная дата',
         }, 'record_date');
+        if ($form === 'emergency_updates') {
+            return [Date::make('Дата', 'record_date')->format('d.m.Y'), Text::make('№ АЗ', 'subject'),
+                Text::make('Цеху/Отделу', 'division_name'),
+                Text::make('Задание', 'description', fn (array $row): string => str($row['description'])->limit(100)->toString()),
+                Text::make('Автор', 'author_name'), Text::make('Ввод', 'entry_division'),
+                Text::make('Статус', 'report_status', fn (array $row): string => $row['report_status'] === 'draft' ? 'Опубликовано · есть черновик' : 'Опубликовано'),
+                Text::make('Источник', 'source_label', fn (array $row): string => str($row['source_label'] ?? '—')->limit(60)->toString())];
+        }
         $subject = match ($form) {
             'attendance_daily' => [Number::make('План', 'subject'), Number::make('Факт', 'description')],
             'fan_daily_fact' => [
@@ -186,9 +194,8 @@ class FormJournalRecordsView
         $record = $this->records->record($form, $kind, $id);
         $key = $this->records->recordKey($form, $kind, $record);
         if ($action === 'history') {
-            $publication = $kind === 'published'
-                ? DataEntryReport::query()->findOrFail($record->owner_report_id)
-                : null;
+            $reportId = $record->owner_report_id ?? $record->registration_report_id ?? null;
+            $publication = $reportId ? DataEntryReport::query()->findOrFail($reportId) : null;
 
             return [$this->renderHistory($form, $key, $publication)];
         }
@@ -204,6 +211,10 @@ class FormJournalRecordsView
         $messages = $kind === 'task' ? $this->taskDependencies($record) : [];
         $formFields = [Hidden::make('version')->setValue($version), Hidden::make('_method')->setValue($action === 'edit' ? 'PUT' : 'DELETE')];
 
+        if ($action === 'show' && $kind === 'task') {
+            $values = array_replace(array_fill_keys(array_keys($fields), null), $values);
+            $values['division_id'] = Division::query()->find($record->division_id)?->name ?? $record->recipient;
+        }
         if ($action === 'show') {
             return [$this->recordPanel('Карточка записи', [
                 FlexibleRender::make(view('moonshine.form-journal-summary', ['summary' => $values, ...compact('fields', 'context')])),
@@ -214,7 +225,11 @@ class FormJournalRecordsView
             $columns = [];
             foreach ($fields as $column => $field) {
                 $control = app(DataEntryFormRenderer::class)->field($field, $column);
-                $columns[] = Column::make([$field['required'] ? $control->required() : $control], $field['type'] === 'textarea' ? 12 : 6);
+                $controls = [$field['required'] ? $control->required() : $control];
+                if ($kind === 'task' && $column === 'executor_name') {
+                    $controls[] = ModalRows::copyOwnerButton();
+                }
+                $columns[] = Column::make($controls, $field['type'] === 'textarea' ? 12 : 6);
             }
             $formFields[] = Grid::make($columns);
         }

@@ -131,7 +131,7 @@ class DataEntryReportIndexPage extends IndexPage
         $buttons = parent::buttons();
         if (MoonShineAuth::getGuard()->user()?->isSuperUser()) {
             $delete = app(DataEntryFormRenderer::class)->deleteButton();
-            if ($this->getResource() instanceof QualityPositionsResource) {
+            if (in_array($this->getResource()::FORM_KEY, ['quality_positions', 'emergency_updates'], true)) {
                 $delete->canSee(static fn (DataEntryReport $report): bool => ! $report->has_publication);
             }
             $buttons->add($delete);

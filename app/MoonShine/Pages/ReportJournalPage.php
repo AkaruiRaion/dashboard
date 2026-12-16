@@ -71,7 +71,7 @@ class ReportJournalPage extends DataEntryPage
             'updated_at' => $report->updated_at->format('d.m.Y H:i'),
             'user' => $report->updater?->name ?? '—',
             'is_active' => $report->assignment->is_active,
-            'can_delete' => $report->assignment->form_key !== 'quality_positions' || ! $report->has_publication,
+            'can_delete' => ! in_array($report->assignment->form_key, ['quality_positions', 'emergency_updates'], true) || ! $report->has_publication,
             'url' => $this->entryUrl([
                 'date' => $report->report_date->format('Y-m-d'),
                 'division_id' => $report->assignment->division_id,

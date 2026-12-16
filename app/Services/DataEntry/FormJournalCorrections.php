@@ -61,9 +61,7 @@ class FormJournalCorrections
     public function values(string $kind, object $record): array
     {
         if ($kind === 'task') {
-            return EmergencyTaskRegister::editorRow([
-                ...(array) $record, 'positions' => json_decode($record->positions ?? '[]', true, flags: JSON_THROW_ON_ERROR),
-            ]);
+            return EmergencyTaskRegister::editorRow((array) $record);
         }
         if ($kind !== 'archive') {
             return (array) $record;
@@ -115,6 +113,9 @@ class FormJournalCorrections
                 $this->conflict();
             }
 
+            if ($kind === 'task' && isset($input['positions_text'])) {
+                throw ValidationException::withMessages(['positions_text' => 'Архивные позиции задания защищены от изменений.']);
+            }
             $fields = $this->fields($form, $kind);
             $before = Arr::only($this->values($kind, $record), array_keys($fields));
             $changes = $input === null ? null : array_replace($before, Arr::only($input, array_keys($fields)));
