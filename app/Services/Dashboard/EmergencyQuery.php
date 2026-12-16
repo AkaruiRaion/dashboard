@@ -7,6 +7,7 @@ namespace App\Services\Dashboard;
 use App\Models\Division;
 use App\Models\EmergencyTask;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -34,13 +35,15 @@ class EmergencyQuery
             ->when($recipient !== null, fn (Builder $query): Builder => $query->where('recipient', $recipient))
             ->orderByDesc('issue_date')->orderBy('id')->get();
         $updates = $this->updates($tasks->modelKeys());
-        $base = $tasks->map(fn (EmergencyTask $task): array => $this->summary($task, $updates->get($task->id, collect())))
-            ->filter(fn (array $row): bool => ($state === null || $row['state'] === $state)
-                && ($search === null || mb_stripos(implode(' ', [$row['number'], $row['summary'], $row['description'], $row['recipient']]), $search) !== false))
+        $base = $tasks->filter(fn (EmergencyTask $task): bool => $search === null || mb_stripos(implode(' ', [
+            $task->number, $task->summary, $task->description, $task->recipient, $task->reason, $task->owner,
+            $task->product, $task->part, $task->object, $task->approved_by, $task->lead_name, $task->executor_name, $task->shop_head,
+        ]), $search) !== false)->map(fn (EmergencyTask $task): array => $this->summary($task, $updates->get($task->id, collect())))
+            ->filter(fn (array $row): bool => $state === null || $row['state'] === $state)
             ->values();
         $rows = $base->filter(fn (array $row): bool => $day === null || $row['issue_date'] === $day)->values();
 
-        return ['rows' => $rows->map(fn (array $row): array => collect($row)->except('description')->all()), 'count' => $rows->count(),
+        return ['rows' => $rows, 'count' => $rows->count(),
             'days' => $base->countBy('issue_date')->sortKeys()->map(fn (int $count, string $date): array => compact('date', 'count'))->values(),
             'recipients' => $rows->countBy('recipient')->sortDesc()->map(fn (int $count, string $name): array => compact('name', 'count'))->values(),
             'sources' => $rows->pluck('source')->unique()->values()];
@@ -52,8 +55,9 @@ class EmergencyQuery
         $due = $updates->last(fn (object $u): bool => $u->position_number === null && $u->new_due_date !== null)?->new_due_date ?? $task->due_date;
 
         return ['id' => $task->id, 'number' => $task->number, 'issue_date' => $task->issue_date, 'recipient' => $task->recipient,
-            'summary' => $task->summary, 'description' => $task->description, 'preliminary' => $task->preliminary,
-            'object' => $task->object, 'positions_count' => count($task->positions ?? []), 'source' => $task->source,
+            'summary' => $task->approved_by === null ? $task->summary : str($task->description)->squish()->limit(250)->toString(),
+            'owner' => $task->owner, 'reason' => str($task->reason ?? '')->limit(100)->toString(), 'preliminary' => $task->preliminary,
+            'object' => $task->product ?? $task->part ?? $task->object, 'positions_count' => count($task->positions ?? []), 'source' => $task->source,
             'state' => $state, 'due_date' => $due, 'due_text' => $task->due_text];
     }
 
@@ -75,7 +79,7 @@ class EmergencyQuery
                 default => 'Открыто',
             };
             $rows->push(['kind' => 'emergency', 'id' => $task->id, 'date' => $task->issue_date,
-                'unit' => Division::dashboardName($task->recipient), 'object' => $task->object, 'problem' => $task->summary,
+                'unit' => Division::dashboardName($task->recipient), 'object' => $task->product ?? $task->part ?? $task->object, 'problem' => $item['summary'],
                 'owner' => $task->owner, 'source' => $task->source, 'due' => $item['due_date'], 'status' => $status]);
         }
 
@@ -87,7 +91,10 @@ class EmergencyQuery
         $task = EmergencyTask::query()->when($through, fn (Builder $query) => $query->where('issue_date', '<=', $through))->findOrFail($id);
         $updates = $this->updates([$id], $through)->get($id, collect());
 
-        return [...$this->summary($task, $updates), 'owner' => $task->owner, 'reason' => $task->reason,
+        $fields = Arr::except(config('data_entry.forms.emergency_updates.tables.tasks.fields'), 'task_id');
+
+        return [...Arr::only($task->attributesToArray(), array_keys($fields)), ...$this->summary($task, $updates),
+            'reason' => $task->reason, 'labels' => Arr::map($fields, static fn (array $field): string => $field['label']),
             'original_due_date' => $task->due_date, 'positions' => $task->positions ?? [],
             'updates' => $updates->map(fn (object $row): array => collect((array) $row)
                 ->except(['id', 'report_id', 'form_version_id', 'task_id', 'position'])->all())];

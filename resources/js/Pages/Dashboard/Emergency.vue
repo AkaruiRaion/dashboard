@@ -63,7 +63,7 @@ onUnmounted(cancelSearch);
             <form class="emergency-filters" @submit.prevent="apply()">
                 <label>Адресат<select v-model="filters.recipient" @change="apply()"><option value="">Все</option><option v-for="name in recipients" :key="name">{{ name }}</option></select></label>
                 <label>Состояние<select v-model="filters.state" @change="apply()"><option value="">Все</option><option v-for="name in states" :key="name">{{ name }}</option></select></label>
-                <label>Номер, изделие, содержание<input v-model="filters.search" type="search" maxlength="255" placeholder="Например: 138, ротор" @input="search"></label>
+                <label>Номер, ФИО, изделие, причина или текст<input v-model="filters.search" type="search" maxlength="255" placeholder="Например: 138, ротор" @input="search"></label>
                 <button type="button" @click="reset">Сбросить отбор</button>
             </form>
             <p v-for="error in errors" :key="error" role="alert">{{ error }}</p>
@@ -91,13 +91,13 @@ onUnmounted(cancelSearch);
                     <thead><tr>
                         <th :aria-sort="sortLabel('number')"><button class="emergency-sort" @click="sortBy('number')">№ АЗ <span aria-hidden="true">{{ sort.key === 'number' ? (sort.direction === 1 ? '▲' : '▼') : '↕' }}</span></button></th>
                         <th :aria-sort="sortLabel('issue_date')"><button class="emergency-sort" @click="sortBy('issue_date')">Дата выдачи <span aria-hidden="true">{{ sort.key === 'issue_date' ? (sort.direction === 1 ? '▲' : '▼') : '↕' }}</span></button></th>
-                        <th>Поручение</th><th>Адресат</th><th>Объект / позиции</th>
+                        <th>Задание / причина</th><th>Цеху/Отделу · ответственный</th><th>Объект / позиции</th>
                         <th :aria-sort="sortLabel('due_date')"><button class="emergency-sort" @click="sortBy('due_date')">Срок <span aria-hidden="true">{{ sort.key === 'due_date' ? (sort.direction === 1 ? '▲' : '▼') : '↕' }}</span></button></th>
                         <th>Состояние</th><th>Источник</th>
                     </tr></thead>
                     <tbody><tr v-for="row in rows" :key="row.id">
                         <td><button class="emergency-number" @click="dialog.detail(row)">№{{ row.number }}<small v-if="row.preliminary">предварительно</small></button></td>
-                        <td>{{ dateLabel(row.issue_date) }}</td><td>{{ row.summary }}</td><td>{{ row.recipient }}</td>
+                        <td>{{ dateLabel(row.issue_date) }}</td><td>{{ row.summary }}<small>{{ row.reason }}</small></td><td>{{ row.recipient }}<small>{{ row.owner }}</small></td>
                         <td>{{ row.positions_count ? row.positions_count + ' позиций' : row.object || 'В тексте поручения' }}</td>
                         <td>{{ row.due_date ? dateLabel(row.due_date) : row.due_text || 'Не указан' }}</td><td>{{ row.state }}</td>
                         <td><button class="source-link" @click="dialog.source([row.source])">Источник</button></td>

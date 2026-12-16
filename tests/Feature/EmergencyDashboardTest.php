@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\DataEntryAssignment;
+use App\Models\Division;
 use App\Models\EmergencyTask;
 use App\Models\MoonshineUser;
 use App\MoonShine\Pages\DataEntryPage;
 use App\MoonShine\Pages\ReportJournalPage;
+use App\MoonShine\Resources\DataEntry\EmergencyUpdateResource;
 use Carbon\CarbonImmutable;
 use Database\Seeders\EmergencyTaskSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
@@ -35,29 +37,30 @@ class EmergencyDashboardTest extends TestCase
         $this->postJson($url, $input)->assertUnprocessable()->assertJsonValidationErrors('version');
         $input['intent'] = 'completed';
         $input['version'] = $revision;
-        $this->postJson($url, $input)->assertUnprocessable()->assertJsonValidationErrors('rows.tasks.0.summary');
+        $this->postJson($url, $input)->assertUnprocessable()->assertJsonValidationErrors(['rows.tasks.0.issue_date', 'rows.tasks.0.approved_by', 'rows.tasks.0.division_id',
+            'rows.tasks.0.owner', 'rows.tasks.0.reason', 'rows.tasks.0.description', 'rows.tasks.0.due_date']);
         $this->assertDatabaseHas('data_entry_reports', ['status' => 'draft']);
-        $input['rows']['tasks'][0] += ['issue_date' => $date, 'recipient' => 'Цех', 'summary' => 'Осмотр', 'description' => 'Осмотреть станок',
-            'source' => 'Заявка', 'initial_state' => 'Нет сведений'];
+        $input['rows']['tasks'][0] += ['issue_date' => $date, 'division_id' => $assignment->division_id, 'approved_by' => 'Орлов',
+            'owner' => 'Смирнов', 'reason' => 'Сбой', 'due_date' => $date, 'description' => 'Осмотр'];
         $this->post($url, $input)->assertSessionHasNoErrors();
         $this->assertDatabaseHas('emergency_tasks', ['number' => 'DRAFT-12']);
         $this->assertDatabaseHas('data_entry_reports', ['status' => 'completed', 'version' => 2]);
         $this->assertDatabaseCount('data_entry_revisions', 2);
         $input['rows']['tasks'][0]['task_id'] = EmergencyTask::where('number', 'DRAFT-12')->value('id');
-        $input['rows']['tasks'][0]['summary'] = 'Повторный осмотр';
+        $input['rows']['tasks'][0]['description'] = 'Повторный осмотр';
         $this->post($url, [...$input, 'version' => 2, 'intent' => 'draft'])->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('emergency_tasks', ['number' => 'DRAFT-12', 'summary' => 'Осмотр']);
+        $this->assertDatabaseHas('emergency_tasks', ['number' => 'DRAFT-12', 'description' => 'Осмотр']);
         $this->post($url, [...$input, 'version' => 3])->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('emergency_tasks', ['number' => 'DRAFT-12', 'summary' => 'Повторный осмотр']);
+        $this->assertDatabaseHas('emergency_tasks', ['number' => 'DRAFT-12', 'description' => 'Повторный осмотр']);
         $admin = MoonshineUser::factory()->create();
         $this->actingAs($admin, 'moonshine')->get(app(DataEntryPage::class)->entryUrl(['division_id' => $assignment->division_id, 'date' => $date]))
             ->assertOk()->assertSee('DRAFT-12')->assertSee('id="emergency-entry"', false)->assertDontSee('Зарегистрированные задания');
         $journal = app(ReportJournalPage::class)->entryUrl(['division_id' => $assignment->division_id, 'archive' => DB::table('data_entry_reports')->value('id')]);
         $this->actingAs($admin, 'moonshine')->get($journal)->assertOk()->assertSee('DRAFT-12')->assertSee('Версия 2');
         $this->delete(route('moonshine.data-entry.destroy', DB::table('data_entry_reports')->sole()->id), ['version' => 4])
-            ->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertDatabaseMissing('emergency_tasks', ['number' => 'DRAFT-12']);
-        $this->assertDatabaseCount('data_entry_revisions', 0);
+            ->assertRedirect()->assertSessionHasErrors('report');
+        $this->assertDatabaseHas('emergency_tasks', ['number' => 'DRAFT-12', 'executor_name' => null, 'monthly_plan' => null]);
+        $this->assertDatabaseCount('data_entry_revisions', 4);
     }
 
     public function test_archive_filters_date_drilldown_and_card_preserve_source_details(): void
@@ -115,10 +118,11 @@ class EmergencyDashboardTest extends TestCase
         $assignment = DataEntryAssignment::factory()->create(['form_key' => 'emergency_updates']);
         $other = DataEntryAssignment::factory()->create(['form_key' => 'emergency_updates']);
         $moderator = MoonshineUser::factory()->moderator()->create(['division_id' => $assignment->division_id]);
-        $payload = ['number' => 'NEW-1', 'issue_date' => '2026-11-26', 'recipient' => 'Цех 10',
-            'summary' => '<script>alert(1)</script>', 'description' => 'Подготовить материал', 'source' => 'Бланк № 1',
-            'initial_state' => 'Нет сведений', 'positions_text' => "Материал | 1.125 | м | 2026-11-27\nКомплект | | |"];
-        $url = route('moonshine.emergency.store');
+        $payload = ['report_date' => '2026-11-26', 'version' => 0, 'intent' => 'completed', 'payload_complete' => 1,
+            'rows' => ['tasks' => [['number' => 'NEW-1', 'issue_date' => '2026-11-26', 'division_id' => $other->division_id,
+                'owner' => 'Ответственный', 'reason' => 'Авария', 'description' => '<script>alert(1)</script>', 'approved_by' => 'Иванов',
+                'due_date' => '2026-11-27']]]];
+        $url = route('moonshine.data-entry.save', $assignment);
         $page = app(DataEntryPage::class)->getUrl();
         $this->post($url, $payload)->assertRedirect(route('moonshine.login'));
         $this->actingAs(MoonshineUser::factory()->viewer()->create(['division_id' => $assignment->division_id]), 'moonshine')
@@ -130,29 +134,72 @@ class EmergencyDashboardTest extends TestCase
         $this->assertNotNull($editor);
         $config = json_decode($editor->getAttribute('data-entry-rows'), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame('entries['.$assignment->id.'][rows][tasks]', $config['inputName']);
-        $this->assertSame($assignment->division_id, $config['defaults']['division_id']);
+        $this->assertArrayNotHasKey('division_id', $config['defaults']);
         $this->assertSame([], $config['rows']);
         $this->postJson(route('moonshine.data-entry.save', $assignment), [])->assertUnprocessable();
-        $this->postJson($url, [...$payload, 'division_id' => $other->division_id])->assertUnprocessable()->assertJsonValidationErrors('division_id');
-        $this->postJson($url, [...$payload, 'positions_text' => 'A | 2 | м | 2026-02-30'])->assertUnprocessable();
-        $this->post($url, $payload)->assertRedirect($page.'#emergency-entry')->assertSessionHasNoErrors();
+        $this->postJson(route('moonshine.data-entry.save', $other), $payload)->assertForbidden();
+        $this->post(route('moonshine.emergency.store'), $payload)->assertRedirect($page.'#emergency-entry')->assertSessionHasErrors('tasks');
+        $row = $payload['rows']['tasks'][0];
+        $this->postJson($url, [...$payload, 'rows' => ['tasks' => [[...$row, 'number' => '']]]])
+            ->assertUnprocessable()->assertJsonValidationErrors('rows.tasks.0.number');
+        $this->postJson($url, [...$payload, 'rows' => ['tasks' => [[...$row, 'division_id' => 999999]]]])->assertUnprocessable();
+        $this->postJson($url, [...$payload, 'rows' => ['tasks' => [[...$row, 'task_id' => EmergencyTask::query()->value('id')]]]])->assertUnprocessable();
+        $this->post($url, $payload)->assertRedirect()->assertSessionHasNoErrors();
         $task = EmergencyTask::query()->where('number', 'NEW-1')->firstOrFail();
-        $this->assertSame($assignment->division_id, $task->division_id);
-        $this->assertSame('1.125', $task->positions[0]['qty']);
-        $this->assertNull($task->positions[1]['qty']);
-        $this->get($page)->assertSee('Добавить задание')->assertDontSee('<script>alert(1)</script>', false);
-        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('number');
-        $this->assertDatabaseCount('emergency_tasks', 10);
-        $second = [...$payload, 'number' => 'NEW-2'];
-        $this->postJson($url, ['tasks' => [$second, $payload], 'batch_complete' => 1])->assertUnprocessable();
+        $this->assertSame($other->division_id, $task->division_id);
+        $this->get(app(DataEntryPage::class)->entryUrl(['date' => '2026-11-26']))->assertSee('Добавить задание')->assertDontSee('<script>alert(1)</script>', false);
+        $this->postJson($url, [...$payload, 'report_date' => '2026-11-27', 'rows' => ['tasks' => [[...$row, 'number' => 'NEW-2'], $row]]])
+            ->assertUnprocessable()->assertJsonValidationErrors('number');
         $this->assertDatabaseMissing('emergency_tasks', ['number' => 'NEW-2']);
-        $this->post($url, ['tasks' => [$second, [...$payload, 'number' => 'NEW-3']], 'batch_complete' => 1])
-            ->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertDatabaseCount('emergency_tasks', 12);
         $this->putJson(route('moonshine.emergency.map', $task->id), ['division_id' => $other->division_id])->assertForbidden();
         $assignment->update(['is_active' => false]);
         $this->get($page)->assertOk()->assertDontSee('Добавить задание');
         $this->postJson($url, [...$payload, 'number' => 'NEW-2'])->assertForbidden();
+    }
+
+    public function test_assignment_publishes_all_fields_historical_dates_and_independent_names_to_journal_and_dashboard(): void
+    {
+        $this->withoutVite();
+        $admin = MoonshineUser::factory()->create();
+        $division = Division::query()->create(['name' => 'ПДО']);
+        $recipient = Division::query()->create(['name' => 'Цех получателя']);
+        $this->actingAs($admin, 'moonshine')->putJson(route('moonshine.data-entry.assignments'), [
+            'division_id' => $division->id, 'forms' => ['emergency_updates'],
+        ])->assertOk();
+        $assignment = DataEntryAssignment::query()->where('division_id', $division->id)->sole();
+        $user = MoonshineUser::factory()->moderator()->create(['division_id' => $division->id]);
+        $this->actingAs($user, 'moonshine');
+        $this->get(app(DataEntryPage::class)->getUrl())->assertOk()->assertSeeText('Как у ответственного');
+        $date = '2026-11-25';
+        $row = ['number' => '00А-12', 'issue_date' => $date, 'approved_by' => 'Петров', 'division_id' => $recipient->id,
+            'owner' => 'Котов', 'reason' => 'Нет детали', 'description' => 'Передать деталь', 'due_date' => '2026-11-30',
+            'monthly_plan' => '0', 'quarterly_plan' => 0, 'product' => 'Мотор', 'part' => 'Вал', 'lead_name' => 'Ведущий А',
+            'executor_name' => 'Сидоров', 'executor_phone' => '+7 (001) 000-01 доб. 03', 'shop_head' => 'Волков',
+            'alternative_review' => "Строка 1\nСтрока 2", 'completion_report' => "Доклад\nДежурному"];
+        $filters = ['from' => $date, 'to' => $date, 'period' => 'custom'];
+        config(['data_entry.launch_date' => '2026-12-01']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-05 15:00 Europe/Moscow'));
+        $token = $this->actingAs($admin, 'moonshine')->getJson(route('dashboard.changes'))->json('token');
+        $this->actingAs($user, 'moonshine');
+        $this->postJson(route('moonshine.data-entry.save', $assignment), [
+            'report_date' => '2026-12-05', 'version' => 0, 'intent' => 'completed', 'payload_complete' => 1,
+            'rows' => ['tasks' => [$row, [...$row, 'number' => '00А-13', 'executor_name' => '', 'monthly_plan' => '']]],
+        ])->assertOk();
+        $task = EmergencyTask::query()->where('number', '00А-12')->sole();
+        $this->assertDatabaseHas('emergency_tasks', [...$row, 'author_id' => $user->id, 'recipient' => $recipient->name]);
+        $this->assertDatabaseHas('emergency_tasks', ['number' => '00А-13', 'executor_name' => null, 'monthly_plan' => null]);
+        $this->getJson(route('dashboard.emergency.record', $task))->assertForbidden();
+        $this->actingAs($admin, 'moonshine');
+        $this->assertNotSame($token, $this->getJson(route('dashboard.changes'))->json('token'));
+        $this->getJson(route('dashboard.emergency.record', $task))->assertOk()->assertJson([...$row, 'monthly_plan' => 0]);
+        $this->get(route('dashboard.emergency', [...$filters, 'search' => 'Сидоров']))->assertInertia(fn (Page $page) => $page
+            ->where('emergency.count', 1)->where('emergency.rows.0.number', '00А-12')->missing('emergency.rows.0.executor_phone'));
+        $this->get(route('dashboard.overview', $filters))->assertInertia(fn (Page $page) => $page->where('emergency.count', 2));
+        $resource = app(EmergencyUpdateResource::class);
+        $this->get($resource->getIndexPageUrl(['tab' => 'records', 'q' => 'Сидоров']))->assertOk()
+            ->assertSeeText('00А-12')->assertSeeText($user->name)->assertSeeText('Опубликовано')->assertDontSeeText('00А-13');
+        $this->get($resource->getIndexPageUrl(['tab' => 'records', 'kind' => 'task', 'record' => $task->id, 'action' => 'show']))
+            ->assertOk()->assertSeeText('Тел. Исполнитель')->assertSeeText($row['executor_phone'])->assertSeeText('25.11.2026');
     }
 
     public function test_admin_can_map_archive_without_guessing_recipient_and_grant_new_section(): void

@@ -46,11 +46,13 @@ onUnmounted(cancel);
             </template>
             <template v-else-if="record">
                 <dl class="emergency-kv">
-                    <div><dt>Дата выдачи</dt><dd>{{ dateLabel(record.issue_date) }}</dd></div>
-                    <div><dt>Адресат</dt><dd>{{ record.recipient }}</dd></div>
-                    <div><dt>Ответственный / исполнитель</dt><dd>{{ record.owner || 'Не указан' }}</dd></div>
-                    <div><dt>Причина</dt><dd>{{ record.reason || 'Причина не указана в документе' }}</dd></div>
-                    <div><dt>Срок</dt><dd>{{ record.original_due_date ? dateLabel(record.original_due_date) : record.due_text || 'Не указан' }}</dd></div>
+                    <div v-for="(label, key) in record.labels" :key="key" :class="{ 'emergency-wide': ['description', 'reason', 'alternative_review', 'completion_report'].includes(key) }">
+                        <dt>{{ label }}</dt>
+                        <dd v-if="key === 'issue_date'">{{ dateLabel(record.issue_date) }}</dd>
+                        <dd v-else-if="key === 'due_date'">{{ record.original_due_date ? dateLabel(record.original_due_date) : record.due_text || '—' }}</dd>
+                        <dd v-else-if="key === 'division_id'">{{ record.recipient }}</dd>
+                        <dd v-else>{{ record[key] ?? '—' }}</dd>
+                    </div>
                     <div><dt>Состояние</dt><dd>{{ record.state }}</dd></div>
                     <div><dt>Изменённый установленный срок</dt><dd>{{ record.due_date !== record.original_due_date ? dateLabel(record.due_date) : '—' }}</dd></div>
                 </dl>
@@ -58,7 +60,6 @@ onUnmounted(cancel);
                     <thead><tr><th>Позиция</th><th>Количество</th><th>Единица</th><th>Срок</th></tr></thead>
                     <tbody><tr v-for="(position, index) in record.positions" :key="index"><td>{{ position.object }}</td><td>{{ count(position.qty) }}</td><td>{{ position.unit || '—' }}</td><td>{{ dateLabel(position.due) }}</td></tr></tbody>
                 </table></div>
-                <details open><summary>Полная текстовая расшифровка документа</summary><div class="emergency-source-text">{{ record.description }}</div></details>
                 <h3>Ежедневные сообщения</h3>
                 <div v-if="record.updates.length" class="v31-table"><table>
                     <thead><tr><th>Дата доклада</th><th>Состояние / основание</th><th>Сделано</th><th>Накопленный факт</th><th>Ожидаемая дата</th></tr></thead>

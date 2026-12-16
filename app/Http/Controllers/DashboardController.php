@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\DataEntryAssignment;
+use App\Models\DataEntryReport;
 use App\Models\Division;
 use App\Models\EmergencyTask;
 use App\Models\EquipmentDivision;
@@ -307,13 +308,18 @@ class DashboardController extends Controller
         abort_unless($request->user()->canViewSection('emergency'), 403);
         $through = $request->validate(['through' => ['nullable', 'date_format:Y-m-d']])['through'] ?? null;
         $record = $emergency->record($id, $through);
-        $assignment = app(DataEntryService::class)->scopeAssignments($request->user())
-            ->where('form_key', 'emergency_updates')
-            ->where('division_id', EmergencyTask::query()->whereKey($id)->value('division_id'))->first();
+        $report = DataEntryReport::query()->whereIn('id', EmergencyTask::query()->whereKey($id)->select('registration_report_id'))
+            ->whereIn('assignment_id', app(DataEntryService::class)->scopeAssignments($request->user())
+                ->where('form_key', 'emergency_updates')->select('id'))->with('assignment')->first();
 
-        return response()->json([...$record, 'updateUrl' => $assignment ? app(DataEntryPage::class)->entryUrl([
-            'division_id' => $assignment->division_id, 'form' => $assignment->id,
-        ]) : null]);
+        if (! $request->user()->isSuperUser() && config('data_entry.launch_date')
+            && $report?->report_date->toDateString() !== now(ReportingCalendar::ZONE)->toDateString()) {
+            $report = null;
+        }
+
+        return response()->json([...$record, 'updateUrl' => $report ? app(DataEntryPage::class)->entryUrl([
+            'division_id' => $report->assignment->division_id, 'form' => $report->assignment_id, 'date' => $report->report_date->toDateString(),
+        ]).'#entry-'.$report->assignment_id : null]);
     }
 
     private function filters(Request $request, ReportingCalendar $calendar, bool $includeHistory = false, string $defaultPeriod = 'today'): array
