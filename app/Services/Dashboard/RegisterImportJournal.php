@@ -32,6 +32,21 @@ class RegisterImportJournal
 
     public const string SSZ_SOURCE = 'ssz';
 
+    public function beginCashFlow(string $format, ?string $filename, int $operatorId, string $operatorName): int
+    {
+        return $this->begin('cash-flow', 'cash-flow-'.$format, 'manual', $this->filename($filename), $operatorId, $operatorName);
+    }
+
+    public function validateCashFlow(int $id, ?string $path, ?string $filename, int $year, string $mode): void
+    {
+        $this->validateFile($id, 'cash-flow', $path, $filename, $year, $mode);
+    }
+
+    public function finishCashFlow(int $id, string $status, ?string $revision): void
+    {
+        $this->finish($id, [], $status, 'completed', $revision);
+    }
+
     public function beginQuality(string $source, string $from, string $to, bool $checkOnly, ?int $actorId, ?string $actorName): int
     {
         $id = $this->begin('quality', $source, $actorId === null ? 'automatic' : 'manual', null, $actorId, $actorName, Str::uuid()->toString());
@@ -733,6 +748,14 @@ class RegisterImportJournal
 
     private function finish(int $run, iterable $items, string $status, string $stage, string|int|null $revision): void
     {
+        $this->appendItems($run, $items);
+        DB::table('register_import_runs')->where('id', $run)->update([
+            'status' => $status, 'stage' => $stage, 'revision' => $revision, 'finished_at' => now(),
+        ]);
+    }
+
+    public function appendItems(int $run, iterable $items): void
+    {
         $defaults = array_fill_keys(['year', 'month', 'item_key', 'source_key', 'sheet', 'row_number', 'cell', 'reason', 'message', 'history_revision', 'details'], null);
         $rows = LazyCollection::make(function () use ($items): Generator {
             yield from $items;
@@ -744,9 +767,6 @@ class RegisterImportJournal
                 'details' => isset($item['details']) ? self::encodeDetails($item['details']) : null,
             ], $chunk->all()));
         }
-        DB::table('register_import_runs')->where('id', $run)->update([
-            'status' => $status, 'stage' => $stage, 'revision' => $revision, 'finished_at' => now(),
-        ]);
     }
 
     private static function encodeDetails(array $details): string

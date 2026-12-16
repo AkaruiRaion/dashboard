@@ -4,37 +4,29 @@ declare(strict_types=1);
 
 namespace App\Services\Dashboard;
 
+use Brick\Math\BigDecimal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CashFlowImport
 {
-    private const MONTHS = ['На начало года', 'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+    public const MONTHS = ['На начало года', 'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
-    private function structure(int $year): array
+    public function structure(int $year): array
     {
         $table = DB::table('cash_flow_statements');
-        $record = (clone $table)->where('year', $year)->first() ?? $table->where('year', 2026)->firstOrFail();
-        $periods = json_decode($record->periods, true, flags: JSON_THROW_ON_ERROR);
-        $articles = json_decode($record->articles, true, flags: JSON_THROW_ON_ERROR);
-        if ((int) $record->year !== $year) {
-            foreach ($periods as $i => &$period) {
+        $record = $table->where('year', $year)->first();
+        if (! $record) {
+            $reference = json_decode(file_get_contents(database_path('seeders/cash-flow-reference.json')), true, flags: JSON_THROW_ON_ERROR);
+            foreach ($reference['periods'] as $i => &$period) {
                 $period['date'] = sprintf('%04d-%02d-01', $year + intdiv($i, 12), $i % 12 + 1);
-                $period['inflow'] = $period['outflow'] = null;
-                foreach ($period['accounts'] as &$account) {
-                    $account['amounts'] = [null, null, null];
-                }
-                unset($account);
             }
-            unset($period);
-            foreach ($articles as &$article) {
-                $article['values'] = array_fill(0, 12, null);
-            }
-            unset($article);
+
+            return [$reference['periods'], $reference['articles']];
         }
 
-        return [$periods, $articles];
+        return [json_decode($record->periods, true, flags: JSON_THROW_ON_ERROR), json_decode($record->articles, true, flags: JSON_THROW_ON_ERROR)];
     }
 
     private function headers(): array
@@ -61,7 +53,7 @@ class CashFlowImport
                     $values[$month] = ['formula' => 'IF(COUNT('.$cells.'),SUM('.$cells.'),"")', 'value' => $values[$month]];
                 }
             }
-            $rows[] = [$id <= 66 ? 'Приход · статьи' : 'Расход · статьи', $id.($article['code'] ? ' · '.$article['code'] : ''), $article['label'], null, ...$values];
+            $rows[] = [($article['section'] ?? ($id <= 66 ? 'inflow' : 'outflow')) === 'inflow' ? 'Приход · статьи' : 'Расход · статьи', $id.($article['code'] !== '' ? ' · '.$article['code'] : ''), $article['label'], null, ...$values];
         }
 
         return $rows;
@@ -82,6 +74,8 @@ class CashFlowImport
         }
         [$periods, $articles] = $this->structure($year);
         $addedValues = false;
+        $changedArticles = [];
+        $originalPeriods = $periods;
         $indexed = [];
         foreach ($rows as $row) {
             $key = trim($row[0] ?? '').'|'.trim($row[1] ?? '');
@@ -93,6 +87,9 @@ class CashFlowImport
         foreach (array_slice($this->sheet($year), 1) as [$section, $code, $label]) {
             $key = "$section|$code";
             $row = $indexed[$key] ?? null;
+            if ($row === null && ((int) $code > 274 || ($section === 'Остатки' && (int) substr($code, 1) > 11))) {
+                continue;
+            }
             if ($row === null) {
                 $this->invalid("Отсутствует строка $key.");
             }
@@ -120,7 +117,15 @@ class CashFlowImport
                     continue;
                 }
                 $incoming = $this->number($raw === null ? null : (string) $raw, $key);
+                if (($value === null && $incoming === null) || ($value !== null && $incoming !== null && BigDecimal::of((string) $value)->isEqualTo((string) $incoming))) {
+                    unset($value);
+
+                    continue;
+                }
                 if (! $skipExisting || $value === null) {
+                    if ($section !== 'Остатки' && $section !== 'Свод') {
+                        $changedArticles[$i] = true;
+                    }
                     $addedValues = $addedValues || ($value === null && $incoming !== null);
                     $value = $incoming;
                 }
@@ -131,8 +136,12 @@ class CashFlowImport
             $this->invalid('Обнаружены строки с неизвестными кодами.');
         }
         foreach (array_slice($periods, 1) as $month => $period) {
-            if (($period['inflow'] === null) !== ($period['outflow'] === null)) {
+            if (($period['inflow'] === null) !== ($period['outflow'] === null)
+                && ($originalPeriods[$month + 1]['inflow'] !== $period['inflow'] || $originalPeriods[$month + 1]['outflow'] !== $period['outflow'])) {
                 $this->invalid('Укажите и приход, и расход за '.self::MONTHS[$month + 1].'.');
+            }
+            if (! empty($period['hasDetails']) && ! isset($changedArticles[$month + 1])) {
+                continue;
             }
             $done = [];
             foreach (array_keys($articles) as $id) {
@@ -142,15 +151,38 @@ class CashFlowImport
         if ($skipExisting && ! $addedValues) {
             return;
         }
+        $this->save($year, $periods, $articles, 'project');
+    }
+
+    public function save(int $year, array $periods, array $articles, string $kind, ?int $month = null): ?string
+    {
+        $current = DB::table('cash_flow_statements')->where('year', $year)->lockForUpdate()->first();
+        $previous = $current ? [
+            'periods' => json_decode($current->periods, true, flags: JSON_THROW_ON_ERROR),
+            'articles' => json_decode($current->articles, true, flags: JSON_THROW_ON_ERROR),
+        ] : null;
+        if ($previous && json_encode($previous, JSON_THROW_ON_ERROR) === json_encode(compact('periods', 'articles'), JSON_THROW_ON_ERROR)) {
+            return null;
+        }
         $stamp = now();
+        $revision = (string) Str::uuid();
+        DB::table('cash_flow_versions')->insert([
+            'revision' => $revision, 'previous_revision' => $current?->revision,
+            'year' => $year, 'kind' => $kind, 'month' => $month,
+            'balance_date' => $kind === 'balances' ? $periods[$month]['date'] : null,
+            'previous' => $previous === null ? null : json_encode($previous, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'created_at' => $stamp,
+        ]);
         DB::table('cash_flow_statements')->upsert([[
             'year' => $year, 'periods' => json_encode($periods, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             'articles' => json_encode($articles, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            'created_at' => $stamp, 'updated_at' => $stamp, 'revision' => (string) Str::uuid(),
+            'created_at' => $stamp, 'updated_at' => $stamp, 'revision' => $revision,
         ]], ['year'], ['periods', 'articles', 'updated_at', 'revision']);
+
+        return $revision;
     }
 
-    private function rollup(int $id, int $month, array &$articles, array &$done): int|float|null
+    private function rollup(int $id, int $month, array &$articles, array &$done): int|float|string|null
     {
         $children = $articles[$id]['children'][$month];
         if ($children && ! isset($done[$id])) {
@@ -158,10 +190,10 @@ class CashFlowImport
             foreach ($children as $child) {
                 $value = $this->rollup($child, $month, $articles, $done);
                 if ($value !== null) {
-                    $sum = ($sum ?? 0) + $value;
+                    $sum = ($sum ?? BigDecimal::zero())->plus((string) $value);
                 }
             }
-            $articles[$id]['values'][$month] = $sum;
+            $articles[$id]['values'][$month] = $sum?->toFloat();
             $done[$id] = true;
         }
 

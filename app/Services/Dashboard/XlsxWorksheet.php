@@ -47,6 +47,8 @@ abstract class XlsxWorksheet
 
     protected const bool READ_CACHED_FORMULAS = false;
 
+    protected const bool WRITE_DECIMAL_AMOUNTS = false;
+
     protected const bool REJECT_FORMULAS = false;
 
     protected const string COLUMNS = '<col min="1" max="2" width="21" customWidth="1"/><col min="3" max="3" width="56" customWidth="1"/><col min="4" max="16" width="25" customWidth="1"/>';
@@ -314,7 +316,8 @@ abstract class XlsxWorksheet
 
                     continue;
                 }
-                $xml .= is_string($v) ? '<c r="'.$ref.'" t="inlineStr"><is><t>'.htmlspecialchars($v, ENT_XML1, 'UTF-8').'</t></is></c>' : '<c r="'.$ref.'"><v>'.$v.'</v></c>';
+                $decimal = static::WRITE_DECIMAL_AMOUNTS && $col >= 3 && is_numeric($v);
+                $xml .= is_string($v) && ! $decimal ? '<c r="'.$ref.'" t="inlineStr"><is><t>'.htmlspecialchars($v, ENT_XML1, 'UTF-8').'</t></is></c>' : '<c r="'.$ref.'"><v>'.$v.'</v></c>';
             }
             $xml .= '</row>';
         }
