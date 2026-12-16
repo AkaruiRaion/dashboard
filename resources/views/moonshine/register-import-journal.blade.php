@@ -58,7 +58,7 @@
                             $summary = $summaries->get($attempt->id, collect());
                             $first = $summary->min('first_period');
                             $last = $summary->max('last_period');
-                            $formatPeriod = static fn ($period) => sprintf('%02d.%04d', $period % 100, intdiv($period, 100));
+                            $formatPeriod = static fn ($period) => $period % 100 === 0 ? 'Начало '.intdiv($period, 100) : sprintf('%02d.%04d', $period % 100, intdiv($period, 100));
                             $isSszAttempt = $attempt->dataset === 'ssz';
                             $sszSummary = $sszSummaries->get($attempt->id, collect())->keyBy('status');
                             $sszFirst = $sszSummary->whereNotNull('first_date')->min('first_date');
@@ -141,7 +141,7 @@
         @endswitch
         <div class="import-actions">
             <a href="{{ url()->query($pageUrl, ['dataset' => $run->dataset]) }}" class="btn">К журналу</a>
-            <a href="{{ $uploadUrl }}" class="btn">{{ $isQuality ? 'К автоматизации' : ($isSsz ? 'К журналу ССЗ' : ($isOpim ? 'К загрузке ОПиМ' : ($isKpi ? 'К загрузке KPI' : 'К загрузке оборудования'))) }}</a>
+            <a href="{{ $uploadUrl }}" class="btn">{{ $isQuality ? 'К автоматизации' : ($isSsz ? 'К журналу ССЗ' : ($isOpim ? 'К загрузке ОПиМ' : ($isKpi ? 'К загрузке KPI' : ($run->dataset === 'cash-flow' ? 'К загрузке ДДС' : 'К загрузке оборудования')))) }}</a>
         </div>
         <dl>
             <dt>Раздел и источник</dt><dd>{{ $selects['dataset'][1][$run->dataset] }} · {{ $run->source }}</dd>
@@ -184,6 +184,35 @@
             </section>
         @elseif ($isQuality)
             @include('moonshine.quality-mssql-import-results')
+        @elseif ($run->dataset === 'cash-flow')
+            <section id="register-import-details" class="space-y-3">
+                <div class="import-actions">
+                    <a class="btn" href="{{ url()->query($pageUrl, ['run' => $run->id]) }}">Все позиции</a>
+                    @foreach ($results as $key => $label)
+                        <a class="btn" href="{{ url()->query($pageUrl, ['run' => $run->id, 'result' => $key]) }}">{{ $label }}</a>
+                    @endforeach
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="table">
+                        <thead><tr><th>Период</th><th>Лист и ячейка</th><th>Статья или банк</th><th>Было / в книге / стало, тыс. руб.</th><th>Результат</th><th>Редакция</th></tr></thead>
+                        <tbody>
+                            @forelse ($items as $row)
+                                <tr>
+                                    <td>{{ $row->month === null ? '' : \App\Services\Dashboard\CashFlowImport::MONTHS[$row->month] }} {{ $row->year }}</td>
+                                    <td>{{ $row->sheet }} {{ $row->cell }}</td>
+                                    <td>{{ $row->item_key }}<br>{{ $row->source_key }}</td>
+                                    <td>{{ $row->details['before'] ?? '—' }} / {{ $row->details['incoming'] ?? '—' }} / {{ $row->details['after'] ?? '—' }}</td>
+                                    <td>{{ $results[$row->result] }}<br>{{ $row->message ?? $reasons[$row->reason] ?? '' }}</td>
+                                    <td>{{ $row->history_revision ?? '—' }}</td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="6">Нет позиций с выбранным результатом.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+                {{ $items->links() }}
+            </section>
         @else
         @if ($isOpim)
             <p>{{ \App\Services\Dashboard\OpimRegister::NAMES[$opim['kind'] ?? ''] ?? 'ОПиМ' }} · справка №{{ $opim['registerId'] ?? '—' }} · {{ ['original' => 'Оригинал', 'project' => 'Проектный шаблон'][$opim['format'] ?? ''] ?? '—' }}</p>

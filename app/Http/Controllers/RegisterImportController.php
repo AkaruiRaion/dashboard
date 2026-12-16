@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\MoonShine\Pages\RegisterImportPage;
 use App\Services\Dashboard\CashFlowImport;
+use App\Services\Dashboard\CashFlowPublication;
 use App\Services\Dashboard\CashFlowWorkbook;
 use App\Services\Dashboard\ImportQueue;
 use App\Services\Dashboard\OpimRegister;
@@ -51,18 +52,25 @@ class RegisterImportController extends Controller
         $context = $request->validate($this->contextRules($dataset));
         $data = $request->validate([
             'mode' => ['required', 'in:skip,replace'],
-            'workbook' => ['required', 'file', 'extensions:xlsx', 'max:8192'],
+            'format' => ['sometimes', 'required', 'in:flows,balances,project'],
+            'month' => ['nullable', 'integer', 'between:1,12', 'prohibited_if:format,project'],
         ]);
-        $file = $data['workbook'];
-        $path = $file->getRealPath();
-        $year = (int) $context['year'];
-        app(CashFlowImport::class)->apply($year, (new CashFlowWorkbook)->read($path), $data['mode'] === 'skip');
-        $message = "Книга ДДС за $year год обработана.";
-
+        $file = $request->file('workbook');
+        $file = $file instanceof UploadedFile ? $file : null;
+        $result = app(CashFlowPublication::class)->import(
+            $file?->isValid() ? ($file->getRealPath() ?: null) : null, $file?->getClientOriginalName(),
+            (int) $context['year'], $data['format'] ?? 'project', isset($data['month']) ? (int) $data['month'] : null,
+            $data['mode'], $request->user()->getKey(), $request->user()->name,
+        );
         $url = url()->query(app(RegisterImportPage::SOURCES[$dataset])->getUrl(), $context);
-        $request->session()->flash('register_import_status', $message);
+        $request->session()->flash('cash_result', $result);
+        $request->session()->flashInput($data);
+        $redirect = redirect($url);
+        if ($result['errors']) {
+            $redirect->withErrors(['workbook' => $result['errors']]);
+        }
 
-        return $request->expectsJson() ? response()->json(['redirect' => $url]) : redirect($url);
+        return $request->expectsJson() ? response()->json(['redirect' => $url]) : $redirect;
     }
 
     private function storeOpim(Request $request): RedirectResponse|JsonResponse

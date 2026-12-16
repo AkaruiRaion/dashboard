@@ -1,3 +1,12 @@
+@if ($dataset === 'cash-flow' && ($result = session('cash_result')))
+    <x-moonshine::alert class="import-result" :type="$result['errors'] ? 'warning' : 'success'" role="status">
+        <strong>{{ \App\MoonShine\Pages\RegisterImportJournalPage::STATUSES[$result['status']] }}</strong>
+        @foreach ($result['summary'] as $line)
+            <p>{{ $line }}</p>
+        @endforeach
+        <a class="link" href="{{ url()->query(app(\App\MoonShine\Pages\RegisterImportJournalPage::class)->getUrl(), ['run' => $result['id']]) }}">Открыть журнал загрузки</a>
+    </x-moonshine::alert>
+@endif
 @if ($status = session('register_import_status'))
     <x-moonshine::alert class="import-result" type="success" icon="check-circle" role="status">{{ $status }}</x-moonshine::alert>
 @endif
@@ -7,16 +16,16 @@
     :action="route('moonshine.register-import.store', ['dataset' => $dataset])"
     :submit-label="$queued ? 'Загрузить в очередь' : 'Загрузить и опубликовать'"
     :template-url="route('moonshine.register-import.template', ['dataset' => $dataset, ...$context])"
-    :history-url="in_array($dataset, ['equipment', 'kpi'], true)
+    :history-url="in_array($dataset, ['equipment', 'kpi', 'cash-flow'], true)
         ? url()->query(app(\App\MoonShine\Pages\RegisterImportJournalPage::class)->getUrl(), ['dataset' => $dataset])
         : null"
     :unit="match ($dataset) {
-        'cash-flow' => 'Один отчётный год',
+        'cash-flow' => 'Месяц, начало года или проектный годовой лист',
         'kpi', 'equipment' => 'Один или несколько месяцев одного года',
     }"
 >
     @switch($dataset)
-        @case('cash-flow') Используйте лист «Данные ДДС» из шаблона за выбранный год. @break
+        @case('cash-flow') Выберите рабочую книгу с месячными листами или скачайте годовой шаблон «Данные ДДС». Для остатков начало года сверяется по всем листам года. @break
         @case('kpi') Заполните значения на листе «Лист1» за выбранный год. Полностью пустые месяцы пропускаются. @break
         @case('equipment') Заполните книгу ОГМех. В столбце «Цех» указывайте номер подразделения. @break
     @endswitch
@@ -47,6 +56,25 @@
     @endif
 
     <x-slot:parameters>
+        @if ($dataset === 'cash-flow')
+            <div class="import-field" x-data="{ format: @js(old('format', 'flows')) }">
+                <label class="form-label" for="cash-format">Формат книги</label>
+                <select class="form-select" id="cash-format" name="format" x-model="format">
+                    @foreach (['flows' => 'ДДС — приход и расход', 'balances' => 'ДДС — остатки денежных средств', 'project' => 'Проектный годовой шаблон'] as $key => $label)
+                        <option value="{{ $key }}" @selected(old('format', 'flows') === $key)>{{ $label }}</option>
+                    @endforeach
+                </select>
+                <label class="form-label" x-show="format !== 'project'" for="cash-month">Месяц</label>
+                <select class="form-select" id="cash-month" name="month" x-show="format !== 'project'" x-bind:disabled="format === 'project'">
+                    <option value="">Все обнаруженные месяцы</option>
+                    @foreach (\App\Services\Dashboard\CashFlowImport::MONTHS as $number => $name)
+                        @if ($number)
+                            <option value="{{ $number }}" @selected((int) old('month') === $number)>{{ $name }}</option>
+                        @endif
+                    @endforeach
+                </select>
+            </div>
+        @endif
         @if ($dataset === 'equipment')
             <div class="import-field">
                 <label class="form-label" for="register-import-year">Отчётный год</label>
@@ -58,7 +86,7 @@
                 ? 'Заполняет только пустые значения.'
                 : ($dataset === 'kpi' ? 'Заполняет новые и пустые значения, сохраняет ранее внесённые.' : 'Добавляет новые записи, сохраняет существующие.'),
             'replace' => $dataset === 'cash-flow'
-                ? 'Обновляет весь год, включая пустые ячейки.'
+                ? 'Обновляет заполненные суммы выбранных месяцев. Только годовой шаблон заменяет весь год, включая пустые ячейки.'
                 : ($dataset === 'kpi' ? 'Обновляет совпавшие значения, переданные в книге.' : 'Добавляет новые записи и обновляет совпавшие.'),
         ])
     </x-slot:parameters>

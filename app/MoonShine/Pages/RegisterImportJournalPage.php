@@ -18,7 +18,7 @@ use stdClass;
 
 class RegisterImportJournalPage extends Page
 {
-    public const array DATASETS = ['equipment' => 'Оборудование', 'kpi' => 'KPI', 'opim' => 'ОПиМ', 'ssz' => 'ССЗ', 'quality' => 'Качество — MSSQL'];
+    public const array DATASETS = ['cash-flow' => 'ДДС', 'equipment' => 'Оборудование', 'kpi' => 'KPI', 'opim' => 'ОПиМ', 'ssz' => 'ССЗ', 'quality' => 'Качество — MSSQL'];
 
     public const array STATUSES = [
         'queued' => 'В очереди', 'running' => 'Обработка', 'retrying' => 'Технический повтор',
@@ -196,6 +196,12 @@ class RegisterImportJournalPage extends Page
 
                 return $item;
             });
+        if ($run->dataset === 'cash-flow') {
+            abort_if(isset($filters['item']), 404);
+            $uploadUrl = url()->query(app(CashFlowImportPage::class)->getUrl(), ['year' => $run->report_year]);
+
+            return compact('items', 'uploadUrl', 'isOpim', 'isKpi');
+        }
         if ($run->dataset === 'quality') {
             abort_if(isset($filters['item']), 404);
             $counts = (clone $query)->selectRaw('reason, result, COUNT(*) AS quantity')->groupBy('result', 'reason')->get();

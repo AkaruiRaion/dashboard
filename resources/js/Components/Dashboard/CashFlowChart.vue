@@ -16,6 +16,7 @@ const chart = computed(() => {
     const groups=[], bars=[],bands=[];
     let group=[];
     for (const [i,m] of months.entries()) {
+        if (i && months[i-1].index+1!==m.index) group=[];
         if (m.balance == null) group=[];
         else {
             if (!group.length) groups.push(group);
