@@ -324,7 +324,7 @@ class DashboardController extends Controller
             'from' => ['nullable', 'required_with:to', 'date_format:Y-m-d'],
             'to' => ['nullable', 'required_with:from', 'date_format:Y-m-d', 'after_or_equal:from'],
             'division' => ['nullable', 'integer', 'exists:divisions,id'],
-        ]);
+        ], ['to.after_or_equal' => 'Дата окончания не может быть раньше даты начала.']);
         $period = $filters['period'] ?? (isset($filters['from']) ? 'custom' : $defaultPeriod);
         $today = CarbonImmutable::now(ReportingCalendar::ZONE)->startOfDay();
         $from = match ($period) {

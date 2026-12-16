@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { dateLabel } from './attendanceNumbers.js';
 
@@ -10,19 +10,21 @@ const presets = computed(() => [['today', props.dayLabel], ['week', '7 дней'
 const expanded = ref(props.period === 'custom');
 const start = ref(props.from || props.today);
 const end = ref(props.to || props.today);
+const rangeError = ref('');
+const rangeErrorId = useId();
 watch(() => [props.from, props.to, props.period], () => {
     start.value = props.from || props.today;
     end.value = props.to || props.today;
     expanded.value = props.period === 'custom';
+    rangeError.value = '';
 });
-const latestEnd = computed(() => {
-    if (!start.value) return props.today;
-    const limit = new Date(start.value + 'T00:00:00Z');
-    if (Number.isNaN(limit.getTime())) return props.today;
-    limit.setUTCFullYear(limit.getUTCFullYear() + 1);
-    limit.setUTCDate(limit.getUTCDate() - 1);
-    return [props.today, limit.toISOString().slice(0, 10)].sort()[0];
-});
+function applyRange() {
+    if (end.value < start.value) {
+        rangeError.value = 'Дата окончания не может быть раньше даты начала.';
+        return;
+    }
+    visit('custom', props.division, start.value, end.value);
+}
 function visit(period, division = props.division, from = props.from, to = props.to) {
     const query = { ...props.selection, period, division: division || undefined };
     if (period === 'custom') Object.assign(query, { from, to });
@@ -40,10 +42,12 @@ function visit(period, division = props.division, from = props.from, to = props.
             <slot name="selection-summary" />
         </span>
     </nav>
-    <form v-if="expanded" class="v31-range" @submit.prevent="visit('custom', division, start, end)">
+    <form v-if="expanded" class="v31-range" @submit.prevent="applyRange" @input="rangeError = ''">
         <label>ОТ<input type="date" v-model="start" :max="today" required></label>
-        <label>ДО<input type="date" v-model="end" :min="start" :max="latestEnd" required></label>
+        <label>ДО<input type="date" v-model="end" :max="today" required
+            :aria-invalid="rangeError ? 'true' : undefined" :aria-describedby="rangeError ? rangeErrorId : undefined"></label>
         <button class="primary">Применить</button>
+        <p v-if="rangeError" :id="rangeErrorId" class="v31-range-error" role="alert">{{ rangeError }}</p>
     </form>
     <div v-if="showDivision" class="v31-filters">
         <slot name="filters">
@@ -54,3 +58,8 @@ function visit(period, division = props.division, from = props.from, to = props.
         </slot>
     </div>
 </template>
+
+<style scoped>
+.v31-range { flex-wrap: wrap; }
+.v31-range-error { flex-basis: 100%; margin: 0; }
+</style>

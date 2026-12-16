@@ -144,7 +144,8 @@ class OverviewFiltersTest extends TestCase
         $this->get($url(['period' => 'invalid']))->assertSessionHasErrors('period');
         $this->get($url(['period' => 'custom']))->assertSessionHasErrors('from');
         $this->get($url(['from' => '2026-11-03']))->assertSessionHasErrors('to');
-        $this->get($url(['from' => '2026-11-03', 'to' => '2026-11-02']))->assertSessionHasErrors('to');
+        $this->get($url(['from' => '2026-11-03', 'to' => '2026-11-02']))
+            ->assertSessionHasErrors(['to' => 'Дата окончания не может быть раньше даты начала.']);
         $this->get($url(['from' => '2026-01-01', 'to' => '2026-12-01']))
             ->assertSessionHasErrors(['to' => 'Конец периода не может быть позже текущей даты.']);
         $this->get($url(['from' => '2025-11-30', 'to' => '2026-11-30']))
