@@ -10,6 +10,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Page;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class OverviewFiltersTest extends TestCase
@@ -90,7 +91,7 @@ class OverviewFiltersTest extends TestCase
 
             ->where('attendanceDetailUrl', route('dashboard.attendance', $day)));
         $this->get(route('dashboard.overview'))->assertInertia(fn (Page $p) => $p
-            ->missing('attendanceHistory')->where('attendanceDetailUrl', route('dashboard.attendance')));
+            ->missing('attendanceHistory')->where('attendanceDetailUrl', route('dashboard.attendance', ['period' => 'today'])));
         $this->get(route('dashboard.overview', ['period' => 'today']))->assertInertia(fn (Page $p) => $p
             ->missing('attendanceHistory')->where('attendanceDetailUrl', route('dashboard.attendance', ['period' => 'today'])));
     }
@@ -101,7 +102,8 @@ class OverviewFiltersTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2026-11-26 12:00 Europe/Moscow'));
         config(['data_entry.launch_date' => '2026-11-26']);
         DB::table('enterprise_calendar_days')->insert([
-            ['date' => '2026-11-26', 'working' => true], ['date' => '2026-11-27', 'working' => true], ['date' => '2026-11-30', 'working' => true],
+            ['date' => '2026-11-26', 'working' => true], ['date' => '2026-11-27', 'working' => true],
+            ['date' => '2026-11-28', 'working' => false], ['date' => '2026-11-29', 'working' => false], ['date' => '2026-11-30', 'working' => true],
         ]);
         $assignment = DataEntryAssignment::factory()->create();
         $this->actingAs(MoonshineUser::factory()->create(['division_id' => $assignment->division_id]), 'moonshine');
@@ -121,6 +123,53 @@ class OverviewFiltersTest extends TestCase
             ->assertInertia(fn (Page $p) => $p->where('totals.plan', 10)->where('totals.actual', 8)->where('represented', 1));
         $this->get(route('dashboard.overview', ['period' => 'year']))->assertInertia(fn (Page $p) => $p
             ->where('totals.plan', 30)->where('totals.actual', 27)->missing('attendanceHistory'));
+
+        $this->travelTo(CarbonImmutable::parse('2026-11-30 00:15 Europe/Moscow'));
+        $this->get(route('dashboard.overview', ['period' => 'today']))->assertInertia(fn (Page $p) => $p
+            ->where('today', '2026-11-30')->where('reportDate', '2026-11-27')->where('totals.plan', 20)->where('totals.actual', 19));
+    }
+
+    #[TestWith([true, false])]
+    #[TestWith([false, true])]
+    #[TestWith([true, true])]
+    #[TestWith([false, false])]
+    public function test_attendance_day_uses_the_working_date_even_when_closure_has_no_launch_date(bool $previousPublished, bool $currentPublished): void
+    {
+        $this->withoutVite();
+        $this->travelTo(CarbonImmutable::parse('2026-12-15 12:00 Europe/Moscow'));
+        config(['data_entry.launch_date' => '2026-12-15']);
+        DB::table('enterprise_calendar_days')->insert([
+            ['date' => '2026-12-15', 'working' => true],
+            ['date' => '2026-12-16', 'working' => true],
+            ['date' => '2026-12-17', 'working' => true],
+        ]);
+        $assignment = DataEntryAssignment::factory()->create();
+        $this->actingAs(MoonshineUser::factory()->create(['division_id' => $assignment->division_id]), 'moonshine');
+
+        foreach ([['2026-12-15', $previousPublished, 0], ['2026-12-16', $currentPublished, 9]] as [$date, $published, $actual]) {
+            $this->travelTo(CarbonImmutable::parse($date.' 12:00 Europe/Moscow'));
+            $this->withServerVariables(['DASHBOARD_RECEIVED_AT' => now()->timestamp]);
+            $this->postJson(route('moonshine.data-entry.save', $assignment), [
+                'report_date' => $date, 'version' => 0, 'intent' => $published ? 'completed' : 'draft', 'payload_complete' => 1,
+                'values' => ['plan' => 10, 'actual' => $actual, 'absent' => 10 - $actual, 'unexcused' => 0],
+            ])->assertOk();
+        }
+        config(['data_entry.launch_date' => null]);
+
+        $day = ['period' => 'today'];
+        $expectedTotals = $previousPublished ? ['plan' => 10, 'actual' => 0] : null;
+        $this->get(route('dashboard.overview', $day))->assertInertia(fn (Page $p) => $p
+            ->where('today', '2026-12-16')->where('from', '2026-12-15')->where('to', '2026-12-15')->where('reportDate', '2026-12-15')
+            ->where('totals', $expectedTotals)->where('attendanceDetailUrl', route('dashboard.attendance', $day)));
+        $this->get(route('dashboard.attendance', $day))->assertInertia(fn (Page $p) => $p->where('totals', $expectedTotals));
+
+        $rangeTotals = $previousPublished || $currentPublished
+            ? ['plan' => 10 * ((int) $previousPublished + (int) $currentPublished), 'actual' => $currentPublished ? 9 : 0]
+            : null;
+        foreach ([['period' => 'week'], ['period' => 'month'], ['period' => 'custom', 'from' => '2026-12-15', 'to' => '2026-12-16']] as $query) {
+            $this->get(route('dashboard.overview', $query))->assertInertia(fn (Page $p) => $p
+                ->where('reportDate', '2026-12-16')->where('totals', $rangeTotals));
+        }
     }
 
     public function test_range_validation_and_section_grants_apply_to_overview_requests(): void

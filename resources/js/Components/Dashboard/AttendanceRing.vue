@@ -4,9 +4,13 @@ import { count, delta, percent, ratioColor } from './attendanceNumbers.js';
 
 const props = defineProps({ plan: Number, actual: Number, size: { type: Number, default: 176 }, caption: { type: String, default: 'Факт / план' } });
 const available = computed(() => props.plan > 0 && props.actual != null);
-const title = computed(() => available.value
-    ? 'Факт ' + count(props.actual) + ' / план ' + count(props.plan) + ' · ' + percent(props.actual, props.plan) + ' · ' + delta(props.actual, props.plan)
-    : 'Данные не представлены');
+const title = computed(() => {
+    if (props.plan == null || props.actual == null) return 'Данные не представлены';
+    const totals = 'Факт ' + count(props.actual) + ' / план ' + count(props.plan);
+    return available.value
+        ? totals + ' · ' + percent(props.actual, props.plan) + ' · ' + delta(props.actual, props.plan)
+        : totals + ' · Процент не рассчитан';
+});
 </script>
 
 <template>

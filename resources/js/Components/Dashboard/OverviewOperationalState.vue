@@ -44,7 +44,7 @@ const history = computed(() => {
         <h2 id="operational-state-title" class="overview-section-label">01 / Оперативное состояние</h2>
         <div class="overview-cards">
             <OverviewCard v-if="safetyUrl" number="01" title="Безопасность" category="safety" :href="periodUrl(safetyUrl)">
-                <div class="overview-number">{{ count(safety?.days) }}<small>Дней без травм</small></div>
+                <div class="overview-number">{{ count(safety?.days) }}<small>Дней без травм<span v-if="safetyDate"> на {{ dateLabel(safetyDate) }}</span></small></div>
                 <SafetyTimeline v-if="from && to" :from="from" :to="to" :events="safety.timeline" @select="dialog.open($event)"/>
                 <template #footer>{{ safety?.lastDate ? 'Последнее известное событие · ' + dateLabel(safety.lastDate) : 'Данные не представлены' }}</template>
             </OverviewCard>
@@ -53,11 +53,11 @@ const history = computed(() => {
                 <div class="overview-ring-details">
                     <template v-if="attendanceTotals">
                         <b>Факт {{ count(attendanceTotals.actual) }} / План {{ count(attendanceTotals.plan) }}</b>
-                        <span>Представлено отчётов: {{ represented }} из {{ expected }}</span>
+                        <span>Представлено отчётов: {{ represented }}<template v-if="expected"> из {{ expected }}</template></span>
                     </template>
                     <div v-else class="overview-empty">{{ missing }}</div>
                 </div>
-                <template #footer><span>{{ periodLabel }}</span></template>
+                <template #footer><span>{{ rangeLabel(from, reportDate) }}</span></template>
             </OverviewCard>
             <OverviewCard v-if="sszUrl" number="03" title="ССЗ" category="ssz" :href="periodUrl(sszUrl)">
                 <AttendanceRing :plan="ssz?.totals.plan" :actual="ssz?.totals.fact" caption="Выполнение"/>

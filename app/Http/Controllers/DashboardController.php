@@ -51,13 +51,12 @@ class DashboardController extends Controller
         $sources = $attention->sources($user, $filters['to']);
         $safetyAllowed = $user->canViewSection('safety');
         $token = $this->refreshToken($user, $allowed, $safetyAllowed);
-        $date = $allowed ? ($filters['period'] === 'today' ? $calendar->latestReportingDate() : $filters['to']) : null;
         $sszAllowed = $user->canViewSection('ssz');
         $qualityAllowed = $user->canViewSection('quality');
         $emergencyAllowed = $user->canViewSection('emergency');
-        $summary = $allowed ? $attendance->period($filters['period'] === 'today' ? $date : $filters['from'], $date) : null;
+        $summary = $allowed ? $attendance->period($filters['from'], $filters['to']) : null;
         $attendancePeriod = $request->only(['period', 'from', 'to']);
-        if ($attendancePeriod === [] && isset($summary['totals'])) {
+        if ($attendancePeriod === []) {
             $attendancePeriod = ['period' => $filters['period']];
         }
         $safetyDate = $safetyAllowed ? $calendar->latestWorkingDate() : null;
@@ -76,7 +75,7 @@ class DashboardController extends Controller
                 'sources' => $sources,
                 'journalUrl' => route('dashboard.deviations', $request->only(['period', 'from', 'to']))] : null,
             ...$filters,
-            'refreshToken' => $token, 'reportDate' => $date, 'totals' => $summary['totals'] ?? null,
+            'refreshToken' => $token, 'reportDate' => $allowed ? $filters['to'] : null, 'totals' => $summary['totals'] ?? null,
             'reportStatuses' => $summary['reportStatuses'] ?? [], 'expected' => $summary['expected'] ?? 0,
             'represented' => isset($summary['rows']) ? $summary['rows']->count() : 0,
             'attendanceDetailUrl' => $allowed ? route('dashboard.attendance', $attendancePeriod) : null,
