@@ -16,7 +16,7 @@
 @if ($sheets->isNotEmpty())
     <x-moonshine::table>
         <x-slot:thead>
-            <tr><th>Лист</th><th>Отчётная дата</th><th>Результат</th><th>Строки цехов</th><th>Редакция</th><th>Ошибка</th></tr>
+            <tr><th>Лист</th><th>Отчётная дата</th><th>Результат</th><th>Строки цехов</th><th>Редакция</th><th>Диагностика</th></tr>
         </x-slot:thead>
         <x-slot:tbody>
             @foreach ($sheets as $sheet)

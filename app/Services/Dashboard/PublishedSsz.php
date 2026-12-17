@@ -24,9 +24,17 @@ class PublishedSsz
 
     public function recentDates(string $to): Collection
     {
+        $excludedNames = DB::table('divisions')->pluck('name')->filter(SszWorkbook::excludesUnit(...))
+            ->merge(SszWorkbook::EXCLUDED_UNITS)->unique();
         $dates = collect();
         foreach (['plan', 'fact'] as $side) {
-            $dates = $dates->concat($this->entries($side, to: $to)->select('r.report_date')->distinct()->orderByDesc('r.report_date')->limit(7)->pluck('r.report_date'));
+            $entries = $this->entries($side, to: $to);
+            if ($side === 'plan') {
+                $entries->join('divisions as shop', 'shop.id', '=', 'entry.target_division_id')->whereNotIn('shop.name', $excludedNames);
+            } else {
+                $entries->whereNotIn('v.division_name', $excludedNames);
+            }
+            $dates = $dates->concat($entries->select('r.report_date')->distinct()->orderByDesc('r.report_date')->limit(7)->pluck('r.report_date'));
         }
 
         return $dates->unique();

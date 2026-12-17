@@ -22,12 +22,16 @@ trait BuildsSszWorkbook
         clearstatcache(true, $path);
     }
 
-    private function sszBook(string $path, array $days, int $year = 2027): void
+    private function sszBook(string $path, array $days, int $year = 2027, bool $legacy = false): void
     {
         copy(base_path('storage/app/excel-templates/ssz-project.xlsx'), $path);
         $zip = new ZipArchive;
         $this->assertTrue($zip->open($path));
         $original = $zip->getFromName('xl/worksheets/sheet1.xml');
+        if ($legacy) {
+            $original = preg_replace_callback('/\b(r="(?:[A-Z]+)?)(\d+)"/', fn (array $ref): string => $ref[1].((int) $ref[2] >= 15 ? (int) $ref[2] + 1 : $ref[2]).'"', $original);
+            $original = str_replace('<row r="16"', '<row r="15"><c r="A15"><v>27</v></c></row><row r="16"', $original);
+        }
         $workbook = $zip->getFromName('xl/workbook.xml');
         $relationships = $zip->getFromName('xl/_rels/workbook.xml.rels');
         $tabs = '';

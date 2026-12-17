@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import SszGrouping from './SszGrouping.vue';
 import SszMatrix from './SszMatrix.vue';
 import { belowPlan, matrixGroups } from './sszMatrix.js';
-import { count, dateLabel, percent } from './attendanceNumbers.js';
+import { count, dateLabel, sszPercent, sszRatioColor } from './attendanceNumbers.js';
 
 const props = defineProps({ cells: Array });
 const modal = ref(null), context = ref(null), cell = ref(null);
@@ -46,7 +46,7 @@ defineExpose({openGroup,openCell,close});
         <header class="v31-modalhead"><h2 id="ssz-matrix-title">{{ title }}</h2><form method="dialog"><button autofocus aria-label="Закрыть">×</button></form></header>
         <div class="v31-modalbody">
             <template v-if="cell"><button v-if="context" class="source-link" @click="cell=null">← К матрице</button>
-                <dl class="ssz-stats"><div><dt>План</dt><dd>{{ count(cell.plan) }}</dd></div><div><dt>Факт</dt><dd>{{ count(cell.fact) }}</dd></div><div><dt>Выполнение</dt><dd>{{ percent(cell.fact,cell.plan) }}</dd></div></dl>
+                <dl class="ssz-stats"><div><dt>План</dt><dd>{{ count(cell.plan) }}</dd></div><div><dt>Факт</dt><dd>{{ count(cell.fact) }}</dd></div><div><dt>Выполнение</dt><dd :style="{color:sszRatioColor(cell.fact,cell.plan)}">{{ sszPercent(cell.fact,cell.plan) }}</dd></div></dl>
                 <article v-for="source in cell.sources" :key="source.id" class="ssz-source"><h3>{{ source.unit }} · Отклонения от ССЗ</h3>
                     <p>{{ source.note || '—' }}</p><p v-if="source.correctionReason">Причина корректировки: {{ source.correctionReason }}</p>
                     <small>{{ source.file ? source.file+' · ' : '' }}{{ source.row ? 'Лист «'+source.sheet+'» · строка '+source.row : source.sheet }}</small>

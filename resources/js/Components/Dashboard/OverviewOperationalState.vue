@@ -6,7 +6,7 @@ import EmergencyIssuance from './EmergencyIssuance.vue';
 import SafetyEventDialog from './SafetyEventDialog.vue';
 import SafetyTimeline from './SafetyTimeline.vue';
 import OverviewQualityChart from './OverviewQualityChart.vue';
-import { count, dateLabel, percent } from './attendanceNumbers.js';
+import { count, dateLabel, sszPercent, sszRatio, sszRatioColor } from './attendanceNumbers.js';
 
 defineOptions({ inheritAttrs: false });
 const props = defineProps({ attendanceUrl: String, safetyUrl: String, safetyDate: String, safety: Object, sszUrl: String, sszDate: String, ssz: Object,
@@ -31,7 +31,7 @@ const withCount = (value, one, few, many) => count(value) + ' ' + ({ one, few }[
 const missing = computed(() => props.period === 'today' ? 'Данные за последние отчётные сутки не представлены' : 'Данные за выбранный период не представлены');
 const history = computed(() => {
     const days = props.ssz?.history ?? [];
-    const ratios = days.map(day => day.plan > 0 && day.fact != null ? day.fact / day.plan : 0);
+    const ratios = days.map(day => sszRatio(day.fact, day.plan) ?? 0);
     const maximum = Math.max(0.01, ...ratios);
     const step = 430 / Math.max(1, days.length);
     return days.map((day, index) => ({ ...day, x: 20 + index * step + step * .16, width: step * .68,
@@ -60,18 +60,18 @@ const history = computed(() => {
                 <template #footer><span>{{ rangeLabel(from, reportDate) }}</span></template>
             </OverviewCard>
             <OverviewCard v-if="sszUrl" number="03" title="ССЗ" category="ssz" :href="periodUrl(sszUrl)">
-                <AttendanceRing :plan="ssz?.totals.plan" :actual="ssz?.totals.fact" caption="Выполнение"/>
+                <AttendanceRing :plan="ssz?.totals.plan" :actual="ssz?.totals.fact" caption="Выполнение" ssz/>
                 <div class="overview-ring-details">
                     <span v-if="ssz?.totals.represented">План <b>{{ count(ssz.totals.plan) }}</b> · Факт <b>{{ count(ssz.totals.fact) }}</b></span>
                     <div v-else class="overview-empty">{{ missing }}</div>
                 </div>
                 <div v-if="history.length" class="overview-history">
                     <b>Последние доступные данные · <a :href="dayUrl(sszUrl, history.at(-1).date)">{{ dateLabel(history.at(-1).date) }}</a></b>
-                    <span>План {{ count(history.at(-1).plan) }} · Факт {{ count(history.at(-1).fact) }} · {{ percent(history.at(-1).fact, history.at(-1).plan) }}</span>
+                    <span>План {{ count(history.at(-1).plan) }} · Факт {{ count(history.at(-1).fact) }} · {{ sszPercent(history.at(-1).fact, history.at(-1).plan) }}</span>
                     <svg viewBox="0 0 470 107" class="overview-history-chart" role="group" aria-label="ССЗ за последние доступные дни">
                         <line x1="20" x2="450" y1="48" y2="48" stroke="var(--line)"/>
-                        <a v-for="day in history" :key="day.date" :href="dayUrl(sszUrl, day.date)" :aria-label="dateLabel(day.date) + ' · ' + percent(day.fact, day.plan)" :data-tip="dateLabel(day.date) + ' · План ' + count(day.plan) + ' · Факт ' + count(day.fact) + ' · ' + percent(day.fact, day.plan)">
-                            <rect :x="day.x" :y="48 - day.height" :width="day.width" :height="day.height" rx="3" fill="var(--blue)"/>
+                        <a v-for="day in history" :key="day.date" :href="dayUrl(sszUrl, day.date)" :aria-label="dateLabel(day.date) + ' · ' + sszPercent(day.fact, day.plan)" :data-tip="dateLabel(day.date) + ' · План ' + count(day.plan) + ' · Факт ' + count(day.fact) + ' · ' + sszPercent(day.fact, day.plan)">
+                            <rect :x="day.x" :y="48 - day.height" :width="day.width" :height="day.height" rx="3" :fill="sszRatioColor(day.fact, day.plan)"/>
                             <text :x="day.x + day.width / 2" y="71" text-anchor="middle">{{ day.label }}</text>
                         </a>
                     </svg>

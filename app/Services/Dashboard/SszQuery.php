@@ -40,6 +40,7 @@ class SszQuery
         foreach (SszWorkbook::UNITS as $unit) {
             $result['units'][$unit] ??= $unit;
         }
+        $result['units'] = array_filter($result['units'], fn (string $name, string $unit): bool => ! SszWorkbook::excludesUnit($name) && ! SszWorkbook::excludesUnit($unit), ARRAY_FILTER_USE_BOTH);
         $result['categories'] = array_values(array_unique([...array_values(config('data_entry.ssz_categories')), ...$result['categories']]));
 
         return $result;
@@ -50,8 +51,9 @@ class SszQuery
     {
         $records = collect();
         $summaries = [];
-        if ($from && $to) {
+        if ($from && $to && ($unit === null || ! SszWorkbook::excludesUnit($unit))) {
             $source = DB::table('ssz_rows')->where('superseded', false)->whereBetween('report_date', [$from, $to])
+                ->whereNotIn('canonical_unit', SszWorkbook::EXCLUDED_UNITS)
                 ->when($unit, fn ($query) => $query->where('canonical_unit', $unit))
                 ->orderBy('report_date')->orderBy('row_number')->get();
             $published = $this->published->rows($from, $to);
@@ -88,7 +90,7 @@ class SszQuery
             }
             foreach ($published as $raw) {
                 $name = $this->unitName($raw['unit'], $units);
-                if ($imported[$raw['date']][$name] ?? false) {
+                if (SszWorkbook::excludesUnit($name) || SszWorkbook::excludesUnit($raw['unit']) || ($imported[$raw['date']][$name] ?? false)) {
                     continue;
                 }
                 if ($unit === null || $name === $unit) {
@@ -110,16 +112,34 @@ class SszQuery
                     'plan' => $conflict ? null : $plans->first(), 'fact' => $conflict ? null : $facts->first()];
             })->filter(fn (array $cell): bool => $cell['conflict'] || $cell['plan'] !== null || $cell['fact'] !== null)->values();
 
+        $days = $cells->groupBy('date')->sortKeys()->map(fn (Collection $group, string $date): array => ['date' => $date, ...$this->totals($group)]);
+        $summaries = array_map(fn (array $row): array => [...$row, 'plan' => $days->get($row['date'])['plan'] ?? null,
+            'fact' => $days->get($row['date'])['fact'] ?? null, 'categories' => []], $summaries);
+
         return ['totals' => $this->totals($cells),
-            'days' => $cells->groupBy('date')->sortKeys()->map(fn (Collection $group, string $date): array => ['date' => $date, ...$this->totals($group)])->values()->all(),
+            'days' => $days->values()->all(),
             'units' => $cells->groupBy('unit')->map(fn (Collection $group, string $unit): array => ['unit' => $unit, ...$this->totals($group)])->values()->all(),
             'cells' => $cells->all(), 'records' => $records->all(), 'summaries' => $summaries];
+    }
+
+    public static function completion(?float $plan, ?float $fact): ?float
+    {
+        if ($plan === null || $fact === null) {
+            return null;
+        }
+
+        return match (true) {
+            $plan === $fact => 100.0,
+            $plan === 0.0 => null,
+            default => $fact / $plan * 100,
+        };
     }
 
     private function project(array $raw, string $unit, ?string $category): ?array
     {
         $plan = $raw['plan'];
         $fact = $raw['fact'];
+        $number = fn (mixed $value): ?float => is_numeric($value) ? (float) $value : null;
         if ($category !== null) {
             $pair = collect($raw['categories'] ?? [])->first(fn (array $values): bool => $values[0] === $category);
             if ($pair === null) {
@@ -129,8 +149,9 @@ class SszQuery
         }
 
         return ['id' => $raw['id'], 'date' => $raw['date'], 'unit' => $unit, 'sourceUnit' => $raw['unit'],
-            'plan' => is_numeric($plan) ? (float) $plan : null, 'fact' => is_numeric($fact) ? (float) $fact : null,
-            'categories' => $raw['categories'] ?? [], 'note' => $raw['note'], 'correctionReason' => $raw['correctionReason'], 'file' => $raw['file'] ?? null, 'sheet' => $raw['sheet'], 'row' => $raw['row'],
+            'plan' => $number($plan), 'fact' => $number($fact),
+            'categories' => array_map(fn (array $pair): array => [$pair[0], $number($pair[1]), $number($pair[2])], $raw['categories'] ?? []),
+            'note' => $raw['note'], 'correctionReason' => $raw['correctionReason'], 'file' => $raw['file'] ?? null, 'sheet' => $raw['sheet'], 'row' => $raw['row'],
             ...(($raw['revision'] ?? 1) > 1 ? ['revision' => $raw['revision']] : [])];
     }
 
@@ -151,6 +172,7 @@ class SszQuery
         $history = [];
         if (! $totals['represented']) {
             $dates = DB::table('ssz_rows')->where('superseded', false)->where('is_total', false)->where('report_date', '<=', $to ?? $today)
+                ->whereNotIn('canonical_unit', SszWorkbook::EXCLUDED_UNITS)
                 ->where(fn ($query) => $query->whereNotNull('plan')->orWhereNotNull('fact'))
                 ->distinct()->orderByDesc('report_date')->limit(7)->pluck('report_date');
             $dates = $dates->merge($this->published->recentDates($to ?? $today))->unique()->sortDesc()->take(7);

@@ -98,6 +98,9 @@ class MeetingReportsQuery
     {
         $rows = [];
         foreach ($units as $unit) {
+            if (SszWorkbook::excludesUnit($unit)) {
+                continue;
+            }
             $cell = $cells->get($unit);
             $plan = $cell['plan'] ?? null;
             $fact = $cell['fact'] ?? null;
@@ -105,7 +108,7 @@ class MeetingReportsQuery
                 'unit' => $unit,
                 'plan' => $plan,
                 'fact' => $fact,
-                'percent' => $this->percent($plan, $fact),
+                'percent' => SszQuery::completion($plan, $fact),
                 'status' => match (true) {
                     $cell['conflict'] ?? false => 'conflict',
                     $cell === null => 'no_data',
@@ -128,7 +131,7 @@ class MeetingReportsQuery
             'status' => $rows === [] ? 'not_applicable' : ($complete ? 'complete' : 'incomplete'),
             'plan' => $plan,
             'fact' => $fact,
-            'percent' => $this->percent($plan, $fact),
+            'percent' => SszQuery::completion($plan, $fact),
             'rows' => $rows,
         ];
     }

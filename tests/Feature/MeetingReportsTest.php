@@ -102,7 +102,7 @@ class MeetingReportsTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2026-11-09 12:00 Europe/Moscow'));
         app(EnterpriseCalendar::class)->save(2026, ['2026-11-06', '2026-11-09']);
         config(['meeting_reports.participants' => [
-            'production' => ['division' => 'Производство ГПА', 'role' => 'Производство', 'ssz' => ['Цех 18', 'Цех 10']],
+            'production' => ['division' => 'Производство ГПА', 'role' => 'Производство', 'ssz' => ['Цех 18', 'Цех 10', 'Цех 27']],
             'shop-speaker' => ['division' => 'Производство ГПА', 'role' => 'Цех', 'ssz' => ['Цех 18']],
             'partial' => ['division' => 'ПДО', 'ssz' => ['Цех 18', 'Цех 5', 'Цех 6', 'Цех 1']],
             'zero-plan' => ['division' => 'Цех 11', 'ssz' => ['Цех 11']],
@@ -117,14 +117,14 @@ class MeetingReportsTest extends TestCase
 
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')->get(route('dashboard.reports'))
             ->assertInertia(fn (Page $page) => $page->where('cards.0.ssz.plan', 100)->where('cards.0.ssz.fact', 45)->where('cards.0.ssz.percent', 45)
-                ->where('cards.0.ssz.rows.1.percent', 0)->where('cards.0.ssz.rows.1.sources.0.file', 'ПДО.xlsx')
+                ->has('cards.0.ssz.rows', 2)->where('cards.0.ssz.rows.1.percent', 0)->where('cards.0.ssz.rows.1.sources.0.file', 'ПДО.xlsx')
                 ->where('cards.1.id', 'shop-speaker')->has('cards.1.ssz.rows', 1)->where('cards.1.ssz.percent', 50)
                 ->where('cards.2.ssz.status', 'incomplete')->where('cards.2.ssz.percent', null)
                 ->where('cards.2.ssz.rows.0.fact', 45)
                 ->where('cards.2.ssz.rows.1.status', 'missing_fact')->where('cards.2.ssz.rows.1.plan', 20)
                 ->where('cards.2.ssz.rows.2.status', 'conflict')->where('cards.2.ssz.rows.2.fact', null)
                 ->where('cards.2.ssz.rows.3.status', 'no_data')
-                ->where('cards.3.ssz.status', 'complete')->where('cards.3.ssz.fact', 0)->where('cards.3.ssz.percent', null));
+                ->where('cards.3.ssz.status', 'complete')->where('cards.3.ssz.fact', 0)->where('cards.3.ssz.percent', 100));
 
         $this->get(route('dashboard.reports', ['division' => 'Производство ГПА', 'role' => 'Цех']))
             ->assertInertia(fn (Page $page) => $page->where('filters.division', 'Производство ГПА')->where('filters.role', 'Цех')

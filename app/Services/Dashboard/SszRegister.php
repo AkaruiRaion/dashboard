@@ -64,7 +64,7 @@ class SszRegister
         }
 
         try {
-            $rows = $read();
+            ['rows' => $rows, 'diagnostic' => $diagnostic] = $read();
         } catch (ValidationException $error) {
             $journal->insert($entry + ['status' => 'rejected', 'error' => $error->getMessage()]);
 
@@ -73,14 +73,15 @@ class SszRegister
         $hasValues = collect($rows)->contains(fn (array $row): bool => ! $row['is_total']
             && collect(array_diff_key($row['fields'], self::TEXT_FIELDS))->contains(fn (?string $value): bool => $value !== null));
         if (! $hasValues) {
-            $journal->insert($entry + ['status' => 'empty']);
+            $journal->insert($entry + ['status' => 'empty', 'error' => $diagnostic]);
 
             return;
         }
 
         DB::table('ssz_rows')->insert(array_map(fn (array $row): array => $this->rowAttributes($row, $date, $entry['sheet'], $source), $rows));
         $revision->increment('revision');
-        $journal->insert($entry + ['status' => 'published', 'row_count' => count($rows) - 1, 'register_revision' => $revision->value('revision')]);
+        $journal->insert($entry + ['status' => 'published', 'row_count' => count($rows) - 1, 'register_revision' => $revision->value('revision'),
+            'error' => $diagnostic]);
     }
 
     private function rowAttributes(array $row, string $date, string $sheet, string $source): array

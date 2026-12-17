@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { Head, Link } from '@inertiajs/vue3';
 import DashboardLayout from '../../Components/Dashboard/DashboardLayout.vue';
 import AttendancePair from '../../Components/Dashboard/AttendancePair.vue';
-import { count, dateLabel, percent } from '../../Components/Dashboard/attendanceNumbers.js';
+import { count, dateLabel, sszPercent, sszRatioColor } from '../../Components/Dashboard/attendanceNumbers.js';
 
 const props = defineProps({
     cards: Array, meetingDate: String, sszDate: String, today: String, reportsUrl: String, filters: Object, errors: Object,
@@ -29,7 +29,6 @@ const statusLabel = {
     missing_fact: 'Нет факта',
     complete: 'Данные полные',
 };
-const completion = metric => metric.percent === null ? '—' : percent(metric.fact, metric.plan);
 const sourceLabel = source => [source.file, source.sheet, source.row == null ? null : 'строка ' + source.row, source.revision ? 'ручная редакция ' + source.revision : null].filter(Boolean).join(' · ') || source.id;
 </script>
 
@@ -104,7 +103,7 @@ const sourceLabel = source => [source.file, source.sheet, source.row == null ? n
                             <span v-else-if="!sszDate" class="report-muted">Дата ССЗ недоступна</span>
                             <template v-else>
                                 <template v-if="card.ssz.status === 'complete'">
-                                    <b class="report-ssz-value">{{ completion(card.ssz) }}</b>
+                                    <b class="report-ssz-value" :style="{color:sszRatioColor(card.ssz.fact,card.ssz.plan)}">{{ sszPercent(card.ssz.fact,card.ssz.plan) }}</b>
                                     <small v-if="card.ssz.percent === null">Процент не рассчитан</small>
                                     <small>План {{ count(card.ssz.plan) }} · факт {{ count(card.ssz.fact) }}</small>
                                 </template>
@@ -114,7 +113,7 @@ const sourceLabel = source => [source.file, source.sheet, source.row == null ? n
                                         <b>{{ row.unit }}</b>
                                         <template v-if="card.ssz.rows.length > 1 || card.ssz.status !== 'complete'">
                                             <small>План {{ count(row.plan) }} · факт {{ count(row.fact) }}</small>
-                                            <small v-if="row.percent !== null">Выполнение {{ completion(row) }}</small>
+                                            <small v-if="row.status === 'complete'" :style="{color:sszRatioColor(row.fact,row.plan)}">Выполнение {{ sszPercent(row.fact,row.plan) }}</small>
                                         </template>
                                         <small v-if="row.status !== 'complete'">{{ statusLabel[row.status] }}</small>
                                         <small v-for="source in row.sources" :key="source.id">{{ sourceLabel(source) }}</small>

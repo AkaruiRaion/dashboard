@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { count, dateLabel, heat, percent, ratioColor } from './attendanceNumbers.js';
+import { count, dateLabel, sszHeat, sszPercent, sszRatioColor } from './attendanceNumbers.js';
 import { compareValues, ratio } from './sszMatrix.js';
 
 const props = defineProps({ groups: Array, category: Boolean, onlyBad: Boolean, modal: Boolean });
@@ -44,11 +44,11 @@ watch(() => [props.category, props.onlyBad, props.groups], () => { sort.value = 
         <tbody><tr v-for="group in visibleRows" :key="group.name">
             <th scope="row"><button v-if="!modal && !category" class="source-link" @click="emit('shop', group.name)">{{ group.name }}</button><template v-else>{{ group.name }}</template></th>
             <td>{{ count(group.plan) }}</td><td>{{ count(group.fact) }}</td>
-            <td><span v-if="ratio(group) != null" class="ssz-ring-value"><i :style="{ '--fill': Math.min(100,ratio(group)*100)+'%', '--tone':ratioColor(group.fact,group.plan) }"/>{{ percent(group.fact,group.plan) }}</span><template v-else>—</template></td>
+            <td><span v-if="ratio(group) != null" class="ssz-ring-value"><i :style="{ '--fill': Math.min(100,ratio(group)*100)+'%', '--tone':sszRatioColor(group.fact,group.plan) }"/>{{ sszPercent(group.fact,group.plan) }}</span><template v-else>—</template></td>
             <td v-for="date in dates" :key="date"><template v-for="cell in [group.dates.get(date)]" :key="date">
-                <button v-if="cell && (!onlyBad || cell.below)" class="ssz-cell" :style="{background:heat(cell.fact,cell.plan)}"
+                <button v-if="cell && (!onlyBad || cell.below)" class="ssz-cell" :style="{background:sszHeat(cell.fact,cell.plan)}"
                     :data-tip="group.name+' · '+dateLabel(date)+' · '+count(cell.plan)+' / '+count(cell.fact)" @click="emit('cell',cell)">
-                    <b>{{ count(cell.plan) }} / {{ count(cell.fact) }}</b><small>{{ percent(cell.fact,cell.plan) }}</small>
+                    <b>{{ count(cell.plan) }} / {{ count(cell.fact) }}</b><small>{{ sszPercent(cell.fact,cell.plan) }}</small>
                 </button><template v-else>—</template>
             </template></td>
         </tr></tbody>

@@ -16,7 +16,14 @@ class SszWorkbook extends XlsxWorksheet
 {
     private const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
-    public const UNITS = ['Цех 1', 'Участок 4', 'Цех 2', 'Цех 5', 'Цех 6', 'Цех 9', 'Цех 10', 'Цех 11', 'Цех 17', 'Цех 18', 'Участок 27', 'ИЦ', 'ЗМЗ'];
+    public const UNITS = ['Цех 1', 'Участок 4', 'Цех 2', 'Цех 5', 'Цех 6', 'Цех 9', 'Цех 10', 'Цех 11', 'Цех 17', 'Цех 18', 'ИЦ', 'ЗМЗ'];
+
+    public const EXCLUDED_UNITS = ['Участок 27', 'Цех 27'];
+
+    public static function excludesUnit(string $name): bool
+    {
+        return in_array(Division::dashboardName($name), self::EXCLUDED_UNITS, true);
+    }
 
     public const CATEGORIES = ['manufacture' => ['B', 'C'], 'new_parts' => ['D', 'E'], 'repair' => ['F', 'G'],
         'nk38' => ['H', 'I'], 'fan' => ['J', 'K'], 'nk86' => ['L', 'M'], 'otp_make' => ['N', 'O'], 'otp_delivery' => ['P', 'Q']];
@@ -106,6 +113,7 @@ class SszWorkbook extends XlsxWorksheet
 
     }
 
+    /** @return array{rows:list<array>,diagnostic:?string} */
     private function readDay(DOMXPath $xml, array $strings): array
     {
         $cells = [];
@@ -136,32 +144,40 @@ class SszWorkbook extends XlsxWorksheet
 
         $rows = [];
         $remaining = self::UNITS;
-        $totalLine = 5 + count(self::UNITS);
-        foreach (array_keys($cells) as $ref) {
-            if (str_starts_with($ref, 'A') && (int) substr($ref, 1) > $totalLine && $value($ref) !== null) {
-                $this->invalid("Ячейка {$ref}. Лишняя строка после итога.");
-            }
-        }
-        for ($line = 5; $line <= $totalLine; $line++) {
+        $diagnostic = null;
+        for ($line = 5; ; $line++) {
             $label = $value('A'.$line);
             $unit = $this->unit($label ?? '');
-            if ($line === $totalLine ? $unit !== 'Итого' : ! in_array($unit, $remaining, true)) {
-                $expected = $line === $totalLine ? 'Итого' : implode(', ', $remaining);
+            if ($diagnostic === null && self::excludesUnit($unit)) {
+                $diagnostic = "Ячейка A{$line}. Подразделение «{$label}» исключено из ССЗ. Строка пропущена.";
+
+                continue;
+            }
+            $isTotal = $remaining === [];
+            if ($isTotal ? $unit !== 'Итого' : ! in_array($unit, $remaining, true)) {
+                $expected = $isTotal ? 'Итого' : implode(', ', $remaining);
                 $this->invalid("Ячейка A{$line}. Ожидается строка: {$expected}.");
             }
             $remaining = array_diff($remaining, [$unit]);
+            $legacyTotal = $isTotal && $diagnostic !== null;
             $fields = [];
             foreach (self::CATEGORIES as $category => [$plan, $fact]) {
-                $fields['plan_'.$category] = $this->number($xml, $cells[$plan.$line] ?? null, $strings);
-                $fields['fact_'.$category] = $this->number($xml, $cells[$fact.$line] ?? null, $strings);
+                $fields['plan_'.$category] = $legacyTotal ? $this->sum($rows, 'plan_'.$category) : $this->number($xml, $cells[$plan.$line] ?? null, $strings);
+                $fields['fact_'.$category] = $legacyTotal ? $this->sum($rows, 'fact_'.$category) : $this->number($xml, $cells[$fact.$line] ?? null, $strings);
             }
+            $hasIncompleteRow = $legacyTotal && collect($rows)->contains(fn (array $row): bool => ($row['fields']['plan'] === null) !== ($row['fields']['fact'] === null));
             foreach (['plan' => 'T', 'fact' => 'U'] as $side => $column) {
+                if ($legacyTotal) {
+                    $fields[$side] = $hasIncompleteRow ? null : $this->sum($rows, $side);
+
+                    continue;
+                }
                 $cell = $cells[$column.$line] ?? null;
                 $hasInputs = collect($fields)->contains(fn (?string $number, string $key): bool => str_starts_with($key, $side.'_') && $number !== null);
                 $number = $this->number($xml, $cell, $strings);
                 $fields[$side] = ! $hasInputs && $this->formula($xml, $cell) && (float) $number === 0.0 ? null : $number;
             }
-            $fields['correction'] = $this->number($xml, $cells['R'.$line] ?? null, $strings, signed: true);
+            $fields['correction'] = $legacyTotal ? $this->sum($rows, 'correction') : $this->number($xml, $cells['R'.$line] ?? null, $strings, signed: true);
             foreach (['correction_reason' => 'S', 'note' => 'Y', 'oun' => 'Z'] as $field => $column) {
                 $text = $value($column.$line);
                 if (mb_strlen($text ?? '') > 5000) {
@@ -169,10 +185,30 @@ class SszWorkbook extends XlsxWorksheet
                 }
                 $fields[$field] = $text;
             }
-            $rows[] = ['line' => $line, 'label' => $label, 'unit' => $unit, 'fields' => $fields, 'is_total' => $line === $totalLine];
+            $rows[] = ['line' => $line, 'label' => $label, 'unit' => $unit, 'fields' => $fields, 'is_total' => $isTotal];
+            if ($isTotal) {
+                break;
+            }
+        }
+        foreach (array_keys($cells) as $ref) {
+            if (str_starts_with($ref, 'A') && (int) substr($ref, 1) > $line && $value($ref) !== null) {
+                $this->invalid("Ячейка {$ref}. Лишняя строка после итога.");
+            }
         }
 
-        return $rows;
+        return compact('rows', 'diagnostic');
+    }
+
+    private function sum(array $rows, string $field): ?string
+    {
+        $values = array_filter(array_column(array_column($rows, 'fields'), $field), fn (?string $value): bool => $value !== null);
+        $total = array_sum(array_map(function (string $value): int {
+            [$whole, $fraction] = array_pad(explode('.', ltrim($value, '-'), 2), 2, '');
+
+            return ((int) $whole * 10000 + (int) str_pad($fraction, 4, '0')) * (str_starts_with($value, '-') ? -1 : 1);
+        }, $values));
+
+        return $values === [] ? null : sprintf('%s%d.%04d', $total < 0 ? '-' : '', intdiv(abs($total), 10000), abs($total) % 10000);
     }
 
     private function unit(string $value): string
@@ -180,7 +216,7 @@ class SszWorkbook extends XlsxWorksheet
         $unit = Division::dashboardName($value);
 
         return match (Str::lower($unit)) {
-            'цех 27' => 'Участок 27', 'иц' => 'ИЦ', 'итого' => 'Итого', default => $unit,
+            'иц' => 'ИЦ', 'итого' => 'Итого', default => $unit,
         };
     }
 
@@ -199,6 +235,7 @@ class SszWorkbook extends XlsxWorksheet
         $value = match ($cell->getAttribute('t')) {
             'inlineStr' => $this->strings($xml, $cell),
             's' => $strings[$raw] ?? $this->invalid("Ячейка {$ref}. Некорректная текстовая ячейка."),
+            'str' => $raw ?? '',
             'b', 'e' => $this->invalid("Ячейка {$ref}. Исправьте значение."),
             default => $raw,
         };

@@ -572,7 +572,7 @@ class ImportQueueMysqlTest extends TestCase
         $this->assertSame(3, DB::table('ssz_import_sheets')->distinct()->count('register_revision'));
         $this->assertSame($revision + 3, $register->value('revision'));
         $this->assertDatabaseCount('ssz_import_runs', 3);
-        $this->assertSame(42, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+        $this->assertSame(39, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
         $this->assertDatabaseCount('jobs', 0);
         Storage::disk('local')->assertDirectoryEmpty('imports');
     }
@@ -590,7 +590,7 @@ class ImportQueueMysqlTest extends TestCase
         $this->assertDatabaseHas('ssz_import_sheets', ['sheet_index' => 1, 'status' => 'rejected', 'report_date' => null]);
         $this->assertDatabaseHas('ssz_import_sheets', ['sheet_index' => 2, 'status' => 'published']);
         $this->assertDatabaseMissing('ssz_import_sheets', ['sheet_index' => 3]);
-        $this->assertSame(14, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+        $this->assertSame(13, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
         Storage::disk('local')->assertExists($run->input_path);
         DB::table('jobs')->update(['reserved_at' => time() - 800]);
 
@@ -601,7 +601,7 @@ class ImportQueueMysqlTest extends TestCase
         $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'operation_id' => $run->operation_id, 'attempts' => 2, 'status' => 'partial']);
         $this->assertDatabaseCount('ssz_import_runs', 1);
         $this->assertSame(['rejected', 'published', 'published'], DB::table('ssz_import_sheets')->orderBy('sheet_index')->pluck('status')->all());
-        $this->assertSame(28, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+        $this->assertSame(26, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
         Storage::disk('local')->assertMissing($run->input_path);
     }
 
@@ -629,7 +629,7 @@ class ImportQueueMysqlTest extends TestCase
             $this->assertDatabaseHas('failed_jobs', ['uuid' => $run->job_uuid]);
             $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'status' => 'partial', 'attempts' => 3]);
             $this->assertSame(['empty', 'published'], DB::table('ssz_import_sheets')->orderBy('sheet_index')->pluck('status')->all());
-            $this->assertSame(14, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+            $this->assertSame(13, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
         } else {
             DB::table('jobs')->delete();
             DB::table('register_import_runs')->where('id', $run->id)->update(['activity_at' => now()->subHour()]);
@@ -640,7 +640,7 @@ class ImportQueueMysqlTest extends TestCase
             $this->worker()->mustRun();
             $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'operation_id' => $run->operation_id, 'status' => 'succeeded', 'attempts' => 2]);
             $this->assertSame(['empty', 'published', 'published', 'published'], DB::table('ssz_import_sheets')->orderBy('sheet_index')->pluck('status')->all());
-            $this->assertSame(42, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
+            $this->assertSame(39, DB::table('ssz_rows')->whereYear('report_date', 2097)->count());
         }
         $disk->assertMissing($run->input_path);
         $this->assertDatabaseCount('ssz_import_runs', 1);

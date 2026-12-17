@@ -10,6 +10,7 @@ use App\MoonShine\Pages\RegisterImportJournalPage;
 use App\MoonShine\Pages\SszImportPage;
 use App\Services\Dashboard\RegisterImportJournal;
 use App\Services\Dashboard\RegisterInput;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +31,7 @@ class SszImportTest extends TestCase
         $admin = MoonshineUser::factory()->create();
         $this->actingAs($admin, 'moonshine');
         $complete = [];
-        foreach (range(5, 17) as $line) {
+        foreach (range(5, 16) as $line) {
             $complete['T'.$line] = 24;
             $complete['U'.$line] = 24;
         }
@@ -43,10 +44,10 @@ class SszImportTest extends TestCase
         $this->get($first->headers->get('Location'))->assertOk()->assertSee('Отклонён')->assertSee('Ячейка A8');
         $this->assertSame(['published', 'rejected', 'published'], DB::table('ssz_import_sheets')->orderBy('id')->pluck('status')->all());
         $this->assertDatabaseHas('ssz_import_runs', ['id' => 1, 'source_file' => 'ССЗ.xlsx', 'operator_id' => $admin->id]);
-        $this->assertDatabaseCount('ssz_rows', 28);
+        $this->assertDatabaseCount('ssz_rows', 26);
         $this->assertDatabaseMissing('ssz_rows', ['report_date' => '2027-01-04']);
         $this->assertDatabaseHas('ssz_rows', ['report_date' => '2027-01-03', 'canonical_unit' => 'Цех 1', 'plan' => 4, 'fact' => 0]);
-        $this->assertDatabaseHas('ssz_rows', ['report_date' => '2027-01-03', 'canonical_unit' => 'Участок 27', 'plan' => null, 'fact' => null]);
+        $this->assertDatabaseMissing('ssz_rows', ['report_date' => '2027-01-03', 'canonical_unit' => 'Участок 27']);
         $row = DB::table('ssz_rows')->where(['report_date' => '2027-01-03', 'canonical_unit' => 'Цех 1'])->first();
         $this->getJson(route('dashboard.ssz.record', $row->id))->assertOk()->assertJsonPath('categories.0', ['Изготовление', '17', '17']);
 
@@ -62,7 +63,7 @@ class SszImportTest extends TestCase
             '05.01.' => $complete,
         ], 'Исправленная книга.xlsx')->assertSessionHasNoErrors();
         $this->assertSame(['skipped', 'published', 'skipped'], DB::table('ssz_import_sheets')->where('run_id', 2)->orderBy('id')->pluck('status')->all());
-        $this->assertDatabaseCount('ssz_rows', 42);
+        $this->assertDatabaseCount('ssz_rows', 39);
         $this->assertDatabaseHas('ssz_row_corrections', ['ssz_row_id' => $row->id, 'revision' => 2, 'field' => 'fact', 'value' => '3', 'operator_id' => $admin->id]);
         $this->get(route('dashboard.ssz', ['from' => '2027-01-03', 'to' => '2027-01-03', 'unit' => 'Цех 1']))
             ->assertInertia(fn (Page $page) => $page->where('ssz.totals.plan', 4)->where('ssz.totals.fact', 3));
@@ -79,9 +80,68 @@ class SszImportTest extends TestCase
 
         $this->upload(['07.01' => ['T5' => 0, 'U5' => 0]])->assertSessionHasNoErrors();
         $this->upload(['07.01' => ['T5' => 0, 'U5' => 0]])->assertSessionHasNoErrors();
-        $this->assertDatabaseCount('ssz_rows', 14);
+        $this->assertDatabaseCount('ssz_rows', 13);
         $this->assertDatabaseHas('ssz_rows', ['report_date' => '2027-01-07', 'canonical_unit' => 'Цех 1', 'plan' => 0, 'fact' => 0]);
         $this->assertSame(['empty', 'published', 'skipped'], DB::table('ssz_import_sheets')->orderBy('id')->pluck('status')->all());
+    }
+
+    public function test_legacy_rows_are_skipped_with_diagnostics_and_totals_use_the_other_units(): void
+    {
+        $this->withoutVite();
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $response = $this->upload([
+            '07.01' => ['A15' => 'Участок 27', 'T15' => 999, 'U15' => 998, 'T18' => 1009, 'U18' => 1008, 'T5' => 10, 'U5' => 10],
+            '08.01' => ['A15' => 'Цех № 27', 'T15' => 'устаревшее значение', 'U15' => 20, 'T18' => 'устаревший итог', 'T17' => 4, 'U17' => 3],
+            '09.01' => ['T15' => 1, 'U15' => 1],
+        ], legacy: true)->assertSessionHasNoErrors();
+
+        $this->get($response->headers->get('Location'))->assertOk()
+            ->assertSeeText('Ячейка A15. Подразделение «Участок 27» исключено из ССЗ. Строка пропущена.')
+            ->assertSeeText('Ячейка A15. Подразделение «Цех № 27» исключено из ССЗ. Строка пропущена.');
+        $this->assertSame(['published', 'published', 'empty'], DB::table('ssz_import_sheets')->orderBy('sheet_index')->pluck('status')->all());
+        $this->assertDatabaseCount('ssz_rows', 26);
+        $this->assertDatabaseHas('ssz_import_sheets', ['report_date' => '2027-01-08', 'row_count' => 12]);
+        $this->assertDatabaseHas('ssz_rows', ['report_date' => '2027-01-08', 'canonical_unit' => 'ЗМЗ', 'row_number' => 17]);
+        $this->assertDatabaseHas('ssz_rows', ['report_date' => '2027-01-07', 'is_total' => true, 'row_number' => 18, 'plan' => 10, 'fact' => 10]);
+        $this->assertDatabaseHas('ssz_rows', ['report_date' => '2027-01-08', 'is_total' => true, 'row_number' => 18, 'plan' => 4, 'fact' => 3]);
+        $this->get(route('dashboard.ssz', ['from' => '2027-01-07', 'to' => '2027-01-08']))->assertInertia(fn (Page $page) => $page
+            ->where('ssz.totals.plan', 14)->where('ssz.totals.fact', 13)->has('ssz.cells', 2));
+    }
+
+    public function test_technical_retry_keeps_completed_legacy_diagnostics_and_a_manual_edit(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        config(['queue.ssz_async' => true]);
+        $this->upload([
+            '07.01' => ['T5' => 0, 'U5' => 0, 'T15' => 30],
+            '08.01' => ['T5' => 4, 'U5' => 3, 'T15' => 30],
+        ], legacy: true)->assertRedirect();
+        $run = DB::table('register_import_runs')->sole();
+        DB::unprepared("CREATE TEMP TRIGGER ssz_test_retry BEFORE INSERT ON ssz_import_sheets WHEN NEW.sheet_index = 2 BEGIN SELECT RAISE(FAIL, 'test journal failure'); END");
+        try {
+            app(RegisterImportJournal::class)->process($run->id, $run->job_uuid);
+            $this->fail('Expected the second journal write to fail.');
+        } catch (QueryException $error) {
+            $this->assertStringContainsString('test journal failure', $error->getMessage());
+        } finally {
+            DB::unprepared('DROP TRIGGER ssz_test_retry');
+        }
+
+        $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'status' => 'retrying', 'attempts' => 1]);
+        $completed = DB::table('ssz_import_sheets')->sole();
+        $this->assertDatabaseMissing('ssz_rows', ['report_date' => '2027-01-08']);
+        $row = DB::table('ssz_rows')->where('canonical_unit', 'Цех 1')->sole();
+        $this->put(route('moonshine.ssz-import.update', $row->id), ['revision' => 1, 'field' => 'fact', 'value' => '2'])->assertSessionHasNoErrors();
+
+        app(RegisterImportJournal::class)->process($run->id, $run->job_uuid);
+
+        $this->assertDatabaseHas('register_import_runs', ['id' => $run->id, 'status' => 'succeeded', 'attempts' => 2]);
+        $this->assertDatabaseHas('ssz_import_sheets', ['id' => $completed->id, 'error' => $completed->error, 'status' => 'published']);
+        $this->assertDatabaseHas('ssz_rows', ['id' => $row->id, 'revision' => 2, 'plan' => 0, 'fact' => 2]);
+        $this->assertDatabaseHas('ssz_row_corrections', ['ssz_row_id' => $row->id, 'previous_value' => '0', 'value' => '2']);
+        $this->assertDatabaseCount('ssz_import_sheets', 2);
+        $this->assertDatabaseCount('ssz_rows', 26);
     }
 
     public function test_a_date_from_the_archived_workbook_is_skipped_before_reading_details(): void
@@ -146,7 +206,7 @@ class SszImportTest extends TestCase
             $this->padSszBook($path, 16 * 1024 * 1024);
             $result = app(RegisterImportJournal::class)->ssz($path, 'oversized.xlsx');
             $this->assertDatabaseHas('register_import_items', ['run_id' => $result['id'], 'message' => 'Размер книги превышает 16 МиБ.']);
-            $this->assertDatabaseCount('ssz_rows', 14);
+            $this->assertDatabaseCount('ssz_rows', 13);
         } finally {
             unlink($path);
         }
@@ -273,11 +333,11 @@ class SszImportTest extends TestCase
         $disk->assertMissing($run->input_path);
     }
 
-    private function upload(array $days, string $name = 'ССЗ.xlsx', int $year = 2027, array $input = []): TestResponse
+    private function upload(array $days, string $name = 'ССЗ.xlsx', int $year = 2027, array $input = [], bool $legacy = false): TestResponse
     {
         $path = tempnam(storage_path('framework/cache'), 'ssz-test-');
         try {
-            $this->sszBook($path, $days, $year);
+            $this->sszBook($path, $days, $year, $legacy);
 
             return $this->from(app(SszImportPage::class)->getUrl())->post(route('moonshine.ssz-import.store'), [
                 'workbook' => new UploadedFile($path, $name, test: true), ...$input,

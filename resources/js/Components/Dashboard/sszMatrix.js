@@ -1,3 +1,5 @@
+import { sszRatio } from './attendanceNumbers.js';
+
 export function groupBy(rows, keyOf) {
     const groups = new Map();
     for (const row of rows) {
@@ -9,7 +11,7 @@ export function groupBy(rows, keyOf) {
 }
 
 export const belowPlan = row => row.fact != null && row.plan != null && row.fact < row.plan;
-export const ratio = row => row.fact != null && row.plan > 0 ? row.fact / row.plan : null;
+export const ratio = row => sszRatio(row.fact, row.plan);
 
 export function totals(rows) {
     if (!rows.length || rows.some(row => row.plan == null || row.fact == null)) return { plan: null, fact: null };

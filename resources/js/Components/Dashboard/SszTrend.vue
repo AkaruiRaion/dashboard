@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue';
-import { count, dateLabel } from './attendanceNumbers.js';
-import { belowPlan, groupBy, totals } from './sszMatrix.js';
+import { count, dateLabel, sszPercent } from './attendanceNumbers.js';
+import { belowPlan, groupBy, ratio, totals } from './sszMatrix.js';
 
 const props = defineProps({ cells: Array, from: String, to: String, period: String });
 const emit = defineEmits(['month', 'day']);
@@ -35,7 +35,7 @@ const chart = computed(() => {
     return { marks, ticks, plan:path('planY'), fact:path('factY') };
 });
 function pick(mark) { emit(monthly.value ? 'month' : 'day', mark.key); }
-const tip = mark => mark.label+' · План '+count(mark.plan)+' / Факт '+count(mark.fact)+' · Ячеек с отклонениями: '+mark.bad;
+const tip = mark => mark.label+' · План '+count(mark.plan)+' / Факт '+count(mark.fact)+' · Выполнение '+sszPercent(mark.fact,mark.plan)+' · Ячеек с отклонениями: '+mark.bad;
 </script>
 <template>
     <div v-if="chart.marks.length" class="ssz-chart">
@@ -47,12 +47,12 @@ const tip = mark => mark.label+' · План '+count(mark.plan)+' / Факт '+c
                 <text x="58" :y="tick.y+4" text-anchor="end">{{ count(tick.value) }}</text></g>
             <path :d="chart.plan" class="plan-line"/><path :d="chart.fact" class="fact-line"/>
             <g v-for="mark in chart.marks" :key="mark.key" tabindex="0" role="button" :data-tip="tip(mark)" :aria-label="tip(mark)" @click="pick(mark)" @keydown.enter="pick(mark)" @keydown.space.prevent="pick(mark)">
-                <circle :cx="mark.x" :cy="mark.factY" :r="mark.radius" :class="{below:mark.bad, missing:mark.plan == null}"/>
-                <text v-if="monthly || mark.bad" :x="mark.x" :y="mark.factY+4" text-anchor="middle" class="mark-count">{{ mark.plan == null ? '—' : mark.bad }}</text>
+                <circle :cx="mark.x" :cy="mark.factY" :r="mark.radius" :class="{below:mark.bad, missing:ratio(mark) == null}"/>
+                <text v-if="monthly || mark.bad || ratio(mark) == null" :x="mark.x" :y="mark.factY+4" text-anchor="middle" class="mark-count">{{ ratio(mark) == null ? '—' : mark.bad }}</text>
                 <text v-if="mark.tick" :x="mark.x" y="245" text-anchor="middle">{{ mark.label }}</text>
             </g>
         </svg>
-        <div class="ssz-legend marks"><span><i/>Отклонение</span><span><i/>100% · без недовыполнения</span><span>Число в круге — ячейки с отклонениями</span></div>
+        <div class="ssz-legend marks"><span><i/>Отклонение</span><span><i/>Без недовыполнения</span><span>Число в круге — ячейки с отклонениями</span></div>
         <small>Зазор отражает число ячеек с отклонениями. Точные объёмы плана и факта доступны в подсказке.<template v-if="partial"> * Данные по {{ dateLabel(last) }}.</template></small>
     </div><p v-else class="empty-selection">Нет данных для графика</p>
 </template>

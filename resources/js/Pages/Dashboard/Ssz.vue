@@ -11,7 +11,7 @@ import SszEvidence from '../../Components/Dashboard/SszEvidence.vue';
 import SszMatrix from '../../Components/Dashboard/SszMatrix.vue';
 import SszGrouping from '../../Components/Dashboard/SszGrouping.vue';
 import SszMatrixDialog from '../../Components/Dashboard/SszMatrixDialog.vue';
-import { count, dateLabel, delta, percent, ratioColor } from '../../Components/Dashboard/attendanceNumbers.js';
+import { count, dateLabel, delta, sszPercent, sszRatioColor } from '../../Components/Dashboard/attendanceNumbers.js';
 import { compareValues, linkSources, matrixGroups, ratio } from '../../Components/Dashboard/sszMatrix.js';
 
 const props = defineProps({ ssz:Object, source:Object, unit:String, category:String, unitNames:Object, categories:Array, from:String,
@@ -51,7 +51,7 @@ watch(() => [props.from,props.to,props.unit,props.category,props.refreshToken], 
             <button @click="onlyBad=false;select(null,null)">Сбросить отбор</button></div>
         <p v-for="error in errors" :key="error" role="alert">{{ error }}</p>
         <section class="v31-panel ssz-summary"><header><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 4H5v17h15V4h-3 M8 2h9v5H8z M8 12h8 M8 16h6"/></svg><h2>Выполнение ССЗ</h2></header>
-            <div><Ring :actual="ssz.totals.fact" :plan="ssz.totals.plan" :size="180"/>
+            <div><Ring :actual="ssz.totals.fact" :plan="ssz.totals.plan" :size="180" ssz/>
                 <div><b>План {{ count(ssz.totals.plan) }}</b><b>Факт {{ count(ssz.totals.fact) }}</b><span>{{ unit || 'Все представленные цеха' }}</span>
                     <small v-if="dates.length">{{ dateLabel(dates[0]) }} — {{ dateLabel(dates.at(-1)) }}</small>
                     <small v-else>Данные за период не представлены</small><small v-if="ssz.totals.invalid">Неполные или противоречивые данные · {{ ssz.totals.invalid }}</small></div>
@@ -62,11 +62,11 @@ watch(() => [props.from,props.to,props.unit,props.category,props.refreshToken], 
             </Panel>
             <section class="v31-panel"><header class="v31-panelhead"><h2>Выполнение</h2><SszGrouping :category="rankByCategory" @change="rankByCategory=$event"/></header>
                 <div v-if="ranked.length" class="ssz-ranking"><button class="source-link" @click="ascending=!ascending">Выполнение {{ ascending?'↑':'↓' }}</button>
-                    <button v-for="row in ranked" :key="row.name" class="ssz-rank-row" :data-tip="row.name+' · '+percent(row.fact,row.plan)+' · '+delta(row.fact,row.plan)"
+                    <button v-for="row in ranked" :key="row.name" class="ssz-rank-row" :data-tip="row.name+' · '+sszPercent(row.fact,row.plan)+' · '+delta(row.fact,row.plan)"
                         @click="rankByCategory ? select(unit,row.name) : select(row.name,category)">
                         <span><b>{{ row.name }}</b><small>Факт {{ count(row.fact) }} / План {{ count(row.plan) }}</small></span>
-                        <span class="ssz-track"><i :style="{width:Math.min(100,(ratio(row) ?? 0)*100)+'%', background:ratioColor(row.fact,row.plan)}"/></span>
-                        <strong :style="{color:ratioColor(row.fact,row.plan)}">{{ percent(row.fact,row.plan) }}<small>{{ delta(row.fact,row.plan) }}</small></strong>
+                        <span class="ssz-track"><i :style="{width:Math.min(100,(ratio(row) ?? 0)*100)+'%', background:sszRatioColor(row.fact,row.plan)}"/></span>
+                        <strong :style="{color:sszRatioColor(row.fact,row.plan)}">{{ sszPercent(row.fact,row.plan) }}<small>{{ delta(row.fact,row.plan) }}</small></strong>
                     </button></div><p v-else class="empty-selection">Нет данных</p>
             </section>
         </div>
