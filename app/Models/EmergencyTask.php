@@ -21,7 +21,7 @@ class EmergencyTask extends Model
     public const array UPDATE_STATES = ['Без изменений', ...self::STATES, 'Доклад не представлен', 'Новых АЗ не было'];
 
     protected $fillable = ['number', 'issue_date', 'recipient', 'division_id', 'owner', 'summary', 'description',
-        'reason', 'due_date', 'due_text', 'provided_division', 'object', 'source', 'initial_state', 'preliminary', 'positions',
+        'reason', 'due_date', 'due_text', 'initial_state', 'preliminary', 'positions',
         'approved_by', 'monthly_plan', 'quarterly_plan', 'product', 'part', 'lead_name', 'executor_name',
         'executor_phone', 'shop_head', 'alternative_review', 'completion_report'];
 

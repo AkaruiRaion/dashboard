@@ -9,7 +9,12 @@
 .emergency-stats span { display:block; color:var(--muted); font-size:14px; line-height:1.4; }
 .emergency-stats b { display:block; margin-top:10px; font-size:clamp(30px,2.2vw,40px); line-height:1.2; letter-spacing:-.7px; }
 .emergency-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin:20px 0; }
-.emergency-ranking { display:grid; gap:15px; padding:14px 24px 24px; max-height:355px; overflow:auto; }
+.attendance .emergency-grid > .v31-panel + .v31-panel { margin-top:0; }
+@media (min-width:901px) {
+    .emergency-grid > .v31-panel { display:grid; grid-row:span 2; grid-template-rows:subgrid; row-gap:0; }
+    .emergency-chart { align-self:center; }
+}
+.emergency-ranking { display:grid; align-content:start; gap:15px; padding:14px 24px 24px; max-height:355px; overflow:auto; }
 .emergency-ranking button { display:grid; grid-template-columns:115px minmax(0,1fr) 40px; width:100%; gap:15px; align-items:center; text-align:left; color:var(--ink); background:transparent; border:0; padding:7px 0; min-height:46px; font-size:14px; line-height:1.35; }
 .emergency-ranking button:hover { background:var(--panel-soft); }
 .emergency-ranking .track, .emergency-ranking .track i { height:12px; border-radius:9px; display:block; }
@@ -22,7 +27,6 @@
 .emergency .emergency-register thead th { background:var(--panel); border-bottom:1px solid var(--line); padding:6px 17px; }
 .emergency .v31-table tbody tr:nth-child(even) { background:var(--panel-soft); }
 .emergency .v31-table tbody tr:hover { background:var(--blue-soft); }
-.emergency .source-link { background:transparent; border:0; padding:1px 6px; }
 .emergency .emergency-sort { border:0; border-radius:0; background:transparent; color:inherit; padding:8px 0; font:inherit; }
 .emergency .emergency-sort span { color:var(--blue); margin-left:4px; }
 .emergency th[aria-sort]:not([aria-sort=none]) .emergency-sort { background:var(--button-active-bg); }

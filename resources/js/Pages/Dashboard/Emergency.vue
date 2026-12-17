@@ -86,25 +86,24 @@ onUnmounted(cancelSearch);
             </div>
             <p v-if="day" class="emergency-selection">Выдано {{ dateLabel(day) }} · {{ emergency.count }} документов</p>
             <section class="v31-panel">
-                <header class="v31-panelhead"><h2>Реестр аварийных заданий</h2><button class="source-link" @click="dialog.source(emergency.sources)">Источник выборки</button></header>
+                <header class="v31-panelhead"><h2>Реестр аварийных заданий</h2></header>
                 <div class="v31-table emergency-register"><table>
                     <thead><tr>
                         <th :aria-sort="sortLabel('number')"><button class="emergency-sort" @click="sortBy('number')">№ АЗ <span aria-hidden="true">{{ sort.key === 'number' ? (sort.direction === 1 ? '▲' : '▼') : '↕' }}</span></button></th>
                         <th :aria-sort="sortLabel('issue_date')"><button class="emergency-sort" @click="sortBy('issue_date')">Дата выдачи <span aria-hidden="true">{{ sort.key === 'issue_date' ? (sort.direction === 1 ? '▲' : '▼') : '↕' }}</span></button></th>
                         <th>Задание / причина</th><th>Цеху/Отделу · ответственный</th><th>Объект / позиции</th>
                         <th :aria-sort="sortLabel('due_date')"><button class="emergency-sort" @click="sortBy('due_date')">Срок <span aria-hidden="true">{{ sort.key === 'due_date' ? (sort.direction === 1 ? '▲' : '▼') : '↕' }}</span></button></th>
-                        <th>Состояние</th><th>Источник</th>
+                        <th>Состояние</th>
                     </tr></thead>
                     <tbody><tr v-for="row in rows" :key="row.id">
                         <td><button class="emergency-number" @click="dialog.detail(row)">№{{ row.number }}<small v-if="row.preliminary">предварительно</small></button></td>
                         <td>{{ dateLabel(row.issue_date) }}</td><td>{{ row.summary }}<small>{{ row.reason }}</small></td><td>{{ row.recipient }}<small>{{ row.owner }}</small></td>
                         <td>{{ row.positions_count ? row.positions_count + ' позиций' : row.object || 'В тексте поручения' }}</td>
                         <td>{{ row.due_date ? dateLabel(row.due_date) : row.due_text || 'Не указан' }}</td><td>{{ row.state }}</td>
-                        <td><button class="source-link" @click="dialog.source([row.source])">Источник</button></td>
-                    </tr><tr v-if="!emergency.rows.length"><td colspan="8">Нет документов выдачи в выбранном периоде</td></tr></tbody>
+                    </tr><tr v-if="!emergency.rows.length"><td colspan="7">Нет документов выдачи в выбранном периоде</td></tr></tbody>
                 </table></div>
             </section>
-            <EmergencyTaskDialog ref="dialog" v-bind="{ recordUrl, overviewUrl }"/>
+            <EmergencyTaskDialog ref="dialog" hide-execution v-bind="{ recordUrl, overviewUrl }"/>
         </div>
     </DashboardLayout>
 </template>

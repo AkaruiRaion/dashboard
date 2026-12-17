@@ -86,9 +86,6 @@ class EmergencyTaskRegister
             && DB::table('entry_emergency_updates')->where('task_id', $task->id)->exists()) {
             throw ValidationException::withMessages(['task' => 'У задания есть сообщения об исполнении. Дату выдачи и подразделение изменить нельзя.']);
         }
-        if (! $task->exists) {
-            $task->source = 'Назначаемая форма';
-        }
         if (! $task->exists || $task->isDirty('division_id')) {
             $task->recipient = $recipient;
         }

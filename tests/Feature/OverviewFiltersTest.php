@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Models\DataEntryAssignment;
 use App\Models\MoonshineUser;
 use Carbon\CarbonImmutable;
+use Database\Seeders\EmergencyTaskSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Page;
@@ -38,6 +39,7 @@ class OverviewFiltersTest extends TestCase
     public function test_historical_ranges_filter_quality_emergency_and_safety_timeline_without_replacing_current_safety_days(): void
     {
         $this->withoutVite();
+        $this->seed(EmergencyTaskSeeder::class);
         $this->travelTo(CarbonImmutable::parse('2026-11-30 12:00 Europe/Moscow'));
         DB::table('enterprise_calendar_days')->insert(['date' => '2026-11-27', 'working' => true]);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine');

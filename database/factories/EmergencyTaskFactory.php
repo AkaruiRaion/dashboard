@@ -14,6 +14,6 @@ class EmergencyTaskFactory extends Factory
     {
         return ['number' => fake()->unique()->numerify('АЗ-#####'), 'issue_date' => '2026-11-26',
             'recipient' => 'Цех 10', 'summary' => 'Подготовить оборудование', 'description' => 'Подготовить оборудование к запуску.',
-            'source' => 'Бумажный бланк аварийного задания', 'initial_state' => 'Нет сведений', 'positions' => []];
+            'initial_state' => 'Нет сведений', 'positions' => []];
     }
 }

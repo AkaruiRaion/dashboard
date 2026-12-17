@@ -127,9 +127,9 @@ class RegisterInput
             'equipment' => ['year' => ['required', 'integer', 'between:1900,9998'], 'month' => ['required', 'integer', 'between:1,12'], 'unit' => $text, 'unit_label' => $optional,
                 'park' => $number, 'plan' => $number, 'fact' => ['nullable', 'integer', 'between:0,4294967295'], 'unplanned' => $number, 'snapshot' => $optionalDate],
             'emergency' => ['number' => ['required', 'string', 'max:100'], 'issue_date' => $date, 'recipient' => $text, 'summary' => $text,
-                'description' => ['required', 'string', 'max:20000'], 'owner' => $optional, 'due_date' => $optionalDate, 'source' => ['required', 'string', 'max:5000'],
+                'description' => ['required', 'string', 'max:20000'], 'owner' => $optional, 'due_date' => $optionalDate,
                 'initial_state' => ['required', Rule::in(EmergencyTask::STATES)], 'reason' => ['nullable', 'string', 'max:5000'], 'due_text' => $optional,
-                'provided_division' => $optional, 'object' => $optional, 'preliminary' => ['nullable', 'boolean'], 'positions_text' => ['nullable', 'string', 'max:30000'], ...EmergencyTask::positionRules()],
+                'preliminary' => ['nullable', 'boolean'], 'positions_text' => ['nullable', 'string', 'max:30000'], ...EmergencyTask::positionRules()],
         };
     }
 

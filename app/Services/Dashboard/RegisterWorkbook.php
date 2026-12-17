@@ -12,8 +12,8 @@ class RegisterWorkbook extends XlsxWorksheet
     public const NAMES = ['emergency' => 'Аварийные задания', 'equipment' => 'Оборудование', 'map' => 'Карта'];
 
     public const FIELDS = [
-        'emergency' => ['number' => 'Номер АЗ', 'issue_date' => 'Дата выдачи', 'recipient' => 'Адресат', 'summary' => 'Краткое поручение', 'description' => 'Полное поручение', 'owner' => 'Ответственный', 'due_date' => 'Срок', 'source' => 'Основание', 'initial_state' => 'Исходное состояние',
-            'reason' => 'Причина', 'due_text' => 'Текст срочности', 'provided_division' => 'Обеспечиваемое подразделение', 'object' => 'Объект', 'preliminary' => 'Предварительное (0/1)', 'positions_text' => 'Позиции задания'],
+        'emergency' => ['number' => 'Номер АЗ', 'issue_date' => 'Дата выдачи', 'recipient' => 'Адресат', 'summary' => 'Краткое поручение', 'description' => 'Полное поручение', 'owner' => 'Ответственный', 'due_date' => 'Срок', 'initial_state' => 'Исходное состояние',
+            'reason' => 'Причина', 'due_text' => 'Текст срочности', 'preliminary' => 'Предварительное (0/1)', 'positions_text' => 'Позиции задания'],
         'equipment' => ['year' => 'Год', 'month' => 'Месяц', 'unit' => 'Код цеха', 'unit_label' => 'Название цеха', 'park' => 'Парк', 'plan' => 'План ППР', 'fact' => 'Факт ППР', 'unplanned' => 'Внеплановые ремонты', 'snapshot' => 'Дата среза'],
         'map' => ['engine' => 'Двигатель', 'place' => 'Место', 'runtime' => 'Наработка', 'area' => 'Область просмотра', 'region' => 'Страна / регион', 'city' => 'Город', 'address' => 'Адрес', 'operator' => 'Организация'],
     ];

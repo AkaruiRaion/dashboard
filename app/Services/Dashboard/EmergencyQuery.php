@@ -28,7 +28,7 @@ class EmergencyQuery
             ->get(['u.*', 'r.report_date', 'v.division_name'])->groupBy('task_id');
     }
 
-    /** @return array{rows:Collection,count:int,days:Collection,recipients:Collection,sources:Collection} */
+    /** @return array{rows:Collection,count:int,days:Collection,recipients:Collection} */
     public function period(?string $from, ?string $to, ?string $recipient = null, ?string $state = null, ?string $search = null, ?string $day = null): array
     {
         $tasks = EmergencyTask::query()->whereBetween('issue_date', [$from, $to])
@@ -37,7 +37,7 @@ class EmergencyQuery
         $updates = $this->updates($tasks->modelKeys());
         $base = $tasks->filter(fn (EmergencyTask $task): bool => $search === null || mb_stripos(implode(' ', [
             $task->number, $task->summary, $task->description, $task->recipient, $task->reason, $task->owner,
-            $task->product, $task->part, $task->object, $task->approved_by, $task->lead_name, $task->executor_name, $task->shop_head,
+            $task->product, $task->part, $task->approved_by, $task->lead_name, $task->executor_name, $task->shop_head,
         ]), $search) !== false)->map(fn (EmergencyTask $task): array => $this->summary($task, $updates->get($task->id, collect())))
             ->filter(fn (array $row): bool => $state === null || $row['state'] === $state)
             ->values();
@@ -45,8 +45,7 @@ class EmergencyQuery
 
         return ['rows' => $rows, 'count' => $rows->count(),
             'days' => $base->countBy('issue_date')->sortKeys()->map(fn (int $count, string $date): array => compact('date', 'count'))->values(),
-            'recipients' => $rows->countBy('recipient')->sortDesc()->map(fn (int $count, string $name): array => compact('name', 'count'))->values(),
-            'sources' => $rows->pluck('source')->unique()->values()];
+            'recipients' => $rows->countBy('recipient')->sortDesc()->map(fn (int $count, string $name): array => compact('name', 'count'))->values()];
     }
 
     private function summary(EmergencyTask $task, Collection $updates): array
@@ -57,7 +56,7 @@ class EmergencyQuery
         return ['id' => $task->id, 'number' => $task->number, 'issue_date' => $task->issue_date, 'recipient' => $task->recipient,
             'summary' => $task->approved_by === null ? $task->summary : str($task->description)->squish()->limit(250)->toString(),
             'owner' => $task->owner, 'reason' => str($task->reason ?? '')->limit(100)->toString(), 'preliminary' => $task->preliminary,
-            'object' => $task->product ?? $task->part ?? $task->object, 'positions_count' => count($task->positions ?? []), 'source' => $task->source,
+            'object' => $task->product ?? $task->part, 'positions_count' => count($task->positions ?? []),
             'state' => $state, 'due_date' => $due, 'due_text' => $task->due_text];
     }
 
@@ -79,8 +78,8 @@ class EmergencyQuery
                 default => 'Открыто',
             };
             $rows->push(['kind' => 'emergency', 'id' => $task->id, 'date' => $task->issue_date,
-                'unit' => Division::dashboardName($task->recipient), 'object' => $task->product ?? $task->part ?? $task->object, 'problem' => $item['summary'],
-                'owner' => $task->owner, 'source' => $task->source, 'due' => $item['due_date'], 'status' => $status]);
+                'unit' => Division::dashboardName($task->recipient), 'object' => $task->product ?? $task->part, 'problem' => $item['summary'],
+                'owner' => $task->owner, 'source' => $task->import_file, 'due' => $item['due_date'], 'status' => $status]);
         }
 
         return $rows;

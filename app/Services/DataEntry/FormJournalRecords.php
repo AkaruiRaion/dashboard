@@ -219,8 +219,8 @@ class FormJournalRecords
                 "'task' as kind, e.id as record_id, e.issue_date as record_date, e.division_id,
                 COALESCE(d.name, e.recipient) as division_name,
                 CASE WHEN e.registration_report_id IS NOT NULL THEN 'manual' WHEN e.import_file IS NOT NULL THEN 'excel'
-                    WHEN e.source_key IS NOT NULL THEN 'archive' WHEN NULLIF(e.source, '') IS NOT NULL THEN 'external' ELSE 'unknown' END as source_code,
-                COALESCE(e.import_file, NULLIF(e.source, '')) as source_label, e.number as subject, e.description,
+                    WHEN e.source_key IS NOT NULL THEN 'archive' ELSE 'unknown' END as source_code,
+                e.import_file as source_label, e.number as subject, e.description,
                 e.reason, e.owner, e.product, e.part, e.executor_name, e.approved_by, e.lead_name, e.shop_head, e.recipient, e.summary,
                 author.name as author_name, entry.name as entry_division, report.status as report_status"
             );

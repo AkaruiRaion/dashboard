@@ -63,15 +63,16 @@ class EmergencyDashboardTest extends TestCase
         $this->assertDatabaseCount('data_entry_revisions', 4);
     }
 
-    public function test_archive_filters_date_drilldown_and_card_preserve_source_details(): void
+    public function test_archive_filters_date_drilldown_and_card_preserve_positions_without_source(): void
     {
         $this->withoutVite()->actingAs(MoonshineUser::factory()->create(), 'moonshine');
+        $this->assertDatabaseCount('emergency_tasks', 0);
         $this->seed(EmergencyTaskSeeder::class);
         $this->assertDatabaseCount('emergency_tasks', 9);
         $period = ['from' => '2026-10-01', 'to' => '2026-10-31'];
         $url = fn (array $filters = []): string => route('dashboard.emergency', [...$period, ...$filters]);
         $this->get($url())->assertInertia(fn (Page $p) => $p->component('Emergency', false)
-            ->missing('registerUrl')->where('emergency.count', 9)->has('emergency.days', 5)->has('emergency.recipients', 4)->has('emergency.sources', 9));
+            ->missing('registerUrl')->where('emergency.count', 9)->has('emergency.days', 5)->has('emergency.recipients', 4)->missing('emergency.sources'));
         $this->get($url(['day' => '2026-10-22']))->assertInertia(fn (Page $p) => $p->where('emergency.count', 4)->has('emergency.days', 5));
         $this->travelTo(CarbonImmutable::parse('2026-10-31 12:00 Europe/Moscow'));
         $this->get(route('dashboard.emergency', ['period' => 'month', 'recipient' => '10']))
@@ -82,7 +83,7 @@ class EmergencyDashboardTest extends TestCase
         $id = EmergencyTask::query()->where('number', '138')->value('id');
         $this->getJson(route('dashboard.emergency.record', $id))->assertOk()
             ->assertJsonCount(4, 'positions')->assertJsonPath('positions.0.qty', null)
-            ->assertJsonPath('source', 'Фотография бумажного бланка (Файл № 4).')->assertJsonCount(0, 'updates');
+            ->assertJsonMissingPath('source')->assertJsonCount(0, 'updates');
         $this->getJson(route('dashboard.emergency.record', 999999))->assertNotFound();
         $this->getJson($url(['day' => '2026-11-01']))->assertUnprocessable()->assertJsonValidationErrors('day');
         $this->getJson($url(['from' => '2025-01-01']))->assertUnprocessable()->assertJsonValidationErrors('to');
@@ -90,6 +91,7 @@ class EmergencyDashboardTest extends TestCase
 
     public function test_section_permission_controls_page_card_detail_and_polling_independently_of_assignment(): void
     {
+        $this->seed(EmergencyTaskSeeder::class);
         $this->withoutVite();
         $this->travelTo(CarbonImmutable::parse('2026-10-23 12:00 Europe/Moscow'));
         DB::table('enterprise_calendar_days')->insert(['date' => '2026-10-22', 'working' => true]);
@@ -114,6 +116,7 @@ class EmergencyDashboardTest extends TestCase
 
     public function test_moderator_registers_only_for_assigned_division_and_cannot_change_archive_mapping(): void
     {
+        $this->seed(EmergencyTaskSeeder::class);
         $this->withoutVite();
         $assignment = DataEntryAssignment::factory()->create(['form_key' => 'emergency_updates']);
         $other = DataEntryAssignment::factory()->create(['form_key' => 'emergency_updates']);
@@ -204,6 +207,7 @@ class EmergencyDashboardTest extends TestCase
 
     public function test_admin_can_map_archive_without_guessing_recipient_and_grant_new_section(): void
     {
+        $this->seed(EmergencyTaskSeeder::class);
         $this->withoutVite()->actingAs(MoonshineUser::factory()->create(), 'moonshine');
         $assignment = DataEntryAssignment::factory()->create(['form_key' => 'emergency_updates']);
         $task = EmergencyTask::query()->where('number', '138')->firstOrFail();
@@ -270,7 +274,7 @@ class EmergencyDashboardTest extends TestCase
         }
         $this->get(route('dashboard.emergency', ['from' => $previous, 'to' => $date, 'state' => 'Выполнено']))
             ->assertInertia(fn (Page $p) => $p->where('emergency.count', 1));
-        $this->assertDatabaseCount('emergency_tasks', 12);
+        $this->assertDatabaseCount('emergency_tasks', 3);
         $this->actingAs(MoonshineUser::factory()->create(), 'moonshine')
             ->putJson(route('moonshine.emergency.map', $task->id), ['division_id' => null])->assertUnprocessable();
         $this->assertSame($assignment->division_id, $task->fresh()->division_id);
